@@ -211,9 +211,16 @@
     watchName = el("div", { class: "xvt-watch-name" });
     watchHandle = el("div", { class: "xvt-watch-handle" });
     watchCaption = el("div", { class: "xvt-watch-caption" });
+    const watchAuthorBox = el("div", { class: "xvt-watch-author xvt-channel-link" }, [watchName, watchHandle]);
+    watchAvatar.classList.add("xvt-channel-link");
+    const onWatchChannelClick = () => {
+      if (watchMeta && watchMeta.dataset.handle) openCreatorChannel(watchMeta.dataset.handle);
+    };
+    watchAvatar.addEventListener("click", onWatchChannelClick);
+    watchAuthorBox.addEventListener("click", onWatchChannelClick);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
-      el("div", { class: "xvt-watch-author" }, [watchName, watchHandle]),
+      watchAuthorBox,
       watchCaption
     ]);
     soundPill = el("button", { id: "xvt-sound-pill", type: "button", text: "🔊 Click for Sound" });
@@ -508,6 +515,14 @@
     if (featuredDirty) updateFeatured();
   }
 
+  function openCreatorChannel(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    if (!clean) return;
+    if (inTheater) exitTheater();
+    const q = `from:${clean} filter:native_video`;
+    location.href = `https://x.com/search?q=${encodeURIComponent(q)}&f=live`;
+  }
+
   function buildCard(item, badge) {
     const thumbImg = el("img", { class: "xvt-thumb-img", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     if (item.poster) thumbImg.src = item.poster;
@@ -524,9 +539,21 @@
     const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     if (item.avatar) av.src = item.avatar;
 
+    const authorEl = el("div", { class: "xvt-card-author", text: item.name });
+    if (item.handle) {
+      const channelTitle = `More videos from ${item.handle}`;
+      av.classList.add("xvt-channel-link");
+      av.title = channelTitle;
+      authorEl.classList.add("xvt-channel-link");
+      authorEl.title = channelTitle;
+      const onChannelClick = (e) => { e.stopPropagation(); openCreatorChannel(item.handle); };
+      av.addEventListener("click", onChannelClick);
+      authorEl.addEventListener("click", onChannelClick);
+    }
+
     const meta = el("div", { class: "xvt-meta" }, [
       el("div", { class: "xvt-card-title", text: item.caption || `Video from ${item.name}` }),
-      el("div", { class: "xvt-card-author", text: item.name }),
+      authorEl,
       el("div", { class: "xvt-card-sub", text: [item.handle, item.timeText].filter(Boolean).join(" · ") })
     ]);
 
@@ -646,6 +673,13 @@
     if (data.avatar) { watchAvatar.src = data.avatar; watchAvatar.hidden = false; } else { watchAvatar.hidden = true; }
     watchName.textContent = data.name || "";
     watchHandle.textContent = [data.handle, data.timeText].filter(Boolean).join(" · ");
+    if (watchMeta) {
+      watchMeta.dataset.handle = data.handle || "";
+      const tip = data.handle ? `More videos from ${data.handle}` : "";
+      watchAvatar.title = tip;
+      const ab = watchMeta.querySelector(".xvt-watch-author");
+      if (ab) ab.title = tip;
+    }
     watchCaption.textContent = data.caption || "";
     watchCaption.title = data.caption || "";
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";

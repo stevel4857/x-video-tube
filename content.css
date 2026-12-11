@@ -462,3 +462,16 @@ html.xvt-theater [data-xvt-stage-player="1"]:fullscreen {
   width: 100vw !important; height: 100vh !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video { max-height: 100vh !important; }
+
+/* ---------- Clickable creator channels (v1.3) ---------- */
+.xvt-channel-link { cursor: pointer; }
+.xvt-card-author.xvt-channel-link:hover,
+.xvt-watch-author.xvt-channel-link:hover .xvt-watch-name {
+  color: #ffffff;
+  text-decoration: underline;
+}
+.xvt-avatar.xvt-channel-link:hover,
+.xvt-watch-avatar.xvt-channel-link:hover {
+  outline: 2px solid var(--xvt-accent);
+  outline-offset: 1px;
+}

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "X Video Tube",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Turns x.com into a YouTube-style, video-only viewer with a one-click toggle.",
   "icons": {
     "16": "icons/icon16.png",
