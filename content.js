@@ -70,6 +70,8 @@
     return s;
   }
   const iconPlay = () => svg(["M8 5v14l11-7z"]);
+  const iconHeart = () => svg(["M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"]);
+  const iconReply = () => svg(["M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067C5.275 17.94 1.751 14.37 1.751 10zm8.005-6c-3.317 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.3l5.087-2.81c1.951-1.08 3.163-3.13 3.163-5.36 0-3.39-2.744-6.13-6.129-6.13H9.756z"]);
   const iconComment = () => svg(["M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18z"]);
   const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
 
@@ -119,6 +121,8 @@
   let comments = new Map();      // key -> reply data
   let commentsScanQueued = false;
   let commentsLoading = false;
+  let replyInput, replySendBtn, commentsReplyBar, commentsToast, toastTimer = null;
+  let replyPosting = false;
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
   const RESUME_MAX_AGE_MS = 30000;
@@ -271,13 +275,30 @@
     commentsTitle = el("span", { class: "xvt-comments-title", text: "Comments" });
     commentsLoadBtn = el("button", { class: "xvt-btn xvt-comments-load", type: "button", text: "Load more", title: "Scroll X's replies to load more comments" });
     commentsLoadBtn.addEventListener("click", () => loadMoreComments());
-    const commentsReplyBtn = el("button", { class: "xvt-btn", type: "button", text: "Reply on X", title: "Open this post on X to reply" });
-    commentsReplyBtn.addEventListener("click", () => replyOnX());
+    const commentsReplyBtn = el("a", { class: "xvt-comments-openx", href: "#", target: "_blank", rel: "noopener", text: "Open on X", title: "Open this post on X" });
+    commentsReplyBtn.addEventListener("click", (e) => {
+      const url = currentPostUrl();
+      if (url) commentsReplyBtn.href = url; else e.preventDefault();
+    });
     const commentsCloseBtn = el("button", { class: "xvt-comments-close", type: "button", text: "×", title: "Close comments", "aria-label": "Close comments" });
     commentsCloseBtn.addEventListener("click", () => closeComments());
+    replyInput = el("textarea", { class: "xvt-reply-input", rows: "1", placeholder: "Write a reply…", "aria-label": "Write a reply" });
+    replySendBtn = el("button", { class: "xvt-btn xvt-reply-send", type: "button", text: "Reply" });
+    replySendBtn.addEventListener("click", () => postInlineReply());
+    replyInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); postInlineReply(); }
+    });
+    replyInput.addEventListener("input", () => {
+      replyInput.style.height = "auto";
+      replyInput.style.height = Math.min(replyInput.scrollHeight, 120) + "px";
+    });
+    commentsReplyBar = el("div", { class: "xvt-reply-bar" }, [replyInput, replySendBtn]);
+    commentsToast = el("div", { class: "xvt-comments-toast", role: "status", hidden: "" });
     commentsBody = el("div", { class: "xvt-comments-body" });
     commentsDrawer = el("aside", { id: "xvt-comments-drawer", "aria-label": "Comments", "aria-hidden": "true" }, [
       el("div", { class: "xvt-comments-head" }, [commentsTitle, commentsLoadBtn, commentsReplyBtn, commentsCloseBtn]),
+      commentsReplyBar,
+      commentsToast,
       commentsBody
     ]);
 
@@ -947,7 +968,10 @@
       }
     }
     if (added || (commentsOpen && commentsBody && commentsBody.childElementCount !== comments.size)) renderComments();
-    else updateCommentsButton();
+    else {
+      if (commentsOpen) refreshLikeButtons();
+      updateCommentsButton();
+    }
   }
 
   function scheduleCommentsScan() {
@@ -985,15 +1009,167 @@
     const body = el("div", { class: "xvt-comment-text" });
     if (r.text) body.textContent = r.text;           // text only, never HTML
     else if (r.hasMedia) { body.textContent = "(media reply)"; body.classList.add("xvt-comment-muted"); }
-    const pills = [];
-    if (r.replies) pills.push(el("span", { class: "xvt-comment-pill", text: `💬 ${r.replies}` }));
-    if (r.likes) pills.push(el("span", { class: "xvt-comment-pill", text: `♥ ${r.likes}` }));
+    const replyBtn = el("button", { class: "xvt-comment-action xvt-comment-reply", type: "button", title: `Reply to ${r.displayHandle}` }, [
+      iconReply(), el("span", { class: "xvt-comment-count", text: r.replies || "" })
+    ]);
+    replyBtn.addEventListener("click", (e) => { e.stopPropagation(); replyToComment(r); });
+    const likeBtn = el("button", { class: "xvt-comment-action xvt-comment-like", type: "button", title: "Like" }, [
+      iconHeart(), el("span", { class: "xvt-comment-count", text: r.likes || "" })
+    ]);
+    likeBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleCommentLike(r, likeBtn); });
     const open = el("a", { class: "xvt-comment-open", href: r.url, target: "_blank", rel: "noopener", text: "Open on X" });
-    const foot = el("div", { class: "xvt-comment-foot" }, [...pills, open]);
-    return el("div", { class: "xvt-comment", "data-xvt-comment": r.key }, [
+    const foot = el("div", { class: "xvt-comment-foot" }, [replyBtn, likeBtn, open]);
+    const node = el("div", { class: "xvt-comment", "data-xvt-comment": r.key }, [
       av,
       el("div", { class: "xvt-comment-main" }, [head, body, foot])
     ]);
+    syncLikeButton(r, likeBtn);
+    return node;
+  }
+
+  // Find the live X article for a comment (X recycles articles while scrolling).
+  function refreshLikeButtons() {
+    if (!commentsBody) return;
+    for (const c of commentsBody.querySelectorAll(".xvt-comment")) {
+      const r = comments.get(c.dataset.xvtComment);
+      const btn = c.querySelector(".xvt-comment-like");
+      if (r && btn) syncLikeButton(r, btn);
+    }
+  }
+
+  function findCommentArticle(r) {
+    if (!r || !r.id) return null;
+    for (const article of $$('article[data-testid="tweet"]')) {
+      const link = permalinkOf(article);
+      if (link && String(link.id) === String(r.id)) return article;
+    }
+    return null;
+  }
+
+  function likeInfo(article) {
+    const unlike = $('[data-testid="unlike"]', article);
+    const like = unlike || $('[data-testid="like"]', article);
+    if (!like) return null;
+    const label = like.getAttribute("aria-label") || "";
+    const m = label.match(/([\d.,]+\s*[KMB]?)/i);
+    let count = m ? m[1].trim() : (like.textContent || "").trim();
+    if (/^0$/.test(count)) count = "";
+    return { button: like, liked: !!unlike, count };
+  }
+
+  function syncLikeButton(r, likeBtn) {
+    const article = findCommentArticle(r);
+    const info = article ? likeInfo(article) : null;
+    const liked = info ? info.liked : !!r.liked;
+    const count = info ? info.count : (r.likes || "");
+    if (info) { r.liked = liked; r.likes = count; }
+    likeBtn.classList.toggle("xvt-liked", liked);
+    likeBtn.title = liked ? "Unlike" : "Like";
+    likeBtn.setAttribute("aria-pressed", liked ? "true" : "false");
+    likeBtn.querySelector(".xvt-comment-count").textContent = count || "";
+    const missing = !article || !info;
+    likeBtn.classList.toggle("xvt-unavailable", missing);
+    if (missing) likeBtn.title = "Scroll to load this comment on X, then try again";
+  }
+
+  function toggleCommentLike(r, likeBtn) {
+    const article = findCommentArticle(r);
+    const info = article ? likeInfo(article) : null;
+    if (!info) {
+      showCommentsToast("This comment isn't loaded on X right now. Click Load more, then try again.", true);
+      syncLikeButton(r, likeBtn);
+      return;
+    }
+    try { info.button.click(); } catch { /* ignore */ }
+    setTimeout(() => syncLikeButton(r, likeBtn), 250);
+    setTimeout(() => syncLikeButton(r, likeBtn), 900);
+  }
+
+  function replyToComment(r) {
+    if (!replyInput) return;
+    const mention = `${r.displayHandle || "@" + r.handle} `;
+    if (!replyInput.value.startsWith(mention)) replyInput.value = mention + replyInput.value;
+    replyInput.placeholder = `Reply to ${r.displayHandle}…`;
+    replyInput.focus();
+    replyInput.setSelectionRange(replyInput.value.length, replyInput.value.length);
+  }
+
+  function showCommentsToast(msg, warn) {
+    if (!commentsToast) return;
+    commentsToast.textContent = msg;
+    commentsToast.classList.toggle("xvt-toast-warn", !!warn);
+    commentsToast.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { commentsToast.hidden = true; }, warn ? 4500 : 2500);
+  }
+
+  function findComposer() {
+    // X's inline reply composer on the status page (not inside our drawer).
+    const boxes = $$('[data-testid="tweetTextarea_0"]').filter((n) => !n.closest("#xvt-comments-drawer"));
+    return boxes[0] || null;
+  }
+
+  function composerButton() {
+    const btns = $$('[data-testid="tweetButtonInline"]').filter((n) => !n.closest("#xvt-comments-drawer"));
+    return btns[0] || null;
+  }
+
+  function buttonDisabled(btn) {
+    return !btn || btn.disabled || btn.getAttribute("aria-disabled") === "true";
+  }
+
+  function insertIntoEditor(editor, text) {
+    try { editor.focus(); } catch { /* ignore */ }
+    let ok = false;
+    try { ok = document.execCommand("insertText", false, text); } catch { ok = false; }
+    const current = (editor.innerText || editor.textContent || "").trim();
+    if (!ok || !current) {
+      try {
+        editor.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text }));
+        editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+      } catch { /* ignore */ }
+    }
+  }
+
+  async function postInlineReply() {
+    if (replyPosting || !replyInput) return;
+    const text = replyInput.value.trim();
+    if (!text) { replyInput.focus(); return; }
+    replyPosting = true;
+    replySendBtn.disabled = true;
+    try {
+      let editor = findComposer();
+      if (!editor) {
+        showCommentsToast("Couldn't find X's reply box. Use Open on X to reply.", true);
+        return;
+      }
+      // Expand X's inline composer if needed.
+      try { editor.click(); editor.focus(); } catch { /* ignore */ }
+      await new Promise((res) => setTimeout(res, 150));
+      editor = findComposer() || editor;
+      insertIntoEditor(editor, text);
+
+      let btn = null;
+      for (let i = 0; i < 15; i++) {
+        await new Promise((res) => setTimeout(res, 200));
+        btn = composerButton();
+        if (!buttonDisabled(btn)) break;
+      }
+      if (buttonDisabled(btn)) {
+        showCommentsToast("X didn't accept the reply text. Use Open on X to reply.", true);
+        return;
+      }
+      btn.click();
+      replyInput.value = "";
+      replyInput.style.height = "auto";
+      replyInput.placeholder = "Write a reply…";
+      showCommentsToast("Reply posted!");
+      setTimeout(() => { scanComments(); renderComments(); }, 1200);
+      setTimeout(() => { scanComments(); renderComments(); }, 3000);
+    } finally {
+      replyPosting = false;
+      replySendBtn.disabled = false;
+    }
   }
 
   async function loadMoreComments() {

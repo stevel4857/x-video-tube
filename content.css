@@ -485,3 +485,46 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-comment-pill { background: rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1px 8px; }
 .xvt-comment-open { margin-left: auto; color: #8ab4f8; text-decoration: none; }
 .xvt-comment-open:hover { text-decoration: underline; }
+
+/* ======================= v1.4.2: working comment actions + inline reply ======================= */
+.xvt-comments-openx { color: #8ab4f8; font-size: 12px; text-decoration: none; white-space: nowrap; padding: 4px 2px; }
+.xvt-comments-openx:hover { text-decoration: underline; }
+
+.xvt-comment-action {
+  appearance: none; border: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px;
+  background: transparent; color: #aaa;
+  font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 14px;
+}
+.xvt-comment-action svg { width: 16px; height: 16px; fill: currentColor; }
+.xvt-comment-action:hover { background: rgba(255, 255, 255, 0.08); color: #f1f1f1; }
+.xvt-comment-reply:hover { color: #1d9bf0; background: rgba(29, 155, 240, 0.12); }
+.xvt-comment-like:hover { color: #f91880; background: rgba(249, 24, 128, 0.12); }
+.xvt-comment-like.xvt-liked { color: #f91880; }
+.xvt-comment-like.xvt-liked svg { fill: #f91880; }
+.xvt-comment-action.xvt-unavailable { opacity: 0.55; }
+
+.xvt-reply-bar {
+  flex: 0 0 auto; display: flex; gap: 8px; align-items: flex-end;
+  padding: 10px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.xvt-reply-input {
+  flex: 1 1 auto; min-width: 0; resize: none;
+  background: rgba(255, 255, 255, 0.06); color: #f1f1f1;
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 16px;
+  padding: 8px 12px; font: inherit; font-size: 14px; line-height: 1.35;
+  max-height: 120px; outline: none;
+}
+.xvt-reply-input:focus { border-color: #1d9bf0; }
+.xvt-reply-input::placeholder { color: #888; }
+.xvt-reply-send { background: #1d9bf0; color: #fff; font-weight: 600; padding: 7px 14px; }
+.xvt-reply-send:hover { background: #1a8cd8; }
+.xvt-reply-send:disabled { opacity: 0.6; cursor: default; }
+
+.xvt-comments-toast {
+  flex: 0 0 auto; margin: 8px 14px 0; padding: 8px 12px; border-radius: 8px;
+  background: rgba(0, 186, 124, 0.18); color: #d7fff1; font-size: 13px;
+  border: 1px solid rgba(0, 186, 124, 0.35);
+}
+.xvt-comments-toast[hidden] { display: none; }
+.xvt-comments-toast.xvt-toast-warn { background: rgba(255, 176, 32, 0.16); color: #ffe9bf; border-color: rgba(255, 176, 32, 0.4); }
