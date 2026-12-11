@@ -177,9 +177,8 @@ html.xvt-theater body { padding-top: 52px !important; background: #0f0f0f !impor
 html.xvt-theater [data-testid="sidebarColumn"],
 html.xvt-overlay-on [data-testid="sidebarColumn"] { display: none !important; }
 
-html.xvt-theater main[role="main"] { max-width: 1100px !important; margin: 0 auto !important; }
 html.xvt-theater [data-testid="primaryColumn"] {
-  max-width: 1100px !important; width: 100% !important; border-left: none !important; border-right: none !important;
+  border-left: none !important; border-right: none !important;
 }
 
 /* Dim everything in the timeline except the chosen post */
@@ -262,90 +261,12 @@ html.xvt-theater article[data-testid="tweet"]:not(.xvt-theater-target) { opacity
   .xvt-subbar-sep { display: none; }
 }
 
-/* ---------- v1.1: full-window Theater ---------- */
+/* ---------- v1.1 Theater leftovers, trimmed in v1.3.5 ----------
+   Only the sidebar hiding remains. The old width/height caps (1280px, 78vh,
+   96vw, 1100px) were removed because they outranked the v1.2 Watch Stage
+   rules and stopped the player from filling wide screens. */
 html.xvt-theater-active header[role="banner"],
 html.xvt-theater-active [data-testid="sidebarColumn"] { display: none !important; }
-
-html.xvt-theater-active main[role="main"] {
-  max-width: 96vw !important; width: 96vw !important; margin: 0 auto !important;
-}
-html.xvt-theater-active [data-testid="primaryColumn"] {
-  max-width: 96vw !important; width: 100% !important; margin: 0 auto !important;
-  border-left: none !important; border-right: none !important;
-}
-/* X caps inner wrappers (flex/width containers) around 600px */
-html.xvt-theater-active [data-testid="primaryColumn"] > div,
-html.xvt-theater-active [data-testid="primaryColumn"] > div > div,
-html.xvt-theater-active [data-testid="primaryColumn"] section,
-html.xvt-theater-active [data-testid="primaryColumn"] [aria-label][role="region"],
-html.xvt-theater-active .xvt-theater-cell,
-html.xvt-theater-active .xvt-theater-cell > div {
-  max-width: 96vw !important; width: 100% !important;
-}
-html.xvt-theater-active .xvt-theater-target {
-  max-width: 1280px !important; width: 100% !important; margin: 0 auto !important;
-}
-
-/* Expand the active post's video player */
-html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"],
-html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"],
-html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] > div {
-  width: 100% !important;
-  max-width: 1280px !important;
-  max-height: 78vh !important;
-  margin-left: auto !important;
-  margin-right: auto !important;
-}
-html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"],
-html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] {
-  min-height: 55vh;
-  background: #000 !important;
-}
-html.xvt-theater-active .xvt-theater-target video {
-  width: 100% !important;
-  height: 100% !important;
-  max-width: 1280px !important;
-  max-height: 78vh !important;
-  object-fit: contain !important;
-}
-/* Let the media box grow past X's fixed aspect-ratio padding */
-html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"] [style*="padding-bottom"],
-html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] [style*="padding-bottom"] {
-  max-height: 78vh !important;
-}
-
-/* Fullscreen: fill the screen */
-html.xvt-theater-active :fullscreen,
-html.xvt-theater-active :fullscreen video {
-  width: 100vw !important; height: 100vh !important;
-  max-width: 100vw !important; max-height: 100vh !important;
-  object-fit: contain !important; background: #000 !important;
-}
-
-/* JS-tagged wrappers between the post and its player */
-html.xvt-theater-active .xvt-theater-expand {
-  max-width: 100% !important;
-}
-html.xvt-theater-active .xvt-theater-target .xvt-theater-expand {
-  width: 100% !important;
-}
-html.xvt-theater-active .xvt-theater-player {
-  width: 100% !important;
-  max-width: 1280px !important;
-  height: 78vh !important;
-  max-height: 78vh !important;
-  min-height: 55vh !important;
-  margin: 0 auto !important;
-  background: #000 !important;
-}
-html.xvt-theater-active .xvt-theater-aspect {
-  padding-bottom: 0 !important;
-  height: 100% !important;
-  max-height: 78vh !important;
-}
-html.xvt-theater-active .xvt-theater-player:fullscreen {
-  height: 100vh !important; max-height: 100vh !important; max-width: 100vw !important;
-}
 
 /* ======================= v1.2: full-window YouTube watch stage ======================= */
 #xvt-watch-backdrop {
@@ -410,7 +331,8 @@ html.xvt-theater [data-xvt-stage-ancestor="1"] {
 }
 
 /* The player itself becomes the full-viewport stage between the two bars */
-html.xvt-theater [data-xvt-stage-player="1"] {
+html.xvt-theater [data-xvt-stage-player="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"] {
   position: fixed !important;
   top: 56px !important;
   left: 0 !important;
@@ -435,7 +357,9 @@ html.xvt-theater [data-xvt-stage-player="1"] {
 /* Inner wrappers between the player and the <video> (aspect-ratio boxes) fill the stage.
    Controls are siblings/overlays and are left alone apart from staying on top. */
 html.xvt-theater [data-xvt-stage-player="1"] > div,
-html.xvt-theater [data-xvt-stage-inner="1"] {
+html.xvt-theater [data-xvt-stage-inner="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"] > div,
+html.xvt-theater-active [data-xvt-stage-inner="1"] {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
@@ -446,7 +370,8 @@ html.xvt-theater [data-xvt-stage-inner="1"] {
   aspect-ratio: auto !important;
   inset: 0 !important;
 }
-html.xvt-theater [data-xvt-stage-player="1"] video {
+html.xvt-theater [data-xvt-stage-player="1"] video,
+html.xvt-theater-active [data-xvt-stage-player="1"] video {
   position: absolute !important;
   inset: 0 !important;
   width: 100% !important;
@@ -458,11 +383,15 @@ html.xvt-theater [data-xvt-stage-player="1"] video {
 }
 
 /* Fullscreen from the stage player */
-html.xvt-theater [data-xvt-stage-player="1"]:fullscreen {
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen {
   top: 0 !important; bottom: 0 !important;
   width: 100vw !important; height: 100vh !important;
 }
-html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video { max-height: 100vh !important; }
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video,
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen video {
+  max-width: 100vw !important; max-height: 100vh !important;
+}
 
 /* ---------- Clickable creator channels (v1.3) ---------- */
 .xvt-channel-link { cursor: pointer; }
@@ -476,3 +405,19 @@ html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video { max-height: 100v
   outline: 2px solid var(--xvt-accent);
   outline-offset: 1px;
 }
+
+/* v1.3.5: make sure the Watch Stage really fills the window on any screen size */
+html.xvt-theater-active [data-xvt-stage-player="1"] {
+  width: 100vw !important;
+  height: calc(100vh - 132px) !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen {
+  width: 100vw !important;
+  height: 100vh !important;
+}
+/* Keep X's playback controls clickable and above the video */
+html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto; }
