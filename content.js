@@ -1,0 +1,751 @@
+/*
+ * X Video Tube - content script for x.com / twitter.com
+ *
+ * Approach (React-safe and CSP-safe):
+ *  - We never move, clone or re-parent X's own DOM nodes, and we never hide
+ *    X's virtualized timeline cells. X keeps rendering and loading underneath.
+ *  - While Video Mode is on, a YouTube-style overlay (#xvt-overlay) covers the
+ *    page. A MutationObserver watches X's <article data-testid="tweet"> nodes
+ *    and copies (as plain data) the details of every post that contains a video.
+ *  - Clicking a card opens Theater Mode, which uses X's OWN native post/player:
+ *      * if that post is still in X's DOM, we scroll to it, hide the overlay and
+ *        dim everything else with CSS;
+ *      * if X has recycled it out of the DOM, we open the post's permalink
+ *        (/handle/status/id) and enter Theater Mode there.
+ *  - "Back to Video Grid" returns to the grid (history.back() if we navigated).
+ */
+(() => {
+  "use strict";
+
+  if (window.__xvtLoaded) return;
+  window.__xvtLoaded = true;
+
+  // ---------------------------------------------------------------- state
+  const STORE_DEFAULTS = { xvtEnabled: true };
+  const SS_PENDING = "xvt:pendingTheater";   // { id, url, from }
+  const SS_RETURN = "xvt:theaterReturn";     // { id, url, from }
+  const SS_RESTORE = "xvt:restoreGrid";      // JSON array of items
+  const MAX_ITEMS = 400;
+  const LOAD_MORE_PX = 2500;
+
+  let enabled = true;          // user preference (persisted)
+  let items = new Map();       // id -> item data, insertion order = feed order
+  let renderedIds = new Set(); // ids currently drawn as cards
+  let mode = "grid";           // "grid" | "theater"
+  let theaterId = null;
+  let theaterFrom = null;      // URL of the feed the theater was opened from
+  let lastPath = location.pathname + location.search;
+  let harvesting = false;
+  let scanQueued = false;
+  let renderQueued = false;
+
+  // ---------------------------------------------------------------- utils
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+      else if (v !== null && v !== undefined) node.setAttribute(k, v);
+    }
+    for (const c of [].concat(children)) if (c) node.append(c);
+    return node;
+  }
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svg(paths, viewBox = "0 0 24 24") {
+    const s = document.createElementNS(SVG_NS, "svg");
+    s.setAttribute("viewBox", viewBox);
+    s.setAttribute("aria-hidden", "true");
+    for (const d of paths) {
+      const p = document.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", d);
+      s.append(p);
+    }
+    return s;
+  }
+  const iconPlay = () => svg(["M8 5v14l11-7z"]);
+  const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
+
+  function ssGet(key) {
+    try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; }
+  }
+  function ssSet(key, val) {
+    try { sessionStorage.setItem(key, JSON.stringify(val)); } catch { /* ignore */ }
+  }
+  function ssDel(key) {
+    try { sessionStorage.removeItem(key); } catch { /* ignore */ }
+  }
+
+  function isTyping(target) {
+    if (!target) return false;
+    const t = target.tagName;
+    return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || target.isContentEditable;
+  }
+
+  // Pages where an overlay would get in the way (DMs, settings, compose, login).
+  function pageAllowed() {
+    const p = location.pathname;
+    if (/^\/(messages|settings|i\/chat|i\/premium|compose|login|logout|signup|account|i\/flow|jobs|tos|privacy)/.test(p)) return false;
+    if ($('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]')) return false;
+    return true;
+  }
+
+  const STATUS_RE = /^\/([^/?#]+)\/status\/(\d+)/;
+  function currentStatusId() {
+    const m = location.pathname.match(STATUS_RE);
+    return m ? m[2] : null;
+  }
+
+  // ---------------------------------------------------------------- DOM refs
+  let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
+
+  function buildUI() {
+    if (overlay) return;
+
+    // Top bar
+    const logo = el("div", { class: "xvt-logo", title: "X Video Tube" }, [
+      el("span", { class: "xvt-logo-badge" }, [iconPlay()]),
+      el("span", { class: "xvt-logo-text", text: "X Video Tube" })
+    ]);
+
+    const searchInput = el("input", {
+      class: "xvt-search-input", type: "search", placeholder: "Search X videos",
+      "aria-label": "Search X videos", autocomplete: "off"
+    });
+    const searchForm = el("form", { class: "xvt-search", role: "search" }, [
+      searchInput,
+      el("button", { class: "xvt-search-btn", type: "submit", title: "Search", "aria-label": "Search" }, [iconSearch()])
+    ]);
+    searchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = searchInput.value.trim();
+      const query = q ? `${q} filter:native_video` : "filter:native_video";
+      location.assign(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`);
+    });
+
+    countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
+
+    loadMoreBtn = el("button", { class: "xvt-btn", type: "button", text: "Load More Videos",
+      title: "Scrolls X's feed underneath to collect more videos" });
+    loadMoreBtn.addEventListener("click", () => loadMore());
+
+    const backBtn = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Back to Normal X",
+      title: "Turn Video Mode off (Alt+V)" });
+    backBtn.addEventListener("click", () => setEnabled(false));
+
+    const pills = el("div", { class: "xvt-pills" }, [
+      pill("Following", () => goHomeTab("Following")),
+      pill("For You", () => goHomeTab("For you")),
+      pill("Explore Videos", () => location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live")),
+      pill("Bookmarks", () => location.assign("https://x.com/i/bookmarks"))
+    ]);
+
+    const topbar = el("div", { class: "xvt-topbar" }, [
+      logo,
+      searchForm,
+      el("div", { class: "xvt-topbar-right" }, [countBadge, loadMoreBtn, backBtn])
+    ]);
+    const subbar = el("div", { class: "xvt-subbar" }, [pills]);
+
+    grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
+    emptyMsg = el("div", { class: "xvt-empty" }, [
+      el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
+      el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
+    ]);
+    loadMoreStatus = el("div", { class: "xvt-status", "aria-live": "polite" });
+
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, grid, loadMoreStatus]);
+
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, gridWrap]);
+
+    // Floating toggle shown when Video Mode is off
+    fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)" }, [
+      iconPlay(), el("span", { text: "Video Tube" })
+    ]);
+    fab.addEventListener("click", () => setEnabled(true));
+
+    // Theater bar
+    const theaterBack = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "← Back to Video Grid" });
+    theaterBack.addEventListener("click", () => exitTheater());
+    const theaterOpen = el("a", { class: "xvt-btn", target: "_blank", rel: "noopener", text: "Open post on X" });
+    theaterBar = el("div", { id: "xvt-theater-bar" }, [
+      theaterBack,
+      el("span", { class: "xvt-theater-title" }, [el("span", { class: "xvt-logo-badge" }, [iconPlay()]), el("span", { text: "Theater" })]),
+      theaterOpen,
+      el("span", { class: "xvt-hint", text: "Esc" })
+    ]);
+
+    document.documentElement.append(overlay, fab, theaterBar);
+  }
+
+  function pill(label, fn) {
+    const b = el("button", { class: "xvt-pill", type: "button", text: label });
+    b.addEventListener("click", fn);
+    return b;
+  }
+
+  // Switch between X home tabs. If we're not on /home, go there and finish after load.
+  function goHomeTab(name) {
+    const tabs = $$('[role="tablist"] [role="tab"]');
+    const tab = tabs.find((t) => t.textContent.trim().toLowerCase() === name.toLowerCase());
+    if (location.pathname === "/home" && tab) {
+      tab.click();
+      resetCollection();
+      setTimeout(scan, 800);
+      return;
+    }
+    ssSet("xvt:homeTab", name);
+    location.assign("https://x.com/home");
+  }
+
+  function applyPendingHomeTab() {
+    const name = ssGet("xvt:homeTab");
+    if (!name || location.pathname !== "/home") return;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      const tab = $$('[role="tablist"] [role="tab"]').find((t) => t.textContent.trim().toLowerCase() === String(name).toLowerCase());
+      if (tab) {
+        clearInterval(timer);
+        ssDel("xvt:homeTab");
+        if (tab.getAttribute("aria-selected") !== "true") { tab.click(); resetCollection(); }
+      } else if (tries > 20) {
+        clearInterval(timer);
+        ssDel("xvt:homeTab");
+      }
+    }, 300);
+  }
+
+  // ---------------------------------------------------------------- scraping
+  const VIDEO_SEL = '[data-testid="videoPlayer"], [data-testid="videoComponent"], video, [data-testid="previewInterstitial"]';
+  const THUMB_SEL = 'img[src*="video_thumb"], img[src*="amplify_video_thumb"], img[src*="ext_tw_video_thumb"], img[src*="tweet_video_thumb"]';
+
+  function isPromoted(article) {
+    if (article.closest('[data-testid="placementTracking"]')) return true;
+    // "Ad" / "Promoted" label near the header
+    return $$("span", article).some((s) => {
+      if (s.closest('[data-testid="tweetText"]')) return false;
+      const t = s.textContent.trim();
+      return t === "Ad" || t === "Promoted";
+    });
+  }
+
+  function permalinkOf(article) {
+    // Prefer the timestamp link, which always points at this post itself.
+    const timeEl = $("time", article);
+    let a = timeEl ? timeEl.closest('a[href*="/status/"]') : null;
+    if (!a) a = $('a[href*="/status/"]', article);
+    if (!a) return null;
+    const href = a.getAttribute("href") || "";
+    const m = href.match(STATUS_RE);
+    if (!m) return null;
+    return { handle: m[1], id: m[2], url: `https://x.com/${m[1]}/status/${m[2]}`, timeEl };
+  }
+
+  function extract(article) {
+    if (!article.querySelector(VIDEO_SEL)) return null;
+    if (isPromoted(article)) return null;
+    const link = permalinkOf(article);
+    if (!link) return null;
+
+    // Author
+    let name = "", handle = "@" + link.handle, avatar = "";
+    const userBlock = $('[data-testid="User-Name"]', article);
+    if (userBlock) {
+      const spans = $$("span", userBlock).map((s) => s.textContent.trim()).filter(Boolean);
+      name = spans.find((t) => !t.startsWith("@") && t !== "·") || "";
+      const h = spans.find((t) => t.startsWith("@"));
+      if (h) handle = h;
+    }
+    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]', article);
+    if (avatarImg) avatar = avatarImg.src;
+
+    // Timestamp
+    let timeText = "", datetime = "";
+    if (link.timeEl) {
+      timeText = link.timeEl.textContent.trim();
+      datetime = link.timeEl.getAttribute("datetime") || "";
+    }
+
+    // Caption: this post's own text; fall back to a quoted post's text.
+    let caption = "";
+    const texts = $$('[data-testid="tweetText"]', article);
+    if (texts.length) caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" — ");
+    caption = caption.replace(/\s+/g, " ").trim();
+
+    // Thumbnail
+    let poster = "";
+    const v = $("video[poster]", article);
+    if (v && v.poster && !v.poster.startsWith("blob:")) poster = v.poster;
+    if (!poster) {
+      const img = $(THUMB_SEL, article);
+      if (img) poster = img.src;
+    }
+
+    // Duration / GIF badge
+    let duration = "";
+    const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article) || article;
+    const durMatch = $$("span, div", player).map((n) => n.childElementCount === 0 ? n.textContent.trim() : "")
+      .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
+    if (durMatch) duration = durMatch;
+
+    return {
+      id: link.id, url: link.url, handle, name: name || link.handle,
+      avatar, timeText, datetime, caption, poster, duration
+    };
+  }
+
+  function scan() {
+    scanQueued = false;
+    let added = 0;
+    for (const article of $$('article[data-testid="tweet"]')) {
+      let data;
+      try { data = extract(article); } catch { data = null; }
+      if (!data) continue;
+      const prev = items.get(data.id);
+      if (!prev) {
+        if (items.size >= MAX_ITEMS) continue;
+        items.set(data.id, data);
+        added++;
+      } else {
+        // Fill in details that load lazily (poster, duration).
+        let changed = false;
+        for (const k of ["poster", "duration", "avatar", "caption"]) {
+          if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
+        }
+        if (changed && renderedIds.has(data.id)) updateCard(prev);
+      }
+    }
+    if (added) scheduleRender();
+    if (mode === "theater") refreshTheaterTarget();
+  }
+
+  function scheduleScan() {
+    if (scanQueued) return;
+    scanQueued = true;
+    setTimeout(scan, 250);
+  }
+
+  function resetCollection() {
+    items = new Map();
+    renderedIds = new Set();
+    if (grid) grid.replaceChildren();
+    updateCount();
+  }
+
+  // ---------------------------------------------------------------- rendering
+  function scheduleRender() {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => { renderQueued = false; renderGrid(); });
+  }
+
+  function updateCount() {
+    if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
+    if (emptyMsg) emptyMsg.hidden = items.size > 0;
+  }
+
+  function renderGrid() {
+    if (!grid) return;
+    for (const item of items.values()) {
+      if (renderedIds.has(item.id)) continue;
+      grid.append(buildCard(item));
+      renderedIds.add(item.id);
+    }
+    updateCount();
+  }
+
+  function buildCard(item) {
+    const thumbImg = el("img", { class: "xvt-thumb-img", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    if (item.poster) thumbImg.src = item.poster;
+    else thumbImg.hidden = true;
+    const dur = el("span", { class: "xvt-duration", text: item.duration || "" });
+    if (!item.duration) dur.hidden = true;
+    const thumb = el("div", { class: "xvt-thumb" }, [
+      thumbImg,
+      el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
+      dur
+    ]);
+
+    const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    if (item.avatar) av.src = item.avatar;
+
+    const meta = el("div", { class: "xvt-meta" }, [
+      el("div", { class: "xvt-card-title", text: item.caption || `Video from ${item.name}` }),
+      el("div", { class: "xvt-card-author", text: item.name }),
+      el("div", { class: "xvt-card-sub", text: [item.handle, item.timeText].filter(Boolean).join(" · ") })
+    ]);
+
+    const card = el("div", {
+      class: "xvt-card", role: "button", tabindex: "0", "data-xvt-id": item.id,
+      title: "Watch in Theater"
+    }, [thumb, el("div", { class: "xvt-card-body" }, [av, meta])]);
+
+    card.addEventListener("click", () => openTheater(item));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTheater(item); }
+    });
+    return card;
+  }
+
+  function updateCard(item) {
+    const card = grid && grid.querySelector(`.xvt-card[data-xvt-id="${CSS.escape(item.id)}"]`);
+    if (!card) return;
+    const img = $(".xvt-thumb-img", card);
+    if (item.poster && img && img.src !== item.poster) { img.src = item.poster; img.hidden = false; }
+    const dur = $(".xvt-duration", card);
+    if (item.duration && dur) { dur.textContent = item.duration; dur.hidden = false; }
+    const av = $(".xvt-avatar", card);
+    if (item.avatar && av && !av.src) av.src = item.avatar;
+    const title = $(".xvt-card-title", card);
+    if (item.caption && title) title.textContent = item.caption;
+  }
+
+  // ---------------------------------------------------------------- modes
+  function applyVisibility() {
+    if (!overlay) return;
+    const allowed = pageAllowed();
+    const showOverlay = enabled && allowed && mode === "grid";
+    overlay.classList.toggle("xvt-visible", showOverlay);
+    fab.classList.toggle("xvt-visible", !enabled && allowed);
+    theaterBar.classList.toggle("xvt-visible", mode === "theater");
+    document.documentElement.classList.toggle("xvt-overlay-on", showOverlay);
+    document.documentElement.classList.toggle("xvt-theater", mode === "theater");
+    if (!showOverlay && mode !== "theater") document.documentElement.classList.remove("xvt-theater");
+  }
+
+  function setEnabled(value, persist = true) {
+    enabled = !!value;
+    if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
+    if (!enabled && mode === "theater") leaveTheaterUI();
+    if (enabled) {
+      mode = "grid";
+      // Make sure X's feed starts at the top so early videos get collected.
+      try { window.scrollTo({ top: 0 }); } catch { /* ignore */ }
+      scan(); scheduleRender();
+    }
+    applyVisibility();
+  }
+
+  function toggle() { setEnabled(!enabled); }
+
+  // ---------------------------------------------------------------- theater
+  function findArticleById(id) {
+    for (const article of $$('article[data-testid="tweet"]')) {
+      const link = permalinkOf(article);
+      if (link && link.id === id) return article;
+    }
+    return null;
+  }
+
+  function clearTheaterMarks() {
+    $$(".xvt-theater-target").forEach((n) => n.classList.remove("xvt-theater-target"));
+    $$(".xvt-theater-cell").forEach((n) => n.classList.remove("xvt-theater-cell"));
+  }
+
+  function markTheaterTarget(article) {
+    clearTheaterMarks();
+    article.classList.add("xvt-theater-target");
+    const cell = article.closest('[data-testid="cellInnerDiv"]');
+    if (cell) cell.classList.add("xvt-theater-cell");
+  }
+
+  function refreshTheaterTarget() {
+    if (mode !== "theater" || !theaterId) return;
+    const current = $(".xvt-theater-target");
+    if (current && current.isConnected) return;
+    const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? $('article[data-testid="tweet"]') : null);
+    if (article) markTheaterTarget(article);
+  }
+
+  function tryPlay(article) {
+    // Best effort: start X's own player if it is paused and shows a play button.
+    try {
+      const video = $("video", article);
+      if (video && video.paused) {
+        const btn = $('[aria-label="Play"], [aria-label="Play video"]', article);
+        if (btn) btn.click();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function openTheater(item) {
+    theaterId = item.id;
+    const article = findArticleById(item.id);
+    if (article) {
+      theaterFrom = null;
+      enterTheaterHere(article);
+      return;
+    }
+    // The post was recycled out of X's virtualized DOM: open its permalink.
+    ssSet(SS_PENDING, { id: item.id, url: item.url, from: location.href });
+    saveGridForReturn();
+    location.assign(item.url);
+  }
+
+  function enterTheaterHere(article) {
+    mode = "theater";
+    markTheaterTarget(article);
+    const link = theaterBar.querySelector("a");
+    const item = items.get(theaterId);
+    link.href = item ? item.url : location.href;
+    applyVisibility();
+    window.scrollTo({ top: 0 });
+    scrollTargetIntoView(article);
+    setTimeout(() => tryPlay(article), 400);
+  }
+
+  // Bring the chosen post just below the fixed Theater bar.
+  function scrollTargetIntoView(article) {
+    try {
+      article.scrollIntoView({ block: "start", behavior: "auto" });
+      const top = article.getBoundingClientRect().top;
+      if (top < 60) window.scrollBy({ top: top - 68, behavior: "auto" });
+    } catch { /* ignore */ }
+  }
+
+  function enterTheaterFromPermalink(pending) {
+    theaterId = pending.id;
+    theaterFrom = pending.from || null;
+    mode = "theater";
+    const link = theaterBar.querySelector("a");
+    link.href = pending.url || location.href;
+    applyVisibility();
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      const article = findArticleById(theaterId) || $('article[data-testid="tweet"]');
+      if (article) {
+        clearInterval(timer);
+        markTheaterTarget(article);
+        scrollTargetIntoView(article);
+        setTimeout(() => tryPlay(article), 500);
+      } else if (tries > 30) {
+        clearInterval(timer);
+      }
+    }, 300);
+  }
+
+  function saveGridForReturn() {
+    ssSet(SS_RESTORE, { path: null, items: Array.from(items.values()) });
+  }
+
+  function leaveTheaterUI() {
+    mode = "grid";
+    theaterId = null;
+    clearTheaterMarks();
+    ssDel(SS_RETURN);
+    ssDel(SS_PENDING);
+  }
+
+  function exitTheater() {
+    const from = theaterFrom;
+    const onPermalink = !!currentStatusId();
+    leaveTheaterUI();
+    theaterFrom = null;
+    if (onPermalink && from) {
+      // We navigated here from the grid; go back to that feed and restore the grid.
+      const restore = ssGet(SS_RESTORE);
+      if (restore) ssSet(SS_RESTORE, { path: new URL(from, location.href).pathname, items: restore.items });
+      if (history.length > 1) history.back();
+      else location.assign(from);
+      // If X handles back() as an SPA navigation, our route watcher restores the grid.
+      setTimeout(() => { restoreGridIfNeeded(); applyVisibility(); }, 1200);
+      return;
+    }
+    if (onPermalink && history.length > 1 && document.referrer.includes(location.hostname)) {
+      history.back();
+      setTimeout(applyVisibility, 800);
+      return;
+    }
+    mode = "grid";
+    if (!enabled) setEnabled(true);
+    applyVisibility();
+    scan();
+    scheduleRender();
+  }
+
+  function restoreGridIfNeeded() {
+    const restore = ssGet(SS_RESTORE);
+    if (!restore) return;
+    if (restore.path && restore.path !== location.pathname) return;
+    if (currentStatusId()) return; // still on the permalink
+    ssDel(SS_RESTORE);
+    for (const it of restore.items || []) if (!items.has(it.id)) items.set(it.id, it);
+    mode = "grid";
+    scheduleRender();
+  }
+
+  // ---------------------------------------------------------------- load more
+  async function loadMore() {
+    if (harvesting) return;
+    harvesting = true;
+    loadMoreBtn.disabled = true;
+    loadMoreBtn.textContent = "Loading…";
+    const before = items.size;
+    const startY = window.scrollY;
+
+    // Scroll X's underlying feed in a few steps (about 2500px total), then stop.
+    const steps = 5;
+    for (let i = 0; i < steps; i++) {
+      scrollUnderlying(LOAD_MORE_PX / steps);
+      await new Promise((r) => setTimeout(r, 600));
+      scan();
+    }
+    await new Promise((r) => setTimeout(r, 800));
+    scan();
+
+    const gained = items.size - before;
+    const moved = Math.abs(window.scrollY - startY) > 10;
+    loadMoreStatus.textContent = gained > 0
+      ? `Added ${gained} new video${gained === 1 ? "" : "s"}.`
+      : (moved ? "No new videos found yet. Click again to look further down the feed." : "Reached the end of what X has loaded.");
+    loadMoreBtn.disabled = false;
+    loadMoreBtn.textContent = "Load More Videos";
+    harvesting = false;
+    setTimeout(() => { if (loadMoreStatus) loadMoreStatus.textContent = ""; }, 6000);
+  }
+
+  // Scrolls X's page underneath the overlay. Uses the window first; if the page
+  // itself doesn't move, falls back to the largest scrollable container.
+  function scrollUnderlying(px) {
+    const before = window.scrollY;
+    window.scrollBy({ top: px, behavior: "auto" });
+    const se = document.scrollingElement;
+    if (se && Math.abs(window.scrollY - before) < 1 && se.scrollHeight > se.clientHeight + 1) {
+      se.scrollTop += px;
+    }
+    if (Math.abs(window.scrollY - before) < 1) {
+      let best = null;
+      for (const n of $$("div, main, section")) {
+        if (n.closest("#xvt-overlay")) continue;
+        const st = getComputedStyle(n);
+        if ((st.overflowY === "auto" || st.overflowY === "scroll") && n.scrollHeight > n.clientHeight + 1) {
+          if (!best || n.clientHeight > best.clientHeight) best = n;
+        }
+      }
+      if (best) best.scrollTop += px;
+    }
+  }
+
+  // Auto-harvest a little when the user reaches the bottom of the grid.
+  function onGridScroll(e) {
+    const w = e.target;
+    if (!w || harvesting || !enabled || mode !== "grid") return;
+    if (w.scrollTop + w.clientHeight >= w.scrollHeight - 200) {
+      if (onGridScroll.cooldown) return;
+      onGridScroll.cooldown = true;
+      loadMore().finally(() => setTimeout(() => { onGridScroll.cooldown = false; }, 4000));
+    }
+  }
+
+  // ---------------------------------------------------------------- routing
+  function onRouteChange() {
+    const now = location.pathname + location.search;
+    if (now === lastPath) return;
+    const prevStatus = lastPath.match(STATUS_RE);
+    lastPath = now;
+
+    const pending = ssGet(SS_PENDING);
+    if (pending && currentStatusId() === pending.id) {
+      ssDel(SS_PENDING);
+      enterTheaterFromPermalink(pending);
+      return;
+    }
+
+    if (mode === "theater") {
+      // Left theater by navigating elsewhere inside X.
+      if (currentStatusId() !== theaterId) { leaveTheaterUI(); theaterFrom = null; }
+    }
+
+    if (!currentStatusId()) {
+      if (!prevStatus || prevStatus) resetCollection();
+      restoreGridIfNeeded();
+    }
+    applyVisibility();
+    applyPendingHomeTab();
+    setTimeout(scan, 600);
+  }
+
+  // ---------------------------------------------------------------- init
+  function init() {
+    buildUI();
+    overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
+
+    chrome.storage.local.get(STORE_DEFAULTS, (s) => {
+      enabled = s.xvtEnabled !== false;
+
+      // Arrived on a permalink from a grid card?
+      const pending = ssGet(SS_PENDING);
+      const params = new URLSearchParams(location.search);
+      if (pending && currentStatusId() === pending.id) {
+        ssDel(SS_PENDING);
+        enabled = true;
+        enterTheaterFromPermalink(pending);
+      } else if (params.get("xvt") === "theater" && currentStatusId()) {
+        enabled = true;
+        enterTheaterFromPermalink({ id: currentStatusId(), url: location.href.split("?")[0], from: null });
+      } else {
+        restoreGridIfNeeded();
+      }
+      applyVisibility();
+      applyPendingHomeTab();
+      scan();
+      scheduleRender();
+    });
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === "local" && changes.xvtEnabled) {
+        setEnabled(changes.xvtEnabled.newValue !== false, false);
+      }
+    });
+
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (msg && msg.type === "xvt-command-toggle") { toggle(); sendResponse({ enabled }); }
+      return false;
+    });
+
+    // Watch X for newly rendered posts.
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.target && m.target.id && String(m.target.id).startsWith("xvt")) continue;
+        if (m.addedNodes.length || m.removedNodes.length) { scheduleScan(); break; }
+      }
+      onRouteChange();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+
+    window.addEventListener("popstate", () => setTimeout(onRouteChange, 50));
+    setInterval(onRouteChange, 700); // catches X's pushState navigations
+
+    // Keyboard: Alt+V toggles, Esc leaves Theater.
+    window.addEventListener("keydown", (e) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {
+        e.preventDefault();
+        // Debounce in case the extension shortcut command also fires.
+        const t = Date.now();
+        if (t - (window.__xvtLastToggle || 0) > 400) { window.__xvtLastToggle = t; toggle(); }
+        return;
+      }
+      if (e.key === "Escape" && mode === "theater" && !isTyping(e.target)) {
+        exitTheater();
+      }
+    }, true);
+  }
+
+  // Wrap toggle so the command path shares the debounce.
+  const origToggle = toggle;
+  toggle = function () {
+    const t = Date.now();
+    if (t - (window.__xvtLastToggleCmd || 0) < 400) return;
+    window.__xvtLastToggleCmd = t;
+    origToggle();
+  };
+
+  if (document.documentElement) init();
+  else document.addEventListener("DOMContentLoaded", init, { once: true });
+})();

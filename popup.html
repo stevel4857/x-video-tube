@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>X Video Tube</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <img src="icons/icon48.png" alt="" width="28" height="28">
+    <span>X Video Tube</span>
+  </header>
+
+  <label class="toggle-row">
+    <span>
+      <strong>Video Mode</strong>
+      <small id="state">On</small>
+    </span>
+    <input type="checkbox" id="toggle" aria-label="Video Mode">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+
+  <form id="search-form" class="search">
+    <input type="search" id="query" placeholder="Search X videos" autocomplete="off" aria-label="Search X videos">
+    <div class="row">
+      <select id="sort" aria-label="Sort results">
+        <option value="live">Latest</option>
+        <option value="top">Top</option>
+      </select>
+      <button type="submit">Search</button>
+    </div>
+  </form>
+
+  <p class="tip">Tip: press <kbd>Alt</kbd>+<kbd>V</kbd> on X to switch Video Mode on or off.</p>
+  <p class="status" id="status"></p>
+  <script src="popup.js"></script>
+</body>
+</html>

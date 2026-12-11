@@ -1,0 +1,195 @@
+/* X Video Tube - styles. Everything is prefixed with xvt- so X's own styles are untouched
+   unless Video Mode / Theater Mode is active. */
+
+:root {
+  --xvt-bg: #0f0f0f;
+  --xvt-surface: #212121;
+  --xvt-surface-2: #272727;
+  --xvt-hover: #3f3f3f;
+  --xvt-text: #f1f1f1;
+  --xvt-muted: #aaaaaa;
+  --xvt-accent: #e52d27;
+  --xvt-border: #303030;
+}
+
+/* ---------- Overlay ---------- */
+#xvt-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: var(--xvt-bg);
+  color: var(--xvt-text);
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  flex-direction: column;
+}
+#xvt-overlay.xvt-visible { display: flex; }
+
+/* Note: body scrolling is deliberately NOT locked, so "Load More Videos" can still
+   scroll X's feed underneath the fixed overlay. The overlay itself catches the mouse wheel. */
+
+#xvt-overlay *, #xvt-theater-bar *, #xvt-fab * { box-sizing: border-box; }
+
+.xvt-topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 56px;
+  padding: 0 16px;
+  background: var(--xvt-bg);
+  border-bottom: 1px solid var(--xvt-border);
+  flex: 0 0 auto;
+}
+
+.xvt-logo { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.xvt-logo-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 22px; border-radius: 6px; background: var(--xvt-accent);
+}
+.xvt-logo-badge svg { width: 16px; height: 16px; fill: #fff; }
+.xvt-logo-text { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; }
+
+.xvt-search {
+  display: flex; flex: 1 1 auto; max-width: 600px; margin: 0 auto; height: 40px;
+}
+.xvt-search-input {
+  flex: 1 1 auto; min-width: 0;
+  background: #121212; color: var(--xvt-text);
+  border: 1px solid #303030; border-right: none;
+  border-radius: 20px 0 0 20px; padding: 0 16px; font-size: 15px; outline: none;
+}
+.xvt-search-input:focus { border-color: #1c62b9; }
+.xvt-search-btn {
+  width: 64px; border: 1px solid #303030; border-radius: 0 20px 20px 0;
+  background: var(--xvt-surface-2); cursor: pointer; display: flex; align-items: center; justify-content: center;
+}
+.xvt-search-btn:hover { background: var(--xvt-hover); }
+.xvt-search-btn svg { width: 20px; height: 20px; fill: var(--xvt-text); }
+
+.xvt-topbar-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.xvt-count {
+  font-size: 13px; color: var(--xvt-muted); padding: 4px 10px;
+  border: 1px solid var(--xvt-border); border-radius: 14px; white-space: nowrap;
+}
+
+.xvt-btn {
+  appearance: none; border: none; cursor: pointer;
+  background: var(--xvt-surface-2); color: var(--xvt-text);
+  font: inherit; font-size: 14px; font-weight: 500;
+  padding: 8px 14px; border-radius: 18px; white-space: nowrap; text-decoration: none;
+  display: inline-flex; align-items: center;
+}
+.xvt-btn:hover { background: var(--xvt-hover); }
+.xvt-btn:disabled { opacity: 0.6; cursor: default; }
+.xvt-btn-primary { background: #f1f1f1; color: #0f0f0f; }
+.xvt-btn-primary:hover { background: #d9d9d9; }
+
+.xvt-subbar {
+  flex: 0 0 auto; padding: 10px 16px; border-bottom: 1px solid var(--xvt-border);
+  background: var(--xvt-bg);
+}
+.xvt-pills { display: flex; gap: 10px; overflow-x: auto; }
+.xvt-pill {
+  appearance: none; border: none; cursor: pointer;
+  background: var(--xvt-surface-2); color: var(--xvt-text);
+  font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; white-space: nowrap;
+}
+.xvt-pill:hover { background: var(--xvt-hover); }
+
+.xvt-grid-wrap { flex: 1 1 auto; overflow-y: auto; padding: 20px 24px 40px; }
+
+.xvt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 28px 16px;
+}
+
+.xvt-card { cursor: pointer; border-radius: 12px; outline: none; }
+.xvt-card:focus-visible { box-shadow: 0 0 0 2px #3ea6ff; }
+
+.xvt-thumb {
+  position: relative; width: 100%; aspect-ratio: 16 / 9;
+  background: #1a1a1a; border-radius: 12px; overflow: hidden;
+}
+.xvt-card:hover .xvt-thumb { border-radius: 0; transition: border-radius 0.15s; }
+.xvt-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xvt-thumb-play {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity 0.15s; background: rgba(0, 0, 0, 0.25);
+}
+.xvt-thumb-play svg { width: 48px; height: 48px; fill: #fff; filter: drop-shadow(0 1px 3px rgba(0,0,0,.6)); }
+.xvt-card:hover .xvt-thumb-play { opacity: 1; }
+.xvt-duration {
+  position: absolute; right: 6px; bottom: 6px;
+  background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 12px; font-weight: 500;
+  padding: 2px 5px; border-radius: 4px;
+}
+
+.xvt-card-body { display: flex; gap: 12px; padding: 12px 4px 0; }
+.xvt-avatar { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: #333; object-fit: cover; }
+.xvt-meta { min-width: 0; }
+.xvt-card-title {
+  font-size: 15px; font-weight: 500; line-height: 1.35; color: var(--xvt-text);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.xvt-card-author, .xvt-card-sub { font-size: 13px; color: var(--xvt-muted); margin-top: 3px; }
+.xvt-card-author { margin-top: 6px; }
+
+.xvt-empty { text-align: center; padding: 80px 20px; color: var(--xvt-muted); }
+.xvt-empty[hidden] { display: none; }
+.xvt-empty-title { font-size: 20px; color: var(--xvt-text); margin-bottom: 8px; }
+.xvt-empty-sub { font-size: 14px; }
+
+.xvt-status { text-align: center; color: var(--xvt-muted); font-size: 13px; padding: 24px 0 0; min-height: 20px; }
+
+/* ---------- Floating toggle (Video Mode off) ---------- */
+#xvt-fab {
+  display: none;
+  position: fixed; right: 18px; bottom: 84px; z-index: 2147483000;
+  align-items: center; gap: 6px;
+  background: rgba(15, 15, 15, 0.92); color: #fff; border: 1px solid #333;
+  border-radius: 20px; padding: 8px 14px; cursor: pointer;
+  font: 500 13px "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+#xvt-fab.xvt-visible { display: inline-flex; }
+#xvt-fab:hover { background: #272727; }
+#xvt-fab svg { width: 16px; height: 16px; fill: var(--xvt-accent); }
+
+/* ---------- Theater Mode ---------- */
+#xvt-theater-bar {
+  display: none;
+  position: fixed; top: 0; left: 0; right: 0; height: 52px; z-index: 2147483001;
+  align-items: center; gap: 12px; padding: 0 16px;
+  background: rgba(15, 15, 15, 0.96); color: #f1f1f1; border-bottom: 1px solid #303030;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+#xvt-theater-bar.xvt-visible { display: flex; }
+.xvt-theater-title { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-right: auto; }
+.xvt-hint { color: #888; font-size: 12px; border: 1px solid #444; border-radius: 4px; padding: 1px 6px; }
+
+html.xvt-theater body { padding-top: 52px !important; background: #0f0f0f !important; }
+
+/* Hide sidebars and widen the main column, like a YouTube theater view */
+html.xvt-theater [data-testid="sidebarColumn"],
+html.xvt-overlay-on [data-testid="sidebarColumn"] { display: none !important; }
+
+html.xvt-theater main[role="main"] { max-width: 1100px !important; margin: 0 auto !important; }
+html.xvt-theater [data-testid="primaryColumn"] {
+  max-width: 1100px !important; width: 100% !important; border-left: none !important; border-right: none !important;
+}
+
+/* Dim everything in the timeline except the chosen post */
+html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell) { opacity: 0.12; transition: opacity 0.2s; }
+html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell):hover { opacity: 0.6; }
+html.xvt-theater .xvt-theater-cell { opacity: 1 !important; }
+html.xvt-theater .xvt-theater-target { scroll-margin-top: 68px; }
+
+/* On a post's own page, dim replies below the main post */
+html.xvt-theater article[data-testid="tweet"]:not(.xvt-theater-target) { opacity: 0.25; }
+
+@media (max-width: 900px) {
+  .xvt-logo-text { display: none; }
+  .xvt-count { display: none; }
+  .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}

@@ -1,0 +1,18 @@
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Packages / build output
+*.zip
+*.crx
+*.pem
+node_modules/
+
+# Logs
+*.log
