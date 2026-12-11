@@ -199,9 +199,16 @@
     const theaterFull = el("button", { class: "xvt-btn", type: "button", text: "⛶ Fullscreen", title: "Play the video fullscreen" });
     theaterFull.addEventListener("click", () => toggleTheaterFullscreen());
     theaterTitleText = el("span", { class: "xvt-theater-title-text", text: "Theater" });
+    const theaterTitleBtn = el("button", { class: "xvt-theater-title xvt-channel-link", type: "button", title: "Open creator's video channel" }, [
+      el("span", { class: "xvt-logo-badge" }, [iconPlay()]),
+      theaterTitleText
+    ]);
+    theaterTitleBtn.addEventListener("click", () => {
+      if (watchMeta && watchMeta.dataset.handle) openCreatorChannel(watchMeta.dataset.handle);
+    });
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       theaterBack,
-      el("span", { class: "xvt-theater-title" }, [el("span", { class: "xvt-logo-badge" }, [iconPlay()]), theaterTitleText]),
+      theaterTitleBtn,
       theaterFull,
       theaterOpen,
       el("span", { class: "xvt-hint", text: "Esc" })

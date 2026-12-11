@@ -167,7 +167,8 @@
   font: 14px "Segoe UI", Roboto, Arial, sans-serif;
 }
 #xvt-theater-bar.xvt-visible { display: flex; }
-.xvt-theater-title { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-right: auto; }
+.xvt-theater-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; margin-right: auto; background: transparent; border: 0; color: #f1f1f1; padding: 4px 6px; border-radius: 6px; font-size: 14px; font-family: inherit; }
+.xvt-theater-title:hover { background: rgba(255, 255, 255, 0.08); text-decoration: underline; }
 .xvt-hint { color: #888; font-size: 12px; border: 1px solid #444; border-radius: 4px; padding: 1px 6px; }
 
 html.xvt-theater body { padding-top: 52px !important; background: #0f0f0f !important; }
