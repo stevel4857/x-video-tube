@@ -155,7 +155,8 @@
       pill("For You", () => goHomeTab("For you")),
       pill("Explore Videos", () => location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live")),
       pill("Bookmarks", () => location.assign("https://x.com/i/bookmarks")),
-      pill("My Channel", () => openMyChannel())
+      pill("My Channel", () => openMyChannel()),
+      pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
 
     const topbar = el("div", { class: "xvt-topbar" }, [
@@ -546,6 +547,47 @@
       if (handle) { try { localStorage.setItem("xvt_my_handle", handle); } catch {} }
     }
     if (handle) openCreatorChannel(handle);
+  }
+
+  function currentChannelHandle() {
+    try {
+      const u = new URL(location.href);
+      if (u.pathname.startsWith("/search")) {
+        const q = u.searchParams.get("q") || "";
+        const m = q.match(/(?:^|\s)from:@?([A-Za-z0-9_]{1,15})(?:\s|$)/i);
+        if (m) return m[1];
+      }
+      const pm = u.pathname.match(/^\/([A-Za-z0-9_]{1,15})(?:\/|$)/);
+      if (pm && !["home", "explore", "notifications", "messages", "i", "search", "settings", "compose"].includes(pm[1].toLowerCase())) {
+        return pm[1];
+      }
+    } catch {}
+    return detectMyHandle();
+  }
+
+  function shareChannelLink(btn) {
+    let handle = currentChannelHandle();
+    if (!handle) {
+      const entered = window.prompt("Enter your X @handle to copy a shareable channel link:", "");
+      if (!entered) return;
+      handle = entered.replace(/^@+/, "").trim();
+      if (handle) { try { localStorage.setItem("xvt_my_handle", handle); } catch {} }
+    }
+    if (!handle) return;
+    const url = `https://x.com/search?q=${encodeURIComponent("from:" + handle + " filter:native_video")}&f=live`;
+    const flash = (msg) => {
+      if (!btn) return;
+      const prev = btn.textContent;
+      btn.textContent = msg;
+      setTimeout(() => { btn.textContent = prev; }, 1800);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => flash("Copied @" + handle + " link!")).catch(() => {
+        window.prompt("Copy channel link:", url);
+      });
+    } else {
+      window.prompt("Copy channel link:", url);
+    }
   }
 
   function openCreatorChannel(handle) {

@@ -10,6 +10,7 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 ## Features
 
+- **Share Channel link (v1.3.2):** Click **Share Channel** to copy a direct link to your own video channel (or whichever creator's channel you're browsing) to send to anyone.
 - **My Channel button (v1.3.1):** One-click **My Channel** button in the top bar automatically detects your logged-in X handle and shows all of your own posted videos.
 - **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a YouTube-style video-only channel showing all their X videos.
 
