@@ -600,7 +600,13 @@
   function openCreatorChannel(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     if (!clean) return;
-    if (inTheater) exitTheater();
+    // If the Watch Stage is open, close it without going back in history,
+    // then navigate to the creator's video-only channel.
+    if (mode === "theater") {
+      leaveTheaterUI();
+      theaterFrom = null;
+      applyVisibility();
+    }
     const q = `from:${clean} filter:native_video`;
     location.href = `https://x.com/search?q=${encodeURIComponent(q)}&f=live`;
   }
