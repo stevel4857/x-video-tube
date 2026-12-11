@@ -421,3 +421,67 @@ html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen {
 }
 /* Keep X's playback controls clickable and above the video */
 html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto; }
+
+/* ======================= v1.4: slide-out Comments drawer ======================= */
+.xvt-comments-btn svg { width: 16px; height: 16px; fill: currentColor; margin-right: 6px; }
+.xvt-comments-btn.xvt-active { background: #f1f1f1; color: #0f0f0f; }
+
+#xvt-comments-drawer {
+  position: fixed;
+  top: 56px; bottom: 76px; right: 0;
+  width: 380px; max-width: 92vw;
+  z-index: 2147483008;
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  background: rgba(15, 15, 15, 0.80);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f1f1f1;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+  transform: translateX(100%);
+  transition: transform 0.22s ease;
+  visibility: hidden;
+  pointer-events: none;
+}
+#xvt-comments-drawer.xvt-open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+#xvt-comments-drawer * { box-sizing: border-box; }
+
+.xvt-comments-head {
+  flex: 0 0 auto;
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.xvt-comments-title { font-size: 16px; font-weight: 600; margin-right: auto; white-space: nowrap; }
+.xvt-comments-head .xvt-btn { font-size: 13px; padding: 6px 10px; background: rgba(255, 255, 255, 0.10); }
+.xvt-comments-head .xvt-btn:hover { background: rgba(255, 255, 255, 0.18); }
+.xvt-comments-close {
+  appearance: none; border: none; cursor: pointer;
+  background: transparent; color: #f1f1f1; font-size: 24px; line-height: 1;
+  width: 32px; height: 32px; border-radius: 50%;
+}
+.xvt-comments-close:hover { background: rgba(255, 255, 255, 0.12); }
+
+.xvt-comments-body { flex: 1 1 auto; overflow-y: auto; padding: 6px 0 16px; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+
+.xvt-comments-empty { text-align: center; color: #bbb; padding: 48px 20px; font-size: 13px; }
+.xvt-comments-empty-title { color: #f1f1f1; font-size: 15px; margin-bottom: 6px; }
+
+.xvt-comment { display: flex; gap: 10px; padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.xvt-comment-avatar { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: #333; flex: 0 0 auto; }
+.xvt-comment-main { min-width: 0; flex: 1 1 auto; }
+.xvt-comment-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; font-size: 13px; }
+.xvt-comment-name { font-weight: 600; color: #f1f1f1; }
+.xvt-comment-name:hover, .xvt-comment-avatar:hover { text-decoration: underline; }
+.xvt-comment-handle, .xvt-comment-time { color: #aaa; }
+.xvt-comment-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; color: #eee; }
+.xvt-comment-muted { color: #999; font-style: italic; }
+.xvt-comment-foot { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: #aaa; }
+.xvt-comment-pill { background: rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1px 8px; }
+.xvt-comment-open { margin-left: auto; color: #8ab4f8; text-decoration: none; }
+.xvt-comment-open:hover { text-decoration: underline; }

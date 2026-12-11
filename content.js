@@ -70,6 +70,7 @@
     return s;
   }
   const iconPlay = () => svg(["M8 5v14l11-7z"]);
+  const iconComment = () => svg(["M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18z"]);
   const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
 
   function ssGet(key) {
@@ -107,6 +108,13 @@
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
+  // v1.4 comments drawer
+  let commentsBtn, commentsDrawer, commentsTitle, commentsBody, commentsLoadBtn;
+  let commentsOpen = false;
+  let comments = new Map();      // key -> reply data
+  let commentsScanQueued = false;
+  let commentsLoading = false;
+  const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   let soundTimers = [];
 
   function buildUI() {
@@ -206,11 +214,17 @@
     theaterTitleBtn.addEventListener("click", () => {
       if (watchMeta && watchMeta.dataset.handle) openCreatorChannel(watchMeta.dataset.handle);
     });
+    commentsBtn = el("button", { class: "xvt-btn xvt-comments-btn", type: "button", title: "Show comments", "aria-pressed": "false" }, [
+      iconComment(), el("span", { class: "xvt-comments-btn-label", text: "Comments" })
+    ]);
+    commentsBtn.addEventListener("click", () => toggleComments());
+
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       theaterBack,
       theaterTitleBtn,
       theaterFull,
       theaterOpen,
+      commentsBtn,
       el("span", { class: "xvt-hint", text: "Esc" })
     ]);
 
@@ -241,7 +255,21 @@
       if (article) playWithSound(article, true);
     });
 
-    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill);
+    // Comments drawer (v1.4)
+    commentsTitle = el("span", { class: "xvt-comments-title", text: "Comments" });
+    commentsLoadBtn = el("button", { class: "xvt-btn xvt-comments-load", type: "button", text: "Load more", title: "Scroll X's replies to load more comments" });
+    commentsLoadBtn.addEventListener("click", () => loadMoreComments());
+    const commentsReplyBtn = el("button", { class: "xvt-btn", type: "button", text: "Reply on X", title: "Open this post on X to reply" });
+    commentsReplyBtn.addEventListener("click", () => replyOnX());
+    const commentsCloseBtn = el("button", { class: "xvt-comments-close", type: "button", text: "×", title: "Close comments", "aria-label": "Close comments" });
+    commentsCloseBtn.addEventListener("click", () => closeComments());
+    commentsBody = el("div", { class: "xvt-comments-body" });
+    commentsDrawer = el("aside", { id: "xvt-comments-drawer", "aria-label": "Comments", "aria-hidden": "true" }, [
+      el("div", { class: "xvt-comments-head" }, [commentsTitle, commentsLoadBtn, commentsReplyBtn, commentsCloseBtn]),
+      commentsBody
+    ]);
+
+    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
   }
 
   // Topic chips: one-click video-only searches on X.
@@ -705,6 +733,210 @@
 
   function toggle() { setEnabled(!enabled); }
 
+  // ---------------------------------------------------------------- comments (v1.4)
+  function currentPostUrl() {
+    const item = theaterId && items.get(theaterId);
+    if (item && item.url) return item.url;
+    const a = theaterBar && theaterBar.querySelector("a");
+    const href = a ? a.getAttribute("href") : "";
+    if (href && STATUS_RE.test(new URL(href, location.href).pathname)) return href.split("?")[0];
+    if (currentStatusId()) return location.href.split("?")[0];
+    return null;
+  }
+
+  function onStatusPageForTheater() {
+    return !!theaterId && currentStatusId() === theaterId;
+  }
+
+  function updateCommentsButton() {
+    if (!commentsBtn) return;
+    const n = comments.size;
+    commentsBtn.querySelector(".xvt-comments-btn-label").textContent = n ? `Comments (${n})` : "Comments";
+    commentsBtn.classList.toggle("xvt-active", commentsOpen);
+    commentsBtn.setAttribute("aria-pressed", commentsOpen ? "true" : "false");
+    if (commentsTitle) commentsTitle.textContent = n ? `Comments (${n})` : "Comments";
+  }
+
+  function toggleComments() {
+    if (commentsOpen) closeComments(); else openComments();
+  }
+
+  function openComments() {
+    if (mode !== "theater") return;
+    // Replies only exist on the post's own page. If we're watching from a feed,
+    // open the post's permalink in Watch Stage and open the drawer there.
+    if (!onStatusPageForTheater()) {
+      const url = currentPostUrl();
+      if (!url) return;
+      ssSet(SS_PENDING, { id: theaterId, url, from: theaterFrom || location.href });
+      ssSet(SS_COMMENTS, true);
+      if (!theaterFrom) saveGridForReturn();
+      location.assign(url + "?xvt=theater");
+      return;
+    }
+    commentsOpen = true;
+    commentsDrawer.classList.add("xvt-open");
+    commentsDrawer.setAttribute("aria-hidden", "false");
+    scanComments();
+    renderComments();
+    updateCommentsButton();
+    // Pull in a few more replies if X hasn't rendered any yet.
+    if (!comments.size) setTimeout(() => { if (commentsOpen && !comments.size) loadMoreComments(); }, 1500);
+  }
+
+  function closeComments() {
+    commentsOpen = false;
+    if (commentsDrawer) {
+      commentsDrawer.classList.remove("xvt-open");
+      commentsDrawer.setAttribute("aria-hidden", "true");
+    }
+    updateCommentsButton();
+  }
+
+  function resetComments() {
+    comments = new Map();
+    if (commentsBody) commentsBody.replaceChildren();
+    updateCommentsButton();
+  }
+
+  function extractReply(article) {
+    const link = permalinkOf(article);
+    if (!link) return null;
+    if (link.id === theaterId) return null;            // the focal post itself
+    if (isPromoted(article)) return null;
+    let name = link.handle, handle = "@" + link.handle, avatar = "";
+    const userBlock = $('[data-testid="User-Name"]', article);
+    if (userBlock) {
+      const spans = $$("span", userBlock).map((x) => x.textContent.trim()).filter(Boolean);
+      name = spans.find((t) => !t.startsWith("@") && t !== "·") || link.handle;
+      const h = spans.find((t) => t.startsWith("@"));
+      if (h) handle = h;
+    }
+    const avatarImg = $('img[src*="profile_images"]', article);
+    if (avatarImg) avatar = avatarImg.src;
+    const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
+    const textEl = $('[data-testid="tweetText"]', article);
+    const text = textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "";
+    const hasMedia = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"]');
+    const count = (sel) => {
+      const n = $(sel, article);
+      if (!n) return "";
+      const label = n.getAttribute("aria-label") || "";
+      const m = label.match(/([\d.,]+\s*[KMB]?)/i);
+      const t = m ? m[1].trim() : (n.textContent || "").trim();
+      return /^0?$/.test(t) ? "" : t;
+    };
+    return {
+      key: link.id || `${handle}|${text}`,
+      id: link.id, url: link.url, handle: link.handle,
+      name, displayHandle: handle, avatar, timeText, text, hasMedia,
+      likes: count('[data-testid="like"], [data-testid="unlike"]'),
+      replies: count('[data-testid="reply"]')
+    };
+  }
+
+  function scanComments() {
+    commentsScanQueued = false;
+    if (mode !== "theater" || !onStatusPageForTheater()) { updateCommentsButton(); return; }
+    let added = 0;
+    const articles = $$('article[data-testid="tweet"]');
+    // Skip the focal article (the one holding the Watch Stage player) as well.
+    const focal = currentTheaterArticle();
+    for (const article of articles) {
+      if (focal && article === focal) continue;
+      let r;
+      try { r = extractReply(article); } catch { r = null; }
+      if (!r) continue;
+      const prev = comments.get(r.key);
+      if (!prev) { comments.set(r.key, r); added++; }
+      else {
+        for (const k of ["avatar", "text", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
+      }
+    }
+    if (added || (commentsOpen && commentsBody && commentsBody.childElementCount !== comments.size)) renderComments();
+    else updateCommentsButton();
+  }
+
+  function scheduleCommentsScan() {
+    if (commentsScanQueued || mode !== "theater") return;
+    commentsScanQueued = true;
+    setTimeout(scanComments, 300);
+  }
+
+  function renderComments() {
+    if (!commentsBody) return;
+    commentsBody.replaceChildren();
+    if (!comments.size) {
+      commentsBody.append(el("div", { class: "xvt-comments-empty" }, [
+        el("div", { class: "xvt-comments-empty-title", text: "No comments loaded yet" }),
+        el("div", { text: "Click Load more, or open the post on X." })
+      ]));
+    } else {
+      for (const r of comments.values()) commentsBody.append(buildComment(r));
+    }
+    updateCommentsButton();
+  }
+
+  function buildComment(r) {
+    const av = el("img", { class: "xvt-comment-avatar xvt-channel-link", alt: "", loading: "lazy", referrerpolicy: "no-referrer", title: `More videos from ${r.displayHandle}` });
+    if (r.avatar) av.src = r.avatar;
+    const name = el("span", { class: "xvt-comment-name xvt-channel-link", text: r.name, title: `More videos from ${r.displayHandle}` });
+    const goChannel = (e) => { e.stopPropagation(); if (r.handle) openCreatorChannel(r.handle); };
+    av.addEventListener("click", goChannel);
+    name.addEventListener("click", goChannel);
+    const head = el("div", { class: "xvt-comment-head" }, [
+      name,
+      el("span", { class: "xvt-comment-handle", text: r.displayHandle }),
+      r.timeText ? el("span", { class: "xvt-comment-time", text: "· " + r.timeText }) : null
+    ]);
+    const body = el("div", { class: "xvt-comment-text" });
+    if (r.text) body.textContent = r.text;           // text only, never HTML
+    else if (r.hasMedia) { body.textContent = "(media reply)"; body.classList.add("xvt-comment-muted"); }
+    const pills = [];
+    if (r.replies) pills.push(el("span", { class: "xvt-comment-pill", text: `💬 ${r.replies}` }));
+    if (r.likes) pills.push(el("span", { class: "xvt-comment-pill", text: `♥ ${r.likes}` }));
+    const open = el("a", { class: "xvt-comment-open", href: r.url, target: "_blank", rel: "noopener", text: "Open on X" });
+    const foot = el("div", { class: "xvt-comment-foot" }, [...pills, open]);
+    return el("div", { class: "xvt-comment", "data-xvt-comment": r.key }, [
+      av,
+      el("div", { class: "xvt-comment-main" }, [head, body, foot])
+    ]);
+  }
+
+  async function loadMoreComments() {
+    if (commentsLoading || mode !== "theater") return;
+    if (!onStatusPageForTheater()) { openComments(); return; }
+    commentsLoading = true;
+    commentsLoadBtn.disabled = true;
+    commentsLoadBtn.textContent = "Loading…";
+    const before = comments.size;
+    // Gentle scroll of X's underlying replies page in small steps.
+    for (let i = 0; i < 4; i++) {
+      window.scrollBy({ top: 700, behavior: "auto" });
+      await new Promise((r) => setTimeout(r, 600));
+      scanComments();
+    }
+    await new Promise((r) => setTimeout(r, 600));
+    scanComments();
+    renderComments();
+    commentsLoadBtn.disabled = false;
+    const gained = comments.size - before;
+    commentsLoadBtn.textContent = gained > 0 ? `+${gained} loaded` : "Load more";
+    setTimeout(() => { if (!commentsLoading) commentsLoadBtn.textContent = "Load more"; }, 2500);
+    commentsLoading = false;
+  }
+
+  function replyOnX() {
+    const url = currentPostUrl();
+    const alreadyThere = onStatusPageForTheater();
+    closeComments();
+    leaveTheaterUI();
+    theaterFrom = null;
+    ssDel(SS_RESTORE);
+    applyVisibility();
+    if (!alreadyThere && url) location.assign(url);
+  }
+
   // ---------------------------------------------------------------- theater
   function findArticleById(id) {
     for (const article of $$('article[data-testid="tweet"]')) {
@@ -971,6 +1203,7 @@
 
   function enterTheaterHere(article) {
     mode = "theater";
+    resetComments();
     markTheaterTarget(article);
     const link = theaterBar.querySelector("a");
     const item = items.get(theaterId);
@@ -992,7 +1225,13 @@
 
   function enterTheaterFromPermalink(pending) {
     stopHarvest();
+    resetComments();
     theaterId = pending.id;
+    if (ssGet(SS_COMMENTS)) {
+      ssDel(SS_COMMENTS);
+      // Open the drawer once the status page is showing this post.
+      setTimeout(() => { if (mode === "theater") openComments(); }, 1200);
+    }
     theaterFrom = pending.from || null;
     mode = "theater";
     const link = theaterBar.querySelector("a");
@@ -1034,6 +1273,8 @@
 
   function leaveTheaterUI() {
     mode = "grid";
+    closeComments();
+    resetComments();
     clearSoundTimers();
     // Pause X's video so sound doesn't keep playing behind the grid.
     try {
@@ -1303,7 +1544,7 @@
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.target && m.target.id && String(m.target.id).startsWith("xvt")) continue;
-        if (m.addedNodes.length || m.removedNodes.length) { scheduleScan(); break; }
+        if (m.addedNodes.length || m.removedNodes.length) { scheduleScan(); scheduleCommentsScan(); break; }
       }
       onRouteChange();
     });
@@ -1322,6 +1563,7 @@
         return;
       }
       if (e.key === "Escape" && mode === "theater" && !isTyping(e.target)) {
+        if (commentsOpen) { e.preventDefault(); closeComments(); return; }
         exitTheater();
       }
     }, true);
