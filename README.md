@@ -1,5 +1,7 @@
 # X Video Tube
 
+![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
+
 Current version: **1.2.0**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
