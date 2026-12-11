@@ -99,8 +99,13 @@
 
   const STATUS_RE = /^\/([^/?#]+)\/status\/(\d+)/;
   function currentStatusId() {
-    const m = location.pathname.match(STATUS_RE);
-    return m ? m[2] : null;
+    // Match /<handle>/status/<id> anywhere sensible: ignore query/hash, trailing
+    // slash, /photo/1 or /video/1 suffixes.
+    let path = location.pathname || "";
+    try { path = decodeURIComponent(path); } catch { /* ignore */ }
+    const m = path.match(/(?:^|\/)status(?:es)?\/(\d+)(?:\/|$)/) || path.match(STATUS_RE);
+    if (!m) return null;
+    return m[1] && /^\d+$/.test(m[1]) ? m[1] : m[2];
   }
 
   // ---------------------------------------------------------------- DOM refs
@@ -115,6 +120,9 @@
   let commentsScanQueued = false;
   let commentsLoading = false;
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
+  const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
+  const RESUME_MAX_AGE_MS = 30000;
+  let resumeGuard = null;                   // { video, t, until } keeps the restored position if X resets it
   let soundTimers = [];
 
   function buildUI() {
@@ -217,7 +225,11 @@
     commentsBtn = el("button", { class: "xvt-btn xvt-comments-btn", type: "button", title: "Show comments", "aria-pressed": "false" }, [
       iconComment(), el("span", { class: "xvt-comments-btn-label", text: "Comments" })
     ]);
-    commentsBtn.addEventListener("click", () => toggleComments());
+    commentsBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleComments();
+    });
 
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       theaterBack,
@@ -745,7 +757,87 @@
   }
 
   function onStatusPageForTheater() {
-    return !!theaterId && currentStatusId() === theaterId;
+    if (!theaterId) return false;
+    const want = String(theaterId);
+    if (String(currentStatusId() || "") === want) return true;
+    // Fallback: the post shown in Watch Stage is the focal post of this page.
+    const focal = $('article[data-testid="tweet"]');
+    if (focal && currentStatusId()) {
+      const link = permalinkOf(focal);
+      if (link && String(link.id) === want) return true;
+    }
+    return false;
+  }
+
+  // ---- keep playback position when Comments has to open the post's page ----
+  function stageVideo() {
+    if (stagePlayer && stagePlayer.isConnected) {
+      const v = $("video", stagePlayer);
+      if (v) return v;
+    }
+    const a = currentTheaterArticle();
+    return a ? $("video", a) : null;
+  }
+
+  function savePlaybackForResume() {
+    try {
+      const v = stageVideo();
+      if (!v || !theaterId) return;
+      ssSet(SS_RESUME, {
+        id: String(theaterId),
+        t: Number.isFinite(v.currentTime) ? v.currentTime : 0,
+        paused: !!v.paused,
+        muted: !!v.muted,
+        at: Date.now()
+      });
+    } catch { /* ignore */ }
+  }
+
+  function takeResumeState(id) {
+    const r = ssGet(SS_RESUME);
+    if (!r) return null;
+    ssDel(SS_RESUME);
+    if (String(r.id) !== String(id)) return null;
+    if (!r.at || Date.now() - r.at > RESUME_MAX_AGE_MS) return null;
+    return r;
+  }
+
+  function resumePlayback(state) {
+    if (!state) return;
+    let tries = 0;
+    const attempt = () => {
+      if (mode !== "theater" || String(theaterId) !== String(state.id)) return;
+      const v = stageVideo();
+      if (!v) { if (++tries < 60) setTimeout(attempt, 250); return; }
+      const apply = () => {
+        try {
+          if (state.t > 0 && Math.abs(v.currentTime - state.t) > 0.5) v.currentTime = state.t;
+          if (state.muted) v.muted = true;
+          if (!state.paused && v.paused) {
+            const p = v.play();
+            if (p && typeof p.catch === "function") p.catch(() => {});
+          }
+          if (state.paused && !v.paused) v.pause();
+        } catch { /* ignore */ }
+      };
+      if (v.readyState >= 1) apply();
+      else {
+        v.addEventListener("loadedmetadata", apply, { once: true });
+        v.addEventListener("canplay", apply, { once: true });
+      }
+      // X sometimes seeks back to 0 shortly after loading; hold the position briefly.
+      resumeGuard = { video: v, t: state.t, until: Date.now() + 4000, paused: state.paused };
+      const guard = () => {
+        if (!resumeGuard || Date.now() > resumeGuard.until || mode !== "theater") { resumeGuard = null; return; }
+        const vid = stageVideo() || resumeGuard.video;
+        if (vid && resumeGuard.t > 0 && vid.currentTime < resumeGuard.t - 1.5 && !vid.seeking) {
+          try { vid.currentTime = resumeGuard.t; } catch { /* ignore */ }
+        }
+        setTimeout(guard, 300);
+      };
+      setTimeout(guard, 300);
+    };
+    attempt();
   }
 
   function updateCommentsButton() {
@@ -771,6 +863,7 @@
       ssSet(SS_PENDING, { id: theaterId, url, from: theaterFrom || location.href });
       ssSet(SS_COMMENTS, true);
       if (!theaterFrom) saveGridForReturn();
+      savePlaybackForResume();
       location.assign(url + "?xvt=theater");
       return;
     }
@@ -910,6 +1003,9 @@
     commentsLoadBtn.disabled = true;
     commentsLoadBtn.textContent = "Loading…";
     const before = comments.size;
+    // Remember playback so scrolling the replies can't restart the video.
+    const vBefore = stageVideo();
+    const keep = vBefore ? { t: vBefore.currentTime, paused: vBefore.paused } : null;
     // Gentle scroll of X's underlying replies page in small steps.
     for (let i = 0; i < 4; i++) {
       window.scrollBy({ top: 700, behavior: "auto" });
@@ -919,6 +1015,15 @@
     await new Promise((r) => setTimeout(r, 600));
     scanComments();
     renderComments();
+    if (keep && keep.t > 0 && mode === "theater") {
+      const v = stageVideo();
+      if (v && v.currentTime < keep.t - 1.5) {
+        try {
+          v.currentTime = keep.t;
+          if (!keep.paused && v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+        } catch { /* ignore */ }
+      }
+    }
     commentsLoadBtn.disabled = false;
     const gained = comments.size - before;
     commentsLoadBtn.textContent = gained > 0 ? `+${gained} loaded` : "Load more";
@@ -1262,6 +1367,7 @@
       soundPillWanted = false;
       playWithSound(a, false);
       scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500, 3000]);
+      resumePlayback(takeResumeState(theaterId));
       return;
     }
     setTimeout(() => waitForPlayerThenPlay(article, tries + 1), 250);

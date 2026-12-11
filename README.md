@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.4.0**
+Current version: **1.4.1**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -10,6 +10,7 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 ## Features
 
+- **Comments keep your place (v1.4.1):** If opening Comments has to open the post's own page, the video now resumes at the same spot instead of replaying from the start.
 - **Slide-out Comments panel (v1.4.0):** In Watch Stage, click **Comments** in the top bar to slide out a semi-transparent frosted panel from the right. It floats over the video, so the video stays full size and never shrinks or jumps. It lists the post's replies with avatar, name, @handle (click to open that person's video channel), time, text, and reply/like counts. **Load more** scrolls X's replies to fetch more, **Reply on X** opens the post so you can reply, and `Esc` closes the panel first (press `Esc` again to leave Watch Stage). If you're watching from a feed, Comments opens the post's own page in Watch Stage, because that's where X loads the replies.
 
 - **Share Channel link (v1.3.2):** Click **Share Channel** to copy a direct link to your own video channel (or whichever creator's channel you're browsing) to send to anyone.
