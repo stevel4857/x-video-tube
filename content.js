@@ -154,7 +154,8 @@
       pill("Following", () => goHomeTab("Following")),
       pill("For You", () => goHomeTab("For you")),
       pill("Explore Videos", () => location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live")),
-      pill("Bookmarks", () => location.assign("https://x.com/i/bookmarks"))
+      pill("Bookmarks", () => location.assign("https://x.com/i/bookmarks")),
+      pill("My Channel", () => openMyChannel())
     ]);
 
     const topbar = el("div", { class: "xvt-topbar" }, [
@@ -513,6 +514,38 @@
     }
     updateCount();
     if (featuredDirty) updateFeatured();
+  }
+
+  function detectMyHandle() {
+    const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+    if (profileLink) {
+      const href = profileLink.getAttribute("href") || "";
+      const m = href.match(/^\/([A-Za-z0-9_]{1,15})(?:\/|$)/);
+      if (m && !["home", "explore", "notifications", "messages", "i", "search"].includes(m[1].toLowerCase())) {
+        try { localStorage.setItem("xvt_my_handle", m[1]); } catch {}
+        return m[1];
+      }
+    }
+    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    if (switcher) {
+      const m = (switcher.textContent || "").match(/@([A-Za-z0-9_]{1,15})/);
+      if (m) {
+        try { localStorage.setItem("xvt_my_handle", m[1]); } catch {}
+        return m[1];
+      }
+    }
+    try { return localStorage.getItem("xvt_my_handle") || ""; } catch { return ""; }
+  }
+
+  function openMyChannel() {
+    let handle = detectMyHandle();
+    if (!handle) {
+      const entered = window.prompt("Enter your X @handle to view your video channel:", "");
+      if (!entered) return;
+      handle = entered.replace(/^@+/, "").trim();
+      if (handle) { try { localStorage.setItem("xvt_my_handle", handle); } catch {} }
+    }
+    if (handle) openCreatorChannel(handle);
   }
 
   function openCreatorChannel(handle) {

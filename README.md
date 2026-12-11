@@ -10,6 +10,7 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 ## Features
 
+- **My Channel button (v1.3.1):** One-click **My Channel** button in the top bar automatically detects your logged-in X handle and shows all of your own posted videos.
 - **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a YouTube-style video-only channel showing all their X videos.
 
 - **Video Mode toggle** – one click (floating "Video Tube" button, the grid's "Back to Normal X" button, or the toolbar popup) switches between the video grid and normal X. Your choice is saved in `chrome.storage.local`. Video Mode is on by default.
