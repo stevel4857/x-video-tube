@@ -123,6 +123,7 @@
   let commentsLoading = false;
   let replyInput, replySendBtn, commentsReplyBar, commentsToast, toastTimer = null;
   let replyPosting = false;
+  let helpBtn, helpModal, helpOpen = false;
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
   const RESUME_MAX_AGE_MS = 30000;
@@ -166,6 +167,9 @@
       title: "Scrolls X's feed underneath to collect more videos" });
     loadMoreBtn.addEventListener("click", () => loadMore());
 
+    helpBtn = el("button", { class: "xvt-btn xvt-help-btn", type: "button", text: "? Help", title: "Search tips and shortcuts", "aria-label": "Help" });
+    helpBtn.addEventListener("click", (e) => { e.stopPropagation(); openHelp(); });
+
     const backBtn = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Back to Normal X",
       title: "Turn Video Mode off (Alt+V)" });
     backBtn.addEventListener("click", () => setEnabled(false));
@@ -182,7 +186,7 @@
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       searchForm,
-      el("div", { class: "xvt-topbar-right" }, [harvestPill, countBadge, loadMoreBtn, backBtn])
+      el("div", { class: "xvt-topbar-right" }, [harvestPill, countBadge, loadMoreBtn, helpBtn, backBtn])
     ]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
     for (const t of TOPICS) {
@@ -301,6 +305,10 @@
       commentsToast,
       commentsBody
     ]);
+
+    // Help modal (v1.4.3)
+    helpModal = buildHelpModal(searchInput, searchForm);
+    document.documentElement.append(helpModal);
 
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
   }
@@ -752,7 +760,7 @@
   function setEnabled(value, persist = true) {
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) stopHarvest();
+    if (!enabled) { stopHarvest(); closeHelp(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -765,6 +773,73 @@
   }
 
   function toggle() { setEnabled(!enabled); }
+
+  // ---------------------------------------------------------------- help (v1.4.3)
+  const HELP_SEARCHES = [
+    { q: "#fullvideo", tip: "Full-length video uploads" },
+    { q: '#fullmovie OR "full movie"', tip: "Full movies on X" },
+    { q: '#musicvideo OR "official music video"', tip: "Music videos" },
+    { q: "#shortfilm OR #indiefilm", tip: "Short & indie films" },
+    { q: "min_faves:100", tip: "Higher-engagement videos (tip: combine with any topic, e.g. music video min_faves:100)" },
+    { q: "from:username", tip: "All videos from a specific account", prefill: "from:" }
+  ];
+
+  function buildHelpModal(searchInput, searchForm) {
+    const closeBtn = el("button", { class: "xvt-help-close", type: "button", text: "×", title: "Close help", "aria-label": "Close help" });
+    closeBtn.addEventListener("click", () => closeHelp());
+
+    const searchList = el("div", { class: "xvt-help-list" });
+    for (const item of HELP_SEARCHES) {
+      const pill = el("button", { class: "xvt-help-pill", type: "button", text: item.q, title: item.prefill ? "Fill the search bar with from:" : `Search X videos for ${item.q}` });
+      pill.addEventListener("click", () => {
+        closeHelp();
+        if (item.prefill) {
+          searchInput.value = item.prefill;
+          searchInput.focus();
+          return;
+        }
+        searchInput.value = item.q;
+        if (typeof searchForm.requestSubmit === "function") searchForm.requestSubmit();
+        else searchForm.dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+      searchList.append(el("div", { class: "xvt-help-row" }, [pill, el("span", { class: "xvt-help-desc", text: item.tip })]));
+    }
+
+    const kbd = (t) => el("kbd", { text: t });
+    const tips = el("div", { class: "xvt-help-list" }, [
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help / Comments panel, then exit Watch Stage" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Share Channel" }), el("span", { class: "xvt-help-desc", text: "Copies a direct link to your own video channel" })])
+    ]);
+
+    const dialog = el("div", { class: "xvt-help-dialog", role: "dialog", "aria-modal": "true", "aria-label": "X Video Tube Help" }, [
+      el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "X Video Tube Help" }), closeBtn]),
+      el("div", { class: "xvt-help-body" }, [
+        el("h3", { class: "xvt-help-section", text: "Search Tips" }),
+        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. Click an example to try it:" }),
+        searchList,
+        el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
+        tips
+      ])
+    ]);
+    dialog.addEventListener("click", (e) => e.stopPropagation());
+    const modal = el("div", { id: "xvt-help-modal", hidden: "" }, [dialog]);
+    modal.addEventListener("click", () => closeHelp());
+    return modal;
+  }
+
+  function openHelp() {
+    if (!helpModal) return;
+    helpOpen = true;
+    helpModal.hidden = false;
+  }
+
+  function closeHelp() {
+    helpOpen = false;
+    if (helpModal) helpModal.hidden = true;
+  }
 
   // ---------------------------------------------------------------- comments (v1.4)
   function currentPostUrl() {
@@ -1835,8 +1910,14 @@
     window.addEventListener("popstate", () => setTimeout(onRouteChange, 50));
     setInterval(onRouteChange, 700); // catches X's pushState navigations
 
-    // Keyboard: Alt+V toggles, Esc leaves Theater.
+    // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && helpOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeHelp();
+        return;
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {
         e.preventDefault();
         // Debounce in case the extension shortcut command also fires.

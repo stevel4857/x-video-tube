@@ -2,7 +2,11 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.4.2**
+Current version: **1.4.3**
+
+### ⬇️ [Download Latest Release](https://github.com/stevel4857/x-video-tube/releases/latest)
+
+Download the zip from the latest release, unzip it, and load the `x-video-tube` folder with **Load unpacked** (steps below).
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -10,6 +14,7 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 ## Features
 
+- **? Help button (v1.4.3):** A **? Help** button in the top bar opens a help window with clickable search examples (each one runs that video search) and a list of shortcuts and tips.
 - **Like and reply from Comments (v1.4.2):** Each comment has a working heart button that likes or unlikes it on X, and a reply button that starts a reply to that person. A reply box at the top of the Comments panel posts your reply through X's own reply box, without leaving Watch Stage.
 - **Comments keep your place (v1.4.1):** If opening Comments has to open the post's own page, the video now resumes at the same spot instead of replaying from the start.
 - **Slide-out Comments panel (v1.4.0):** In Watch Stage, click **Comments** in the top bar to slide out a semi-transparent frosted panel from the right. It floats over the video, so the video stays full size and never shrinks or jumps. It lists the post's replies with avatar, name, @handle (click to open that person's video channel), time, text, and reply/like counts. **Load more** scrolls X's replies to fetch more, **Reply on X** opens the post so you can reply, and `Esc` closes the panel first (press `Esc` again to leave Watch Stage). If you're watching from a feed, Comments opens the post's own page in Watch Stage, because that's where X loads the replies.
