@@ -145,16 +145,18 @@
 /* ---------- Floating toggle (Video Mode off) ---------- */
 #xvt-fab {
   display: none;
-  position: fixed; right: 18px; bottom: 84px; z-index: 2147483000;
-  align-items: center; gap: 6px;
-  background: rgba(15, 15, 15, 0.92); color: #fff; border: 1px solid #333;
-  border-radius: 20px; padding: 8px 14px; cursor: pointer;
-  font: 500 13px "Segoe UI", Roboto, Arial, sans-serif;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+  position: fixed; right: 18px; bottom: 180px; z-index: 2147483000;
+  width: 68px; height: 68px;
+  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(15, 15, 15, 0.94); color: #fff; border: 1px solid #3a3a3a;
+  border-radius: 10px; padding: 6px; cursor: pointer;
+  font: 600 11px/1.15 "Segoe UI", Roboto, Arial, sans-serif;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 #xvt-fab.xvt-visible { display: inline-flex; }
-#xvt-fab:hover { background: #272727; }
-#xvt-fab svg { width: 16px; height: 16px; fill: var(--xvt-accent); }
+#xvt-fab:hover { background: #272727; border-color: #555; }
+#xvt-fab svg { width: 24px; height: 24px; fill: var(--xvt-accent); flex: 0 0 auto; }
 
 /* ---------- Theater Mode ---------- */
 #xvt-theater-bar {
