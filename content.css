@@ -345,3 +345,120 @@ html.xvt-theater-active .xvt-theater-aspect {
 html.xvt-theater-active .xvt-theater-player:fullscreen {
   height: 100vh !important; max-height: 100vh !important; max-width: 100vw !important;
 }
+
+/* ======================= v1.2: full-window YouTube watch stage ======================= */
+#xvt-watch-backdrop {
+  display: none;
+  position: fixed; inset: 0;
+  background: #0f0f0f;
+  z-index: 2147483002;
+}
+#xvt-watch-backdrop.xvt-visible { display: block; }
+
+html.xvt-theater #xvt-theater-bar { z-index: 2147483010; height: 56px; }
+html.xvt-theater body { padding-top: 0 !important; }
+
+#xvt-watch-meta {
+  display: none;
+  position: fixed; left: 0; right: 0; bottom: 0; height: 76px;
+  z-index: 2147483010;
+  box-sizing: border-box;
+  align-items: center; gap: 14px;
+  padding: 0 24px;
+  background: #0f0f0f; color: #f1f1f1;
+  border-top: 1px solid #272727;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+#xvt-watch-meta.xvt-visible { display: flex; }
+#xvt-watch-meta * { box-sizing: border-box; }
+.xvt-watch-avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: #333; flex: 0 0 auto; }
+.xvt-watch-avatar[hidden] { display: none; }
+.xvt-watch-author { flex: 0 0 auto; max-width: 260px; }
+.xvt-watch-name { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xvt-watch-handle { color: #aaa; font-size: 13px; margin-top: 2px; white-space: nowrap; }
+.xvt-watch-caption {
+  flex: 1 1 auto; min-width: 0; font-size: 15px; line-height: 1.35;
+  padding-left: 16px; border-left: 1px solid #272727;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.xvt-theater-title-text { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+#xvt-sound-pill {
+  position: fixed; left: 50%; top: 84px; transform: translateX(-50%);
+  z-index: 2147483011;
+  background: rgba(0, 0, 0, 0.85); color: #fff;
+  border: 1px solid #555; border-radius: 22px;
+  padding: 10px 18px; font: 600 15px "Segoe UI", Roboto, Arial, sans-serif;
+  cursor: pointer; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+#xvt-sound-pill[hidden] { display: none; }
+#xvt-sound-pill:hover { background: #222; }
+
+/* Neutralize containing blocks created by X's virtualized timeline wrappers */
+html.xvt-theater [data-xvt-stage-ancestor="1"] {
+  transform: none !important;
+  filter: none !important;
+  perspective: none !important;
+  contain: none !important;
+  will-change: auto !important;
+  overflow: visible !important;
+  clip-path: none !important;
+  content-visibility: visible !important;
+  z-index: auto !important;
+  opacity: 1 !important;
+}
+
+/* The player itself becomes the full-viewport stage between the two bars */
+html.xvt-theater [data-xvt-stage-player="1"] {
+  position: fixed !important;
+  top: 56px !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 76px !important;
+  width: 100vw !important;
+  height: calc(100vh - 132px) !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  z-index: 2147483005 !important;
+  background: #000 !important;
+  border-radius: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  overflow: hidden !important;
+}
+
+/* Inner wrappers between the player and the <video> (aspect-ratio boxes) fill the stage.
+   Controls are siblings/overlays and are left alone apart from staying on top. */
+html.xvt-theater [data-xvt-stage-player="1"] > div,
+html.xvt-theater [data-xvt-stage-inner="1"] {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  aspect-ratio: auto !important;
+  inset: 0 !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"] video {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100vw !important;
+  max-height: calc(100vh - 132px) !important;
+  object-fit: contain !important;
+  background: #000 !important;
+}
+
+/* Fullscreen from the stage player */
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen {
+  top: 0 !important; bottom: 0 !important;
+  width: 100vw !important; height: 100vh !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video { max-height: 100vh !important; }

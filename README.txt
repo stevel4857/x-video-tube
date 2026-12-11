@@ -1,4 +1,4 @@
-X VIDEO TUBE (version 1.1)
+X VIDEO TUBE (version 1.2)
 ==========================
 
 What it is
@@ -62,10 +62,14 @@ HOW TO USE IT
 - When the grid opens, it fills itself automatically until it has about
   16 videos. A small "Loading videos... (9/16)" label shows progress,
   with a "Stop" button if you want it to stop.
-- Click a video card to open Theater view. X's own post and player are
-  shown big, filling most of the window, with X's sidebars hidden. The
-  video tries to start playing by itself. If it doesn't, press play.
-- "Fullscreen" in the Theater bar plays the video fullscreen.
+- Click a video card to watch it, YouTube-style. The video opens on a
+  dark full-window stage that covers X, with sound on automatically.
+  A top bar has "Back to Video Grid", "Fullscreen" and "Open on X".
+  A bottom bar shows the caption, the creator's picture, name and @handle.
+- If the browser blocks sound (this can happen when the video opens on
+  its own X page), a "Click for Sound" button appears over the video.
+  Click it once and the sound comes on.
+- "Fullscreen" in the top bar plays the video fullscreen.
 - Click "<- Back to Video Grid" (or press Esc) to return to the grid.
 - "Open post on X" in Theater opens the original post in a new tab.
 

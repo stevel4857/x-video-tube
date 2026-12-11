@@ -1,6 +1,6 @@
 # X Video Tube
 
-Current version: **1.1.0**
+Current version: **1.2.0**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -13,9 +13,14 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 - **YouTube-style grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.
 - **Doesn't break X's virtualized timeline** – X's own timeline keeps rendering and loading underneath the overlay. The extension only reads post details; it never moves, clones or re-parents X's React-managed DOM nodes and never hides timeline cells.
 - **Video-only filtering** – collects posts containing X's video player (`videoPlayer`, `videoComponent`, `<video>`, or a video preview interstitial) and skips promoted/ad posts.
-- **Full-window Theater view** – clicking a card shows that post with X's **own native player**, expanded into a big theater player (up to 1280 px wide / 78% of the window height). X's left and right sidebars are hidden, the column width cap is lifted, and the video starts playing automatically when the browser allows it. A **⛶ Fullscreen** button in the Theater bar plays it fullscreen. If X has already recycled the post out of the page, the extension opens the post's permalink in Theater view instead. No embedded iframes, so playback works exactly as on X.
+- **Theater view** – clicking a card plays that post with X's **own native player** (v1.2 makes this a full-window watch stage, see below). X's left and right sidebars are hidden, the column width cap is lifted, and the video starts playing automatically when the browser allows it. A **⛶ Fullscreen** button in the Theater bar plays it fullscreen. If X has already recycled the post out of the page, the extension opens the post's permalink in Theater view instead. No embedded iframes, so playback works exactly as on X.
 - Works on Home, Following, Lists, Bookmarks, Profiles and Search on `x.com` and `twitter.com`. The grid stays hidden on Messages, Settings and login pages.
 - **Toolbar popup** – the same Video Mode switch and a quick "Search X videos" box with Latest or Top results.
+
+### New in v1.2
+
+- **Full-window YouTube-style watch stage** – clicking a video card opens a dark watch stage that covers all of X. X's own player is placed fixed between a top bar (← Back to Video Grid, creator badge, ⛶ Fullscreen, Open on X) and a bottom info bar showing the caption, creator avatar, name, @handle and time, like YouTube's watch page. The extension neutralizes the transforms and clipping that X's virtualized timeline puts on the post's wrappers, so the player can fill the window. No X nodes are moved or re-parented, and everything is restored when you go back to the grid.
+- **Sound on automatically** – the click on the card unmutes the video (including X's own Unmute button, so X's player state matches) and starts playback with sound, then re-checks at 250 ms and 700 ms in case X re-mutes it. If the browser blocks sound, for example when a recycled video opens on its own post page, the video starts muted and a **🔊 Click for Sound** button appears over the player.
 
 ### New in v1.1
 
@@ -72,7 +77,7 @@ x-video-tube/
 ## Notes
 
 - The grid shows videos X has loaded in the current feed. Auto-fill and "Load More Videos" collect more.
-- Browsers may block auto-play with sound. If a video doesn't start in Theater, press play, or unmute it with X's own sound button if it started muted.
+- Browsers may block playback with sound after a page navigation. In that case the watch stage shows a "🔊 Click for Sound" button.
 - X changes its page structure from time to time; if video detection stops working, the selectors in `content.js` may need updating.
 
 ## License
