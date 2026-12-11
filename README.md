@@ -1,5 +1,7 @@
 # X Video Tube
 
+Current version: **1.1.0**
+
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
@@ -11,11 +13,17 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 - **YouTube-style grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.
 - **Doesn't break X's virtualized timeline** – X's own timeline keeps rendering and loading underneath the overlay. The extension only reads post details; it never moves, clones or re-parents X's React-managed DOM nodes and never hides timeline cells.
 - **Video-only filtering** – collects posts containing X's video player (`videoPlayer`, `videoComponent`, `<video>`, or a video preview interstitial) and skips promoted/ad posts.
-- **Theater view** – clicking a card shows that post with X's **own native player**, large and centered, with sidebars hidden and other posts dimmed. If X has already recycled the post out of the page, the extension opens the post's permalink in Theater view instead. Playback therefore works exactly as on X, with no embedded iframes.
-- **Load More Videos** – scrolls X's underlying feed about 2,500 px in a few steps to collect more videos, then stops automatically. Reaching the bottom of the grid does the same.
-- **Feed shortcuts** – Following, For You, Explore Videos and Bookmarks pills, plus a search box that searches X for videos only (`filter:native_video`).
-- **Toolbar popup** – the same Video Mode switch and a quick "Search X videos" box with Latest or Top results.
+- **Full-window Theater view** – clicking a card shows that post with X's **own native player**, expanded into a big theater player (up to 1280 px wide / 78% of the window height). X's left and right sidebars are hidden, the column width cap is lifted, and the video starts playing automatically when the browser allows it. A **⛶ Fullscreen** button in the Theater bar plays it fullscreen. If X has already recycled the post out of the page, the extension opens the post's permalink in Theater view instead. No embedded iframes, so playback works exactly as on X.
 - Works on Home, Following, Lists, Bookmarks, Profiles and Search on `x.com` and `twitter.com`. The grid stays hidden on Messages, Settings and login pages.
+- **Toolbar popup** – the same Video Mode switch and a quick "Search X videos" box with Latest or Top results.
+
+### New in v1.1
+
+- **Auto-fill on load** – when Video Mode opens (on page load or after switching feeds), if fewer than 16 videos have been collected, the extension gently scrolls X's feed underneath (about 2,200 px every 750 ms, at most 12 steps, stopping after 3 steps with no new videos) until the grid has 16 videos. A small status pill shows progress, e.g. `Loading videos... (9/16)`, with a **Stop** button. Auto-fill also stops when you click a video or turn Video Mode off.
+- **Smarter Load More** – **Load More Videos** (or reaching the bottom of the grid) keeps scrolling gently until it finds at least 8 new videos (at most 10 steps, stopping after 3 empty steps), showing `Loading more... (+3)` and a **Stop** option.
+- **Topic chips** – a scrollable YouTube-style chip row with one-click video-only feeds: Trending, AI & Tech, Film & VFX, Music, Space & Science, Funny, and Documentary. The chip for the feed you're on is highlighted.
+- **Featured row** – once at least 2 videos are collected, a large 2-column row at the top shows **MOST POPULAR** (most views, or likes if views aren't shown) and **MOST RECENT** (newest post time). Those two aren't repeated in the grid below.
+- **Bigger Theater player** – see "Full-window Theater view" above, plus the Fullscreen button and auto-play.
 
 ## Install (load unpacked)
 
@@ -35,6 +43,9 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 | Watch a video | Click its card to open Theater view |
 | Back to the grid | "← Back to Video Grid" or `Esc` |
 | Find more videos | "Load More Videos", or scroll to the bottom of the grid |
+| Stop auto-loading | "Stop" in the status pill in the top bar |
+| Browse a topic | Topic chips under the top bar |
+| Fullscreen video | "⛶ Fullscreen" in the Theater bar |
 | Search X videos | Search box in the grid's top bar or in the popup |
 
 If `Alt+V` is already taken by another extension, change it at `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`).
@@ -60,7 +71,8 @@ x-video-tube/
 
 ## Notes
 
-- The grid shows videos X has loaded in the current feed. Use "Load More Videos" to collect more.
+- The grid shows videos X has loaded in the current feed. Auto-fill and "Load More Videos" collect more.
+- Browsers may block auto-play with sound. If a video doesn't start in Theater, press play, or unmute it with X's own sound button if it started muted.
 - X changes its page structure from time to time; if video detection stops working, the selectors in `content.js` may need updating.
 
 ## License

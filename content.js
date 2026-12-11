@@ -26,7 +26,6 @@
   const SS_RETURN = "xvt:theaterReturn";     // { id, url, from }
   const SS_RESTORE = "xvt:restoreGrid";      // JSON array of items
   const MAX_ITEMS = 400;
-  const LOAD_MORE_PX = 2500;
 
   let enabled = true;          // user preference (persisted)
   let items = new Map();       // id -> item data, insertion order = feed order
@@ -35,7 +34,10 @@
   let theaterId = null;
   let theaterFrom = null;      // URL of the feed the theater was opened from
   let lastPath = location.pathname + location.search;
-  let harvesting = false;
+  let harvesting = false;     // a background scroll loop is running
+  let harvestRun = 0;         // bumped to cancel a running loop
+  let harvestPill, harvestText, topicChips = [];
+  let autoFillTimer = null;
   let scanQueued = false;
   let renderQueued = false;
 
@@ -129,6 +131,13 @@
 
     countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
 
+    harvestText = el("span", { class: "xvt-harvest-text", text: "" });
+    const harvestStop = el("button", { class: "xvt-harvest-stop", type: "button", text: "Stop", title: "Stop loading videos" });
+    harvestStop.addEventListener("click", () => stopHarvest("Stopped."));
+    harvestPill = el("span", { class: "xvt-harvest", role: "status", "aria-live": "polite", hidden: "" }, [
+      el("span", { class: "xvt-spinner", "aria-hidden": "true" }), harvestText, harvestStop
+    ]);
+
     loadMoreBtn = el("button", { class: "xvt-btn", type: "button", text: "Load More Videos",
       title: "Scrolls X's feed underneath to collect more videos" });
     loadMoreBtn.addEventListener("click", () => loadMore());
@@ -147,9 +156,17 @@
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       searchForm,
-      el("div", { class: "xvt-topbar-right" }, [countBadge, loadMoreBtn, backBtn])
+      el("div", { class: "xvt-topbar-right" }, [harvestPill, countBadge, loadMoreBtn, backBtn])
     ]);
-    const subbar = el("div", { class: "xvt-subbar" }, [pills]);
+    const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
+    for (const t of TOPICS) {
+      const c = el("button", { class: "xvt-chip", type: "button", text: t.label, "data-xvt-topic": t.label });
+      c.addEventListener("click", () => location.assign(topicUrl(t)));
+      topics.append(c);
+      topicChips.push({ def: t, node: c });
+    }
+
+    const subbar = el("div", { class: "xvt-subbar" }, [pills, el("span", { class: "xvt-subbar-sep", "aria-hidden": "true" }), topics]);
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
@@ -158,7 +175,8 @@
     ]);
     loadMoreStatus = el("div", { class: "xvt-status", "aria-live": "polite" });
 
-    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, grid, loadMoreStatus]);
+    featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
     overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, gridWrap]);
 
@@ -172,14 +190,46 @@
     const theaterBack = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "← Back to Video Grid" });
     theaterBack.addEventListener("click", () => exitTheater());
     const theaterOpen = el("a", { class: "xvt-btn", target: "_blank", rel: "noopener", text: "Open post on X" });
+    const theaterFull = el("button", { class: "xvt-btn", type: "button", text: "⛶ Fullscreen", title: "Play the video fullscreen" });
+    theaterFull.addEventListener("click", () => toggleTheaterFullscreen());
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       theaterBack,
       el("span", { class: "xvt-theater-title" }, [el("span", { class: "xvt-logo-badge" }, [iconPlay()]), el("span", { text: "Theater" })]),
+      theaterFull,
       theaterOpen,
       el("span", { class: "xvt-hint", text: "Esc" })
     ]);
 
     document.documentElement.append(overlay, fab, theaterBar);
+  }
+
+  // Topic chips: one-click video-only searches on X.
+  const TOPICS = [
+    { label: "Trending", q: "filter:native_video min_faves:500" },
+    { label: "AI & Tech", q: "(AI OR tech OR robotics) filter:native_video min_faves:100" },
+    { label: "Film & VFX", q: '(cinema OR filmmaking OR VFX OR "short film" OR blender) filter:native_video min_faves:50' },
+    { label: "Music", q: "(music OR guitar OR live performance OR studio) filter:native_video min_faves:100" },
+    { label: "Space & Science", q: "(space OR NASA OR SpaceX OR science) filter:native_video min_faves:100" },
+    { label: "Funny", q: "(funny OR comedy) filter:native_video min_faves:500" },
+    { label: "Documentary", q: "(documentary OR history OR nature) filter:native_video min_faves:100" }
+  ];
+
+  function topicUrl(t) {
+    return `https://x.com/search?q=${encodeURIComponent(t.q)}&src=typed_query`;
+  }
+
+  function normQuery(q) {
+    return String(q || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  function updateActiveChips() {
+    const onSearch = location.pathname === "/search";
+    const q = onSearch ? normQuery(new URLSearchParams(location.search).get("q")) : "";
+    for (const { def, node } of topicChips) {
+      const active = onSearch && q === normQuery(def.q);
+      node.classList.toggle("xvt-chip-active", active);
+      if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
+    }
   }
 
   function pill(label, fn) {
@@ -193,9 +243,11 @@
     const tabs = $$('[role="tablist"] [role="tab"]');
     const tab = tabs.find((t) => t.textContent.trim().toLowerCase() === name.toLowerCase());
     if (location.pathname === "/home" && tab) {
+      stopHarvest();
       tab.click();
       resetCollection();
       setTimeout(scan, 800);
+      scheduleAutoFill(2500);
       return;
     }
     ssSet("xvt:homeTab", name);
@@ -212,7 +264,7 @@
       if (tab) {
         clearInterval(timer);
         ssDel("xvt:homeTab");
-        if (tab.getAttribute("aria-selected") !== "true") { tab.click(); resetCollection(); }
+        if (tab.getAttribute("aria-selected") !== "true") { tab.click(); resetCollection(); scheduleAutoFill(2500); }
       } else if (tries > 20) {
         clearInterval(timer);
         ssDel("xvt:homeTab");
@@ -293,10 +345,25 @@
       .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
     if (durMatch) duration = durMatch;
 
+    // Engagement (for the "Most Popular" featured card)
+    const likes = readCount($('[data-testid="like"], [data-testid="unlike"]', article));
+    const views = readCount($('a[href*="/analytics"]', article));
+
     return {
+      likes, views,
       id: link.id, url: link.url, handle, name: name || link.handle,
       avatar, timeText, datetime, caption, poster, duration
     };
+  }
+
+  // Reads a count from a button/link's aria-label or text: "1,234", "12.5K", "3M".
+  function readCount(node) {
+    if (!node) return 0;
+    const src = `${node.getAttribute("aria-label") || ""} ${node.textContent || ""}`;
+    const m = src.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*([KMB])?\b/i);
+    if (!m) return 0;
+    const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || "").toLowerCase()] || 1;
+    return Math.round(parseFloat(m[1]) * mult);
   }
 
   function scan() {
@@ -314,13 +381,17 @@
       } else {
         // Fill in details that load lazily (poster, duration).
         let changed = false;
-        for (const k of ["poster", "duration", "avatar", "caption"]) {
+        for (const k of ["poster", "duration", "avatar", "caption", "datetime"]) {
           if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
         }
+        for (const k of ["likes", "views"]) {
+          if ((data[k] || 0) > (prev[k] || 0)) { prev[k] = data[k]; changed = true; }
+        }
+        if (changed) featuredDirty = true;
         if (changed && renderedIds.has(data.id)) updateCard(prev);
       }
     }
-    if (added) scheduleRender();
+    if (added || featuredDirty) scheduleRender();
     if (mode === "theater") refreshTheaterTarget();
   }
 
@@ -331,9 +402,13 @@
   }
 
   function resetCollection() {
+    stopHarvest();
     items = new Map();
     renderedIds = new Set();
     if (grid) grid.replaceChildren();
+    if (featured) { featured.replaceChildren(); featured.hidden = true; }
+    featuredKey = "";
+    featuredDirty = true;
     updateCount();
   }
 
@@ -349,6 +424,54 @@
     if (emptyMsg) emptyMsg.hidden = items.size > 0;
   }
 
+  let featured, featuredKey = "", featuredDirty = true;
+
+  // Picks the Most Popular (highest views, then likes; falls back to the first
+  // video) and Most Recent (newest timestamp, different from Most Popular).
+  function pickFeatured() {
+    const all = Array.from(items.values());
+    if (all.length < 2) return null;
+    const score = (it) => (it.views || 0) > 0 ? it.views : (it.likes || 0);
+    let popular = all[0];
+    for (const it of all) if (score(it) > score(popular)) popular = it;
+    const time = (it) => { const t = Date.parse(it.datetime || ""); return Number.isNaN(t) ? -Infinity : t; };
+    let recent = null;
+    for (const it of all) {
+      if (it.id === popular.id) continue;
+      if (!recent || time(it) > time(recent)) recent = it;
+    }
+    if (!recent) return null;
+    return { popular, recent };
+  }
+
+  function updateFeatured() {
+    if (!featured) return;
+    const pick = pickFeatured();
+    if (!pick) {
+      featured.hidden = true;
+      featured.replaceChildren();
+      featuredKey = "";
+      grid.querySelectorAll(".xvt-in-featured").forEach((c) => c.classList.remove("xvt-in-featured"));
+      featuredDirty = false;
+      return;
+    }
+    const sig = (it) => [it.id, it.poster, it.duration, it.avatar, it.caption, it.views, it.likes].join("|");
+    const key = sig(pick.popular) + "##" + sig(pick.recent);
+    if (key !== featuredKey) {
+      featuredKey = key;
+      featured.replaceChildren(
+        buildCard(pick.popular, "MOST POPULAR"),
+        buildCard(pick.recent, "MOST RECENT")
+      );
+    }
+    featured.hidden = false;
+    const ids = new Set([pick.popular.id, pick.recent.id]);
+    for (const c of grid.querySelectorAll(".xvt-card")) {
+      c.classList.toggle("xvt-in-featured", ids.has(c.dataset.xvtId));
+    }
+    featuredDirty = false;
+  }
+
   function renderGrid() {
     if (!grid) return;
     for (const item of items.values()) {
@@ -357,9 +480,10 @@
       renderedIds.add(item.id);
     }
     updateCount();
+    if (featuredDirty) updateFeatured();
   }
 
-  function buildCard(item) {
+  function buildCard(item, badge) {
     const thumbImg = el("img", { class: "xvt-thumb-img", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     if (item.poster) thumbImg.src = item.poster;
     else thumbImg.hidden = true;
@@ -368,7 +492,8 @@
     const thumb = el("div", { class: "xvt-thumb" }, [
       thumbImg,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
-      dur
+      dur,
+      badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" ? " xvt-feature-badge-recent" : ""), text: badge }) : null
     ]);
 
     const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -381,7 +506,7 @@
     ]);
 
     const card = el("div", {
-      class: "xvt-card", role: "button", tabindex: "0", "data-xvt-id": item.id,
+      class: "xvt-card" + (badge ? " xvt-card-featured" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
       title: "Watch in Theater"
     }, [thumb, el("div", { class: "xvt-card-body" }, [av, meta])]);
 
@@ -415,18 +540,21 @@
     theaterBar.classList.toggle("xvt-visible", mode === "theater");
     document.documentElement.classList.toggle("xvt-overlay-on", showOverlay);
     document.documentElement.classList.toggle("xvt-theater", mode === "theater");
-    if (!showOverlay && mode !== "theater") document.documentElement.classList.remove("xvt-theater");
+    document.documentElement.classList.toggle("xvt-theater-active", mode === "theater");
+    if (mode !== "theater" && document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch { /* ignore */ } }
   }
 
   function setEnabled(value, persist = true) {
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
+    if (!enabled) stopHarvest();
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
       // Make sure X's feed starts at the top so early videos get collected.
       try { window.scrollTo({ top: 0 }); } catch { /* ignore */ }
       scan(); scheduleRender();
+      scheduleAutoFill(2500);
     }
     applyVisibility();
   }
@@ -443,6 +571,7 @@
   }
 
   function clearTheaterMarks() {
+    clearTheaterExpand();
     $$(".xvt-theater-target").forEach((n) => n.classList.remove("xvt-theater-target"));
     $$(".xvt-theater-cell").forEach((n) => n.classList.remove("xvt-theater-cell"));
   }
@@ -452,28 +581,89 @@
     article.classList.add("xvt-theater-target");
     const cell = article.closest('[data-testid="cellInnerDiv"]');
     if (cell) cell.classList.add("xvt-theater-cell");
+    expandTheaterPlayer(article);
+  }
+
+  // X sizes its video with inline styles / aspect-ratio boxes that CSS alone
+  // can't always beat. Tag the player's ancestors (up to the post) and any
+  // aspect-ratio padding boxes inside it so the Theater CSS can stretch them.
+  function expandTheaterPlayer(article) {
+    try {
+      clearTheaterExpand();
+      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article);
+      if (!player) return;
+      player.classList.add("xvt-theater-player");
+      let n = player.parentElement;
+      while (n && n !== article) { n.classList.add("xvt-theater-expand"); n = n.parentElement; }
+      article.classList.add("xvt-theater-expand");
+      for (const d of $$("div", player)) {
+        const st = d.getAttribute("style") || "";
+        if (/padding-bottom/i.test(st) || getComputedStyle(d).position === "absolute" && d.querySelector("video")) {
+          d.classList.add("xvt-theater-aspect");
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  function clearTheaterExpand() {
+    $$(".xvt-theater-expand").forEach((n) => n.classList.remove("xvt-theater-expand"));
+    $$(".xvt-theater-player").forEach((n) => n.classList.remove("xvt-theater-player"));
+    $$(".xvt-theater-aspect").forEach((n) => n.classList.remove("xvt-theater-aspect"));
   }
 
   function refreshTheaterTarget() {
     if (mode !== "theater" || !theaterId) return;
     const current = $(".xvt-theater-target");
-    if (current && current.isConnected) return;
+    if (current && current.isConnected) {
+      // The video may render after the post; tag it once it appears.
+      if (!current.querySelector(".xvt-theater-player") && current.querySelector('[data-testid="videoPlayer"], [data-testid="videoComponent"]')) {
+        expandTheaterPlayer(current);
+      }
+      return;
+    }
     const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? $('article[data-testid="tweet"]') : null);
     if (article) markTheaterTarget(article);
   }
 
   function tryPlay(article) {
-    // Best effort: start X's own player if it is paused and shows a play button.
+    // Start X's own player if it is paused: try video.play(), then X's play button.
     try {
       const video = $("video", article);
-      if (video && video.paused) {
-        const btn = $('[aria-label="Play"], [aria-label="Play video"]', article);
-        if (btn) btn.click();
+      if (!video || !video.paused) return;
+      const clickPlay = () => {
+        const btn = $('[aria-label="Play"], [aria-label="Play video"]', article)
+          || $('[data-testid="videoPlayer"] [role="button"][aria-label*="Play" i]', article);
+        if (btn && video.paused) { try { btn.click(); } catch { /* ignore */ } }
+      };
+      let p;
+      try { p = video.play(); } catch { p = null; }
+      if (p && typeof p.then === "function") {
+        p.catch(() => {
+          // Autoplay with sound may be blocked: retry muted (X's own mute button can unmute).
+          try {
+            video.muted = true;
+            const p2 = video.play();
+            if (p2 && typeof p2.catch === "function") p2.catch(clickPlay);
+          } catch { clickPlay(); }
+        });
+      } else {
+        setTimeout(clickPlay, 300);
       }
     } catch { /* ignore */ }
   }
 
+  function toggleTheaterFullscreen() {
+    try {
+      if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+      const article = $(".xvt-theater-target") || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
+      if (!article) return;
+      const target = $('[data-testid="videoPlayer"]', article) || $('[data-testid="videoComponent"]', article) || $("video", article);
+      if (target && target.requestFullscreen) target.requestFullscreen().catch(() => {});
+    } catch { /* ignore */ }
+  }
+
   function openTheater(item) {
+    stopHarvest();
     theaterId = item.id;
     const article = findArticleById(item.id);
     if (article) {
@@ -509,6 +699,7 @@
   }
 
   function enterTheaterFromPermalink(pending) {
+    stopHarvest();
     theaterId = pending.id;
     theaterFrom = pending.from || null;
     mode = "theater";
@@ -580,34 +771,114 @@
     scheduleRender();
   }
 
-  // ---------------------------------------------------------------- load more
-  async function loadMore() {
-    if (harvesting) return;
-    harvesting = true;
-    loadMoreBtn.disabled = true;
-    loadMoreBtn.textContent = "Loading…";
-    const before = items.size;
-    const startY = window.scrollY;
+  // ---------------------------------------------------------------- harvesting
+  // A gentle background scroll loop over X's feed underneath the overlay.
+  const STEP_MS = 750;
+  const STEP_PX = 2200;
+  const AUTOFILL_TARGET = 16;
+  const AUTOFILL_MAX_STEPS = 12;
+  const MORE_TARGET = 8;
+  const MORE_MAX_STEPS = 10;
+  const MAX_EMPTY_STEPS = 3;
 
-    // Scroll X's underlying feed in a few steps (about 2500px total), then stop.
-    const steps = 5;
-    for (let i = 0; i < steps; i++) {
-      scrollUnderlying(LOAD_MORE_PX / steps);
-      await new Promise((r) => setTimeout(r, 600));
-      scan();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  function gridShowing() {
+    return enabled && mode === "grid" && pageAllowed() && !currentStatusId();
+  }
+
+  function showHarvestPill(text) {
+    if (!harvestPill) return;
+    harvestText.textContent = text;
+    harvestPill.hidden = false;
+    harvestPill.classList.remove("xvt-harvest-done");
+    harvestPill.querySelector(".xvt-harvest-stop").hidden = false;
+    if (loadMoreBtn) loadMoreBtn.disabled = true;
+  }
+
+  function hideHarvestPill(finalText) {
+    if (!harvestPill) return;
+    if (loadMoreBtn) loadMoreBtn.disabled = false;
+    if (finalText) {
+      harvestPill.hidden = false;
+      harvestPill.classList.add("xvt-harvest-done");
+      harvestPill.querySelector(".xvt-harvest-stop").hidden = true;
+      harvestText.textContent = finalText;
+      const pillRef = harvestPill;
+      setTimeout(() => { if (!harvesting) pillRef.hidden = true; }, 4000);
+    } else {
+      harvestPill.hidden = true;
     }
-    await new Promise((r) => setTimeout(r, 800));
-    scan();
+  }
 
-    const gained = items.size - before;
-    const moved = Math.abs(window.scrollY - startY) > 10;
-    loadMoreStatus.textContent = gained > 0
-      ? `Added ${gained} new video${gained === 1 ? "" : "s"}.`
-      : (moved ? "No new videos found yet. Click again to look further down the feed." : "Reached the end of what X has loaded.");
-    loadMoreBtn.disabled = false;
-    loadMoreBtn.textContent = "Load More Videos";
+  function stopHarvest(finalText) {
+    if (autoFillTimer) { clearTimeout(autoFillTimer); autoFillTimer = null; }
+    if (!harvesting) { if (!finalText) hideHarvestPill(); return; }
+    harvestRun++;          // the running loop sees this and exits
     harvesting = false;
-    setTimeout(() => { if (loadMoreStatus) loadMoreStatus.textContent = ""; }, 6000);
+    hideHarvestPill(finalText);
+  }
+
+  // kind: "auto" (fill up to 16 total) or "more" (add 8 new)
+  async function harvest(kind) {
+    if (harvesting || !gridShowing()) return;
+    harvesting = true;
+    const run = ++harvestRun;
+    const before = items.size;
+    const maxSteps = kind === "auto" ? AUTOFILL_MAX_STEPS : MORE_MAX_STEPS;
+    const goalReached = () => kind === "auto" ? items.size >= AUTOFILL_TARGET : items.size - before >= MORE_TARGET;
+    const progress = () => kind === "auto"
+      ? `Loading videos... (${Math.min(items.size, AUTOFILL_TARGET)}/${AUTOFILL_TARGET})`
+      : `Loading more... (+${items.size - before})`;
+
+    showHarvestPill(progress());
+    let empty = 0;
+    let steps = 0;
+    let cancelled = false;
+
+    while (!goalReached() && steps < maxSteps && empty < MAX_EMPTY_STEPS) {
+      if (run !== harvestRun || !gridShowing()) { cancelled = true; break; }
+      const sizeBefore = items.size;
+      scrollUnderlying(STEP_PX);
+      steps++;
+      await sleep(STEP_MS);
+      if (run !== harvestRun) { cancelled = true; break; }
+      if (!gridShowing()) { cancelled = true; break; }
+      scan();
+      renderGrid();
+      empty = items.size > sizeBefore ? 0 : empty + 1;
+      showHarvestPill(progress());
+    }
+
+    if (run !== harvestRun) return; // stopped elsewhere (Stop, Theater, toggle, page change); UI already updated
+    if (cancelled) {               // grid no longer showing
+      harvesting = false;
+      hideHarvestPill();
+      return;
+    }
+    harvesting = false;
+    const gained = items.size - before;
+    let msg;
+    if (kind === "auto") {
+      msg = goalReached() ? `${items.size} videos loaded.` : `${items.size} videos so far. Use "Load More Videos" for more.`;
+    } else {
+      msg = gained > 0 ? `Added ${gained} new video${gained === 1 ? "" : "s"}.` : "No more videos found right now.";
+    }
+    hideHarvestPill(msg);
+  }
+
+  function loadMore() { return harvest("more"); }
+
+  // Auto-fill: after X's first batch renders, top the grid up to 16 videos.
+  function scheduleAutoFill(delay = 2000) {
+    if (autoFillTimer) clearTimeout(autoFillTimer);
+    autoFillTimer = setTimeout(() => {
+      autoFillTimer = null;
+      if (!gridShowing() || harvesting) return;
+      scan();
+      renderGrid();
+      if (items.size < AUTOFILL_TARGET) harvest("auto");
+    }, delay);
   }
 
   // Scrolls X's page underneath the overlay. Uses the window first; if the page
@@ -636,6 +907,7 @@
   function onGridScroll(e) {
     const w = e.target;
     if (!w || harvesting || !enabled || mode !== "grid") return;
+    if (w.scrollHeight <= w.clientHeight + 1) return; // nothing to scroll yet
     if (w.scrollTop + w.clientHeight >= w.scrollHeight - 200) {
       if (onGridScroll.cooldown) return;
       onGridScroll.cooldown = true;
@@ -668,7 +940,9 @@
     }
     applyVisibility();
     applyPendingHomeTab();
+    updateActiveChips();
     setTimeout(scan, 600);
+    if (!currentStatusId()) scheduleAutoFill(2500);
   }
 
   // ---------------------------------------------------------------- init
@@ -694,8 +968,10 @@
       }
       applyVisibility();
       applyPendingHomeTab();
+      updateActiveChips();
       scan();
       scheduleRender();
+      if (mode === "grid") scheduleAutoFill(2500);
     });
 
     chrome.storage.onChanged.addListener((changes, area) => {

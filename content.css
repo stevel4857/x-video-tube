@@ -193,3 +193,153 @@ html.xvt-theater article[data-testid="tweet"]:not(.xvt-theater-target) { opacity
   .xvt-count { display: none; }
   .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
+
+/* ---------- v1.1: harvest status pill ---------- */
+.xvt-harvest {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: var(--xvt-surface); color: var(--xvt-text);
+  border: 1px solid var(--xvt-border); border-radius: 16px;
+  padding: 4px 6px 4px 10px; font-size: 13px; white-space: nowrap;
+}
+.xvt-harvest[hidden] { display: none; }
+.xvt-harvest-done { color: var(--xvt-muted); padding-right: 12px; }
+.xvt-spinner {
+  width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid #555; border-top-color: var(--xvt-accent);
+  animation: xvt-spin 0.8s linear infinite;
+}
+.xvt-harvest-done .xvt-spinner { display: none; }
+@keyframes xvt-spin { to { transform: rotate(360deg); } }
+.xvt-harvest-stop {
+  appearance: none; border: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600;
+  background: var(--xvt-hover); color: var(--xvt-text); border-radius: 12px; padding: 3px 10px;
+}
+.xvt-harvest-stop:hover { background: #555; }
+.xvt-harvest-stop[hidden] { display: none; }
+
+/* ---------- v1.1: topic chips ---------- */
+.xvt-subbar { display: flex; align-items: center; gap: 12px; }
+.xvt-pills { flex: 0 0 auto; }
+.xvt-subbar-sep { width: 1px; height: 24px; background: var(--xvt-border); flex: 0 0 auto; }
+.xvt-topics {
+  display: flex; gap: 10px; overflow-x: auto; flex: 1 1 auto; min-width: 0;
+  scrollbar-width: thin; scrollbar-color: #444 transparent; padding-bottom: 2px;
+}
+.xvt-chip {
+  appearance: none; border: none; cursor: pointer; flex: 0 0 auto;
+  background: var(--xvt-surface-2); color: var(--xvt-text);
+  font: inherit; font-size: 14px; font-weight: 500;
+  padding: 6px 12px; border-radius: 8px; white-space: nowrap;
+}
+.xvt-chip:hover { background: var(--xvt-hover); }
+.xvt-chip-active, .xvt-chip-active:hover { background: #f1f1f1; color: #0f0f0f; }
+
+/* ---------- v1.1: featured hero row ---------- */
+.xvt-featured {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px; margin-bottom: 32px;
+}
+.xvt-featured[hidden] { display: none; }
+.xvt-card-featured .xvt-thumb { border-radius: 16px; }
+.xvt-card-featured .xvt-card-title { font-size: 19px; line-height: 1.3; }
+.xvt-card-featured .xvt-avatar { width: 42px; height: 42px; }
+.xvt-card-featured .xvt-card-author, .xvt-card-featured .xvt-card-sub { font-size: 14px; }
+.xvt-card-featured .xvt-duration { font-size: 13px; }
+.xvt-feature-badge {
+  position: absolute; left: 12px; top: 12px;
+  background: var(--xvt-accent); color: #fff;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.6px;
+  padding: 4px 9px; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.5);
+}
+.xvt-feature-badge-recent { background: #1c62b9; }
+.xvt-card.xvt-in-featured { display: none; }
+
+@media (max-width: 800px) {
+  .xvt-featured { grid-template-columns: 1fr; }
+  .xvt-subbar-sep { display: none; }
+}
+
+/* ---------- v1.1: full-window Theater ---------- */
+html.xvt-theater-active header[role="banner"],
+html.xvt-theater-active [data-testid="sidebarColumn"] { display: none !important; }
+
+html.xvt-theater-active main[role="main"] {
+  max-width: 96vw !important; width: 96vw !important; margin: 0 auto !important;
+}
+html.xvt-theater-active [data-testid="primaryColumn"] {
+  max-width: 96vw !important; width: 100% !important; margin: 0 auto !important;
+  border-left: none !important; border-right: none !important;
+}
+/* X caps inner wrappers (flex/width containers) around 600px */
+html.xvt-theater-active [data-testid="primaryColumn"] > div,
+html.xvt-theater-active [data-testid="primaryColumn"] > div > div,
+html.xvt-theater-active [data-testid="primaryColumn"] section,
+html.xvt-theater-active [data-testid="primaryColumn"] [aria-label][role="region"],
+html.xvt-theater-active .xvt-theater-cell,
+html.xvt-theater-active .xvt-theater-cell > div {
+  max-width: 96vw !important; width: 100% !important;
+}
+html.xvt-theater-active .xvt-theater-target {
+  max-width: 1280px !important; width: 100% !important; margin: 0 auto !important;
+}
+
+/* Expand the active post's video player */
+html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"],
+html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"],
+html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] > div {
+  width: 100% !important;
+  max-width: 1280px !important;
+  max-height: 78vh !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"],
+html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] {
+  min-height: 55vh;
+  background: #000 !important;
+}
+html.xvt-theater-active .xvt-theater-target video {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 1280px !important;
+  max-height: 78vh !important;
+  object-fit: contain !important;
+}
+/* Let the media box grow past X's fixed aspect-ratio padding */
+html.xvt-theater-active .xvt-theater-target [data-testid="videoPlayer"] [style*="padding-bottom"],
+html.xvt-theater-active .xvt-theater-target [data-testid="videoComponent"] [style*="padding-bottom"] {
+  max-height: 78vh !important;
+}
+
+/* Fullscreen: fill the screen */
+html.xvt-theater-active :fullscreen,
+html.xvt-theater-active :fullscreen video {
+  width: 100vw !important; height: 100vh !important;
+  max-width: 100vw !important; max-height: 100vh !important;
+  object-fit: contain !important; background: #000 !important;
+}
+
+/* JS-tagged wrappers between the post and its player */
+html.xvt-theater-active .xvt-theater-expand {
+  max-width: 100% !important;
+}
+html.xvt-theater-active .xvt-theater-target .xvt-theater-expand {
+  width: 100% !important;
+}
+html.xvt-theater-active .xvt-theater-player {
+  width: 100% !important;
+  max-width: 1280px !important;
+  height: 78vh !important;
+  max-height: 78vh !important;
+  min-height: 55vh !important;
+  margin: 0 auto !important;
+  background: #000 !important;
+}
+html.xvt-theater-active .xvt-theater-aspect {
+  padding-bottom: 0 !important;
+  height: 100% !important;
+  max-height: 78vh !important;
+}
+html.xvt-theater-active .xvt-theater-player:fullscreen {
+  height: 100vh !important; max-height: 100vh !important; max-width: 100vw !important;
+}

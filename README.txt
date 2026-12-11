@@ -1,5 +1,5 @@
-X VIDEO TUBE
-============
+X VIDEO TUBE (version 1.1)
+==========================
 
 What it is
 ----------
@@ -51,11 +51,21 @@ HOW TO USE IT
     * Search box: type words and press Enter to search X for videos only.
     * Following / For You / Explore Videos / Bookmarks: jump to that feed.
     * Video count: how many videos have been collected so far.
-    * Load More Videos: scrolls X's feed underneath to find more videos,
-      then stops by itself. Scrolling to the bottom of the grid does the
-      same thing.
+    * Load More Videos: gently scrolls X's feed underneath until it finds
+      about 8 more videos, then stops by itself. "Stop" halts it anytime.
+      Scrolling to the bottom of the grid does the same thing.
+- Topic chips (the row under the top bar): Trending, AI & Tech,
+  Film & VFX, Music, Space & Science, Funny, and Documentary. Each one
+  opens a video-only feed for that topic. The one you're on is highlighted.
+- Featured row: the two large videos at the top of the grid are the
+  "Most Popular" and "Most Recent" videos found so far.
+- When the grid opens, it fills itself automatically until it has about
+  16 videos. A small "Loading videos... (9/16)" label shows progress,
+  with a "Stop" button if you want it to stop.
 - Click a video card to open Theater view. X's own post and player are
-  shown large and centered, with everything else dimmed.
+  shown big, filling most of the window, with X's sidebars hidden. The
+  video tries to start playing by itself. If it doesn't, press play.
+- "Fullscreen" in the Theater bar plays the video fullscreen.
 - Click "<- Back to Video Grid" (or press Esc) to return to the grid.
 - "Open post on X" in Theater opens the original post in a new tab.
 
