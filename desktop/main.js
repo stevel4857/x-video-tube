@@ -1,0 +1,427 @@
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  session,
+  shell
+} = require("electron");
+const fs = require("fs");
+const path = require("path");
+
+const { attachGuards, registerMain } = require("./lib/guards");
+const { loadXvtExtension } = require("./lib/extension-loader");
+const { ensureContentScript, cancelEnsure } = require("./lib/inject");
+const { buildMenu } = require("./lib/menu");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl } = require("./lib/navigation");
+const { XvtStore } = require("./lib/storage");
+const { getExtensionRoot, getWindowIcon } = require("./paths");
+
+const isSmoke = process.argv.includes("--smoke");
+const APP_TITLE = "X Video Tube";
+const BACKGROUND = "#0f0f0f";
+
+if (isSmoke) {
+  const os = require("os");
+  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "xvt-smoke-")));
+  const runner = path.join(__dirname, "scripts", "smoke-runner.js");
+  if (fs.existsSync(runner)) require(runner).install();
+} else {
+  app.setPath("userData", path.join(app.getPath("appData"), "x-video-tube"));
+}
+
+app.setName(APP_TITLE);
+nativeTheme.themeSource = "dark";
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  boot();
+}
+
+let mainWindow = null;
+let extensionRoot = "";
+let loggedExtension = false;
+let loggedFallback = false;
+const store = { current: null };
+
+function boot() {
+  app.on("second-instance", () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+  });
+
+  app.on("web-contents-created", (_event, contents) => {
+    attachGuards(contents, guardDeps());
+    contents.on("did-start-loading", () => cancelEnsure(contents));
+    contents.on("did-finish-load", () => {
+      if (typeof contents.getType === "function" && contents.getType() !== "window") return;
+      const url = contents.getURL() || "";
+      if (!url.startsWith("http")) return;
+      contents.insertCSS("html, body { background-color: #0f0f0f; }").catch(() => {});
+      reportInject(contents, ensureContentScript(contents, extensionRoot));
+    });
+  });
+
+  app.whenReady().then(start).catch((err) => {
+    console.error(err);
+    app.exit(1);
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createMainWindow().loadURL(HOME_URL);
+  });
+}
+
+async function start() {
+  extensionRoot = getExtensionRoot(app.isPackaged);
+  for (const file of ["manifest.json", "content.js", "content.css"]) {
+    if (!fs.existsSync(path.join(extensionRoot, file))) {
+      dialog.showErrorBox(APP_TITLE, `Missing extension file ${file} in ${extensionRoot}`);
+      app.quit();
+      return;
+    }
+  }
+
+  store.current = new XvtStore(path.join(app.getPath("userData"), "xvt-fallback-storage.json"));
+  ipcMain.handle("xvt-storage-get", (_event, defaults) => store.current.get(defaults));
+  ipcMain.handle("xvt-storage-set", (_event, items) => {
+    const changes = store.current.set(items);
+    if (Object.keys(changes).length) {
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send("xvt-storage-changed", changes);
+      }
+    }
+    return true;
+  });
+
+  app.setAboutPanelOptions({
+    applicationName: APP_TITLE,
+    applicationVersion: app.getVersion(),
+    version: app.getVersion(),
+    copyright: "MIT © 2026 Steve Luiting",
+    website: GITHUB_URL,
+    credits: "Turns x.com into a YouTube-style, video-only viewer. Runs locally. No analytics."
+  });
+
+  useChromeUserAgent(session.defaultSession);
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
+    const allow = new Set([
+      "fullscreen",
+      "pointerLock",
+      "media",
+      "clipboard-read",
+      "clipboard-sanitized-write"
+    ]);
+    callback(allow.has(permission));
+  });
+
+  // chrome.commands is not implemented, so background.js throws and the MV3
+  // service worker does not start. Content scripts, chrome.storage.local, and
+  // the Alt+V listener inside content.js still run. XVT_FORCE_FALLBACK skips
+  // loadExtension so the desktop shim can be tested on its own.
+  if (process.env.XVT_FORCE_FALLBACK === "1") {
+    console.log("X Video Tube: loadExtension skipped (forced fallback).");
+  } else {
+    try {
+      const loaded = await loadXvtExtension(session.defaultSession, extensionRoot);
+      const manifest = loaded.ext && loaded.ext.manifest;
+      const version = (manifest && manifest.version) || "";
+      console.log(`X Video Tube: loaded extension ${version} (${loaded.attempt}) from ${loaded.dir}`);
+    } catch (err) {
+      console.error("X Video Tube: extension loader failed; pages will use the desktop content-script fallback.", err);
+    }
+  }
+
+  buildMenu({
+    home: () => openHome(),
+    toggleVideoMode: () => toggleVideoMode(),
+    back: () => go("back"),
+    forward: () => go("forward"),
+    reload: () => { const c = activeContents(); if (c) c.reload(); },
+    fullscreen: () => toggleFullscreen(),
+    help: () => openHelp(),
+    tip: () => openExternal(TIP_URL),
+    github: () => openExternal(GITHUB_URL)
+  });
+
+  const win = createMainWindow();
+  if (typeof global.__xvtSmokeBeforeLoad === "function") {
+    await global.__xvtSmokeBeforeLoad(session.defaultSession);
+  }
+  await win.loadURL(HOME_URL);
+  if (typeof global.__xvtSmokeAfterLoad === "function") {
+    await global.__xvtSmokeAfterLoad(win);
+  }
+}
+
+function useChromeUserAgent(ses) {
+  const ua = ses.getUserAgent()
+    .replace(/\sElectron\/\S+/g, "")
+    .replace(/\sx-video-tube\/\S+/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  ses.setUserAgent(ua);
+  app.userAgentFallback = ua;
+}
+
+function webPreferences() {
+  return {
+    preload: path.join(__dirname, "preload.js"),
+    contextIsolation: true,
+    nodeIntegration: false,
+    sandbox: true,
+    spellcheck: false,
+    backgroundThrottling: false
+  };
+}
+
+function createMainWindow() {
+  const state = loadWindowState();
+  const win = new BrowserWindow({
+    x: state.x,
+    y: state.y,
+    width: state.width,
+    height: state.height,
+    minWidth: 800,
+    minHeight: 600,
+    title: APP_TITLE,
+    backgroundColor: BACKGROUND,
+    show: false,
+    autoHideMenuBar: false,
+    icon: getWindowIcon(app.isPackaged),
+    webPreferences: webPreferences()
+  });
+  mainWindow = win;
+  registerMain(win.webContents);
+  win.on("page-title-updated", (event) => {
+    event.preventDefault();
+    win.setTitle(APP_TITLE);
+  });
+  win.once("ready-to-show", () => {
+    if (state.isMaximized) win.maximize();
+    win.show();
+  });
+  win.on("close", () => saveWindowState(win));
+  const saveLater = debounce(() => {
+    if (!win.isDestroyed()) saveWindowState(win);
+  }, 400);
+  win.on("resize", saveLater);
+  win.on("move", saveLater);
+  win.on("closed", () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+  win.on("app-command", (event, cmd) => {
+    if (cmd === "browser-backward" && win.webContents.canGoBack()) {
+      event.preventDefault();
+      win.webContents.goBack();
+    } else if (cmd === "browser-forward" && win.webContents.canGoForward()) {
+      event.preventDefault();
+      win.webContents.goForward();
+    }
+  });
+  return win;
+}
+
+function baseWindowOptions() {
+  return {
+    title: APP_TITLE,
+    backgroundColor: BACKGROUND,
+    icon: getWindowIcon(app.isPackaged),
+    autoHideMenuBar: false,
+    webPreferences: webPreferences()
+  };
+}
+
+function guardDeps() {
+  return {
+    homeUrl: HOME_URL,
+    getMainWindow: () => mainWindow,
+    fromWebContents: (contents) => BrowserWindow.fromWebContents(contents),
+    openExternal,
+    authWindowOptions: () => ({
+      ...baseWindowOptions(),
+      width: 480,
+      height: 720,
+      parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+      autoHideMenuBar: true
+    }),
+    pageWindowOptions: () => ({
+      ...baseWindowOptions(),
+      width: 1100,
+      height: 800
+    })
+  };
+}
+
+function openExternal(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
+    shell.openExternal(parsed.href);
+  } catch (err) {
+    console.error("X Video Tube: could not open external link:", err && err.message ? err.message : err);
+  }
+}
+
+function openHome() {
+  const win = ensureMain();
+  win.loadURL(HOME_URL);
+  win.focus();
+}
+
+function ensureMain() {
+  if (!mainWindow || mainWindow.isDestroyed()) return createMainWindow();
+  return mainWindow;
+}
+
+function activeContents() {
+  const focused = BrowserWindow.getFocusedWindow();
+  if (focused && !focused.isDestroyed()) return focused.webContents;
+  if (mainWindow && !mainWindow.isDestroyed()) return mainWindow.webContents;
+  return null;
+}
+
+function go(direction) {
+  const contents = activeContents();
+  if (!contents) return;
+  if (direction === "back" && contents.canGoBack()) contents.goBack();
+  if (direction === "forward" && contents.canGoForward()) contents.goForward();
+}
+
+function toggleFullscreen() {
+  const win = BrowserWindow.getFocusedWindow() || mainWindow;
+  if (!win || win.isDestroyed()) return;
+  win.setFullScreen(!win.isFullScreen());
+}
+
+let toggleBusy = false;
+async function toggleVideoMode() {
+  if (toggleBusy) return;
+  toggleBusy = true;
+  try {
+    await runInPage(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", altKey: true, bubbles: true, cancelable: true })); true`);
+  } finally {
+    setTimeout(() => { toggleBusy = false; }, 450);
+  }
+}
+
+async function openHelp() {
+  const opened = await runInPage(`(() => {
+    const btn = document.querySelector(".xvt-help-btn");
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  if (opened) return;
+  await dialog.showMessageBox({
+    type: "info",
+    title: "X Video Tube Help",
+    message: "Open x.com to use Video Mode help.",
+    detail: "Alt+V toggles Video Mode.\nEsc closes Help, then Comments, then leaves Watch Stage.\nShift+N and Shift+P play the next and previous video."
+  });
+}
+
+async function runInPage(code) {
+  const preferred = [BrowserWindow.getFocusedWindow(), mainWindow];
+  for (const win of preferred) {
+    if (!win || win.isDestroyed()) continue;
+    if (!isContentScriptUrl(win.webContents.getURL() || "")) continue;
+    try {
+      return await win.webContents.executeJavaScript(code, true);
+    } catch (err) {
+      console.error("X Video Tube:", err && err.message ? err.message : err);
+      return null;
+    }
+  }
+  return null;
+}
+
+function reportInject(contents, promise) {
+  promise.then((result) => {
+    if (typeof global.__xvtOnInject === "function") {
+      global.__xvtOnInject(contents.isDestroyed() ? "" : contents.getURL(), result);
+    }
+    if (result === "extension" && !loggedExtension) {
+      loggedExtension = true;
+      console.log("X Video Tube: content script is active (extension).");
+    } else if (result === "fallback" && !loggedFallback) {
+      loggedFallback = true;
+      // Electron's MV3 loader did not inject content.js. chrome.commands is also
+      // unimplemented; Alt+V still works because content.js listens for the key.
+      console.log("X Video Tube: content script injected by the desktop shell (storage shim).");
+    } else if (result === "failed") {
+      console.error("X Video Tube: content script did not start on", contents.isDestroyed() ? "" : contents.getURL());
+    }
+  }).catch(() => {});
+}
+
+function stateFile() {
+  return path.join(app.getPath("userData"), "window-state.json");
+}
+
+function loadWindowState() {
+  const { screen } = require("electron");
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(1440, area.width);
+  const height = Math.min(900, area.height);
+  const defaults = {
+    width,
+    height,
+    x: area.x + Math.round((area.width - width) / 2),
+    y: area.y + Math.round((area.height - height) / 2),
+    isMaximized: false
+  };
+  try {
+    const saved = JSON.parse(fs.readFileSync(stateFile(), "utf8"));
+    const bounds = {
+      x: Number(saved.x),
+      y: Number(saved.y),
+      width: Math.min(Math.max(Number(saved.width) || defaults.width, 800), 10000),
+      height: Math.min(Math.max(Number(saved.height) || defaults.height, 600), 10000)
+    };
+    const cx = bounds.x + bounds.width / 2;
+    const cy = bounds.y + bounds.height / 2;
+    const visible = screen.getAllDisplays().some((display) => {
+      const wa = display.workArea;
+      return cx >= wa.x && cx <= wa.x + wa.width && cy >= wa.y && cy <= wa.y + wa.height;
+    });
+    if (!visible || !Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return defaults;
+    return { ...bounds, isMaximized: !!saved.isMaximized };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveWindowState(win) {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const bounds = win.getNormalBounds();
+    const state = {
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
+      isMaximized: win.isMaximized()
+    };
+    fs.mkdirSync(path.dirname(stateFile()), { recursive: true });
+    fs.writeFileSync(stateFile(), JSON.stringify(state));
+  } catch (err) {
+    console.error("X Video Tube: could not save window state:", err && err.message ? err.message : err);
+  }
+}
+
+function debounce(fn, ms) {
+  let timer = null;
+  return () => {
+    clearTimeout(timer);
+    timer = setTimeout(fn, ms);
+  };
+}
