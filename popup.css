@@ -26,3 +26,7 @@ body {
 .tip { color: #aaa; font-size: 12px; margin: 12px 0 0; }
 kbd { background: #272727; border: 1px solid #444; border-radius: 4px; padding: 0 4px; font-size: 11px; }
 .status { color: #e5a527; font-size: 12px; margin: 6px 0 0; min-height: 14px; }
+
+.popup-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid #272727; color: #999; font-size: 12px; text-align: center; }
+.popup-footer a { color: #c9c9c9; text-decoration: none; }
+.popup-footer a:hover { color: #fff; text-decoration: underline; }

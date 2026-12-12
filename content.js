@@ -822,6 +822,10 @@
         searchList,
         el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
         tips
+      ]),
+      el("div", { class: "xvt-help-footer" }, [
+        el("span", { text: "Built by Steve Luiting · Enjoying X Video Tube?" }),
+        el("a", { class: "xvt-tip-link", href: "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00", target: "_blank", rel: "noopener noreferrer", text: "Leave a tip" })
       ])
     ]);
     dialog.addEventListener("click", (e) => e.stopPropagation());

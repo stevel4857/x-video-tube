@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.4.3**
+Current version: **1.4.4**
 
 ### ⬇️ [Download Latest Release](https://github.com/stevel4857/x-video-tube/releases/latest)
 
@@ -98,3 +98,7 @@ x-video-tube/
 ## License
 
 [MIT](LICENSE) © 2026 Steve Luiting
+
+## Support
+
+If you enjoy X Video Tube, you can [leave a tip](https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00) to support its development. Thank you!

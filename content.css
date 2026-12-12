@@ -580,3 +580,14 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   background: #2f2f2f; border: 1px solid #4a4a4a; border-bottom-width: 2px;
   border-radius: 5px; padding: 2px 7px; font: 600 12px ui-monospace, Consolas, monospace;
 }
+
+/* v1.4.4: Help modal tip footer */
+.xvt-help-footer {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 18px; border-top: 1px solid #333; color: #aaa; font-size: 13px;
+}
+.xvt-tip-link {
+  color: #f1f1f1; text-decoration: none; border: 1px solid #4a4a4a; border-radius: 14px;
+  padding: 3px 11px; font-size: 12px; font-weight: 600;
+}
+.xvt-tip-link:hover { background: #3a3a3a; }
