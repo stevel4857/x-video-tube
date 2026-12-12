@@ -1,58 +1,67 @@
 const fs = require("fs");
 const path = require("path");
-const { isContentScriptUrl } = require("./navigation");
+const { shouldInjectContent } = require("./navigation");
 
 // Page-world stand-in for the chrome.* calls content.js actually makes.
-// Installed only when session.loadExtension did not inject the content script.
-// Alt+V does not need chrome.commands: content.js listens for it itself.
+// The shell manifest has no content_scripts, so this is how Video Mode gets
+// chrome.storage and chrome.runtime.onMessage. Chromium still exposes a
+// partial window.chrome (loadTimes / csi) with no storage; that must not
+// count as "already there". Alt+V does not need chrome.commands: content.js
+// listens for it itself.
 const FALLBACK_SHIM = `
 (() => {
-  if (window.chrome && window.chrome.storage && window.chrome.storage.local && window.chrome.runtime) return;
-  const bridge = window.xvtDesktop;
-  if (!bridge) return;
-  const listeners = new Set();
-  const messageListeners = new Set();
-  window.chrome = window.chrome || {};
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  if (root && root.dataset && root.dataset.xvtDesktopShim === "1") return true;
+  if (!window.chrome) window.chrome = {};
   const chrome = window.chrome;
-  chrome.runtime = chrome.runtime || {};
-  chrome.runtime.lastError = undefined;
-  chrome.runtime.id = chrome.runtime.id || "xvt-desktop";
-  chrome.runtime.onMessage = chrome.runtime.onMessage || {
-    addListener(fn) { messageListeners.add(fn); },
-    removeListener(fn) { messageListeners.delete(fn); }
-  };
-  chrome.storage = chrome.storage || {};
-  chrome.storage.local = {
-    get(keys, callback) {
-      let cb = callback;
-      let defaults = keys;
-      if (typeof keys === "function") { cb = keys; defaults = null; }
-      bridge.storageGet(defaults).then((value) => { if (typeof cb === "function") cb(value); }, () => {
-        if (typeof cb === "function") cb(defaults && typeof defaults === "object" ? defaults : {});
-      });
-    },
-    set(items, callback) {
-      bridge.storageSet(items).then(() => { if (typeof callback === "function") callback(); }, () => {
-        if (typeof callback === "function") callback();
-      });
-    }
-  };
-  chrome.storage.onChanged = chrome.storage.onChanged || {
-    addListener(fn) { listeners.add(fn); },
-    removeListener(fn) { listeners.delete(fn); }
-  };
-  bridge.subscribeStorage((changes) => {
-    for (const fn of listeners) {
-      try { fn(changes, "local"); } catch (err) { console.error(err); }
-    }
-  });
-  document.documentElement.dataset.xvtDesktopShim = "1";
+  const local = chrome.storage && chrome.storage.local;
+  const localReady = !!(local && typeof local.get === "function" && typeof local.set === "function");
+  const changedReady = !!(chrome.storage && chrome.storage.onChanged && typeof chrome.storage.onChanged.addListener === "function");
+  const messageReady = !!(chrome.runtime && chrome.runtime.onMessage && typeof chrome.runtime.onMessage.addListener === "function");
+  if (localReady && changedReady && messageReady) return true;
+  const bridge = window.xvtDesktop;
+  if (!bridge) return false;
+  if (!localReady || !changedReady) {
+    const listeners = new Set();
+    chrome.storage = chrome.storage || {};
+    chrome.storage.local = {
+      get(keys, callback) {
+        let cb = callback;
+        let defaults = keys;
+        if (typeof keys === "function") { cb = keys; defaults = null; }
+        bridge.storageGet(defaults).then((value) => { if (typeof cb === "function") cb(value); }, () => {
+          if (typeof cb === "function") cb(defaults && typeof defaults === "object" ? defaults : {});
+        });
+      },
+      set(items, callback) {
+        bridge.storageSet(items).then(() => { if (typeof callback === "function") callback(); }, () => {
+          if (typeof callback === "function") callback();
+        });
+      }
+    };
+    chrome.storage.onChanged = {
+      addListener(fn) { listeners.add(fn); },
+      removeListener(fn) { listeners.delete(fn); }
+    };
+    bridge.subscribeStorage((changes) => {
+      for (const fn of listeners) {
+        try { fn(changes, "local"); } catch (err) { console.error(err); }
+      }
+    });
+  }
+  if (!messageReady) {
+    const messageListeners = new Set();
+    chrome.runtime = chrome.runtime || {};
+    chrome.runtime.id = chrome.runtime.id || "xvt-desktop";
+    chrome.runtime.onMessage = {
+      addListener(fn) { messageListeners.add(fn); },
+      removeListener(fn) { messageListeners.delete(fn); }
+    };
+  }
+  if (root && root.dataset) root.dataset.xvtDesktopShim = "1";
+  return true;
 })();
 `;
-
-function delay(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 async function hasOverlay(webContents) {
   if (!webContents || webContents.isDestroyed()) return false;
@@ -63,11 +72,26 @@ async function hasOverlay(webContents) {
   }
 }
 
+async function hasStorageBridge(webContents) {
+  if (!webContents || webContents.isDestroyed()) return false;
+  try {
+    return await webContents.executeJavaScript("!!(window.xvtDesktop && typeof window.xvtDesktop.storageGet === 'function')");
+  } catch {
+    return false;
+  }
+}
+
 async function injectFallback(webContents, extensionRoot) {
   const css = fs.readFileSync(path.join(extensionRoot, "content.css"), "utf8");
   const js = fs.readFileSync(path.join(extensionRoot, "content.js"), "utf8");
+  // Browser-process insertion. x.com's script-src CSP does not apply, and
+  // content.js builds its UI with createElement / textContent (no eval).
+  // content.js sets window.__xvtLoaded before it touches chrome.storage.
+  // Running it without the bridge throws, leaves a dead overlay, and blocks
+  // every later attempt. Only continue when the shim installed the APIs.
+  const ready = await webContents.executeJavaScript(FALLBACK_SHIM);
+  if (!ready) throw new Error("desktop storage bridge is not available");
   await webContents.insertCSS(css);
-  await webContents.executeJavaScript(FALLBACK_SHIM);
   await webContents.executeJavaScript(js);
 }
 
@@ -85,41 +109,72 @@ const REMOVE_GRID_SCRIPT = `(function(){
 
 const inflight = new WeakMap();
 
-// Waits briefly for the real extension content script, then injects content.js
-// and content.css with the storage shim if the overlay never appears.
+function aborted(webContents, state) {
+  return !!(state && state.cancelled) || !webContents || webContents.isDestroyed();
+}
+
+// Injects as soon as the caller has decided the grid should show.
+// shellManifest strips content_scripts, so Chromium will not inject content.js.
+// Waiting for that used to burn ~1.7s and then give up when X's client-side
+// redirects changed the URL. A redirect inside x.com keeps the same document;
+// only did-start-loading (cancelEnsure) means the document is going away.
 function ensureContentScript(webContents, extensionRoot) {
   if (!webContents || webContents.isDestroyed()) return Promise.resolve("skip");
   const existing = inflight.get(webContents);
-  if (existing) return existing;
-  const job = runEnsure(webContents, extensionRoot).finally(() => {
-    if (inflight.get(webContents) === job) inflight.delete(webContents);
+  if (existing) return existing.promise;
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  inflight.set(webContents, job);
-  return job;
+  const state = { cancelled: false, promise };
+  inflight.set(webContents, state);
+  const finish = () => {
+    if (inflight.get(webContents) === state) inflight.delete(webContents);
+  };
+  runEnsure(webContents, extensionRoot, state).then(
+    (result) => {
+      finish();
+      resolve(result);
+    },
+    (err) => {
+      finish();
+      reject(err);
+    }
+  );
+  return promise;
 }
 
 function cancelEnsure(webContents) {
+  const state = inflight.get(webContents);
+  if (state) state.cancelled = true;
   inflight.delete(webContents);
 }
 
-async function runEnsure(webContents, extensionRoot) {
-  const expected = webContents.getURL();
-  if (!isContentScriptUrl(expected)) return "skip";
-  // document_idle is at or just after did-finish-load. Check soon, then once more.
-  for (const wait of [200, 600, 900]) {
-    await delay(wait);
-    if (webContents.isDestroyed() || webContents.getURL() !== expected) return "cancelled";
-    if (await hasOverlay(webContents)) return "extension";
+async function runEnsure(webContents, extensionRoot, state) {
+  if (aborted(webContents, state)) return "cancelled";
+  let expected = "";
+  try {
+    expected = webContents.getURL() || "";
+  } catch {
+    return "cancelled";
   }
-  if (webContents.isDestroyed() || webContents.getURL() !== expected) return "cancelled";
+  // Login and signup URLs stay clear even if a session cookie is still set.
+  if (!shouldInjectContent(expected)) return "skip";
   if (await hasOverlay(webContents)) return "extension";
+  if (aborted(webContents, state)) return "cancelled";
+  // Windows created without this app's preload have no storage bridge.
+  // Injecting content.js there throws after it marks itself loaded.
+  if (!(await hasStorageBridge(webContents))) return "skip";
+  if (aborted(webContents, state)) return "cancelled";
   try {
     await injectFallback(webContents, extensionRoot);
   } catch (err) {
     console.error("X Video Tube: fallback inject failed:", err && err.message ? err.message : err);
     return "failed";
   }
-  if (webContents.isDestroyed() || webContents.getURL() !== expected) return "cancelled";
+  if (aborted(webContents, state)) return "cancelled";
   return (await hasOverlay(webContents)) ? "fallback" : "failed";
 }
 

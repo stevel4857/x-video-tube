@@ -30,6 +30,8 @@ function shouldBlockCredentialRequest(options) {
 
 // Runs in the page before X's scripts. publicKey requests are refused.
 // Password-manager requests (no publicKey) are left alone.
+// preload.js inlines this same source: a sandboxed preload cannot require
+// this module. preload.test.js fails if the two copies diverge.
 const PAGE_BLOCKER_SOURCE = `(() => {
   const install = () => {
     const creds = navigator.credentials;
