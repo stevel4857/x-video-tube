@@ -71,6 +71,18 @@ async function injectFallback(webContents, extensionRoot) {
   await webContents.executeJavaScript(js);
 }
 
+// Drops nodes content.js already inserted. The caller reloads afterwards
+// when that script is still running, because its timer would build them again.
+const REMOVE_GRID_SCRIPT = `(function(){
+  var root = document.documentElement;
+  if (!root) return false;
+  root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active");
+  var nodes = root.querySelectorAll("[id^='xvt-']");
+  var had = nodes.length > 0;
+  for (var i = nodes.length - 1; i >= 0; i--) nodes[i].remove();
+  return had;
+})()`;
+
 const inflight = new WeakMap();
 
 // Waits briefly for the real extension content script, then injects content.js
@@ -113,6 +125,7 @@ async function runEnsure(webContents, extensionRoot) {
 
 module.exports = {
   FALLBACK_SHIM,
+  REMOVE_GRID_SCRIPT,
   ensureContentScript,
   cancelEnsure,
   hasOverlay,

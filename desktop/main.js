@@ -12,16 +12,20 @@ const path = require("path");
 
 const { attachGuards, registerMain } = require("./lib/guards");
 const { loadXvtExtension } = require("./lib/extension-loader");
-const { ensureContentScript, cancelEnsure } = require("./lib/inject");
+const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = require("./lib/inject");
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
-const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl } = require("./lib/navigation");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldShowGrid } = require("./lib/navigation");
+const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
 
 const isSmoke = process.argv.includes("--smoke");
 const APP_TITLE = "X Video Tube";
 const BACKGROUND = "#0f0f0f";
+
+// Before ready, so X's login cannot open the Windows Security passkey dialog.
+applyWebAuthnBlock(app.commandLine);
 
 if (isSmoke) {
   const os = require("os");
@@ -58,12 +62,16 @@ function boot() {
   app.on("web-contents-created", (_event, contents) => {
     attachGuards(contents, guardDeps());
     contents.on("did-start-loading", () => cancelEnsure(contents));
+    const onPage = () => scheduleGridSync(contents);
+    contents.on("dom-ready", onPage);
+    contents.on("did-navigate", onPage);
+    contents.on("did-navigate-in-page", onPage);
     contents.on("did-finish-load", () => {
       if (typeof contents.getType === "function" && contents.getType() !== "window") return;
       const url = contents.getURL() || "";
       if (!url.startsWith("http")) return;
       contents.insertCSS("html, body { background-color: #0f0f0f; }").catch(() => {});
-      reportInject(contents, ensureContentScript(contents, extensionRoot));
+      onPage();
     });
   });
 
@@ -347,6 +355,64 @@ async function runInPage(code) {
     }
   }
   return null;
+}
+
+const gridSyncGeneration = new WeakMap();
+const gridReloadGuard = new WeakSet();
+
+function scheduleGridSync(contents) {
+  const generation = (gridSyncGeneration.get(contents) || 0) + 1;
+  gridSyncGeneration.set(contents, generation);
+  syncGrid(contents, generation);
+  const timer = setTimeout(() => {
+    if (gridSyncGeneration.get(contents) !== generation) return;
+    syncGrid(contents, generation);
+  }, 500);
+  if (typeof timer.unref === "function") timer.unref();
+}
+
+async function readSessionCookies(ses) {
+  const jar = ses || session.defaultSession;
+  const lists = await Promise.all([
+    jar.cookies.get({ url: "https://x.com" }),
+    jar.cookies.get({ url: "https://twitter.com" })
+  ]);
+  return lists.flat();
+}
+
+async function syncGrid(contents, generation) {
+  if (!contents || contents.isDestroyed()) return;
+  if (typeof contents.getType === "function" && contents.getType() !== "window") return;
+  const url = contents.getURL() || "";
+  if (!url.startsWith("http")) return;
+  let cookies = [];
+  try {
+    cookies = await readSessionCookies(contents.session);
+  } catch {
+    return;
+  }
+  if (gridSyncGeneration.get(contents) !== generation) return;
+  if (contents.isDestroyed() || contents.getURL() !== url) return;
+  if (shouldShowGrid(url, cookies)) {
+    gridReloadGuard.delete(contents);
+    if (await hasOverlay(contents)) return;
+    if (contents.isDestroyed() || contents.getURL() !== url) return;
+    reportInject(contents, ensureContentScript(contents, extensionRoot));
+    return;
+  }
+  cancelEnsure(contents);
+  let hadGrid = false;
+  try {
+    hadGrid = await contents.executeJavaScript(REMOVE_GRID_SCRIPT, true);
+  } catch {
+    hadGrid = false;
+  }
+  if (!hadGrid || contents.isDestroyed() || gridReloadGuard.has(contents)) return;
+  if (!isContentScriptUrl(contents.getURL() || "")) return;
+  // content.js would rebuild the grid on this document. Reload once so the
+  // login screen comes back without it.
+  gridReloadGuard.add(contents);
+  contents.reload();
 }
 
 function reportInject(contents, promise) {

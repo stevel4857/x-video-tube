@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { manifestsToTry } = require("./extension");
+const { manifestsToTry, shellManifest } = require("./extension");
 
 const RUNTIME_FILES = [
   "background.js",
@@ -34,18 +34,20 @@ function materialize(extensionRoot, manifest) {
   return dir;
 }
 
-// Loads the repo (or packaged resources/extension) directory as an unpacked
-// MV3 extension. The first attempt uses the files in place, so extension edits
-// ship with the next page load. Later attempts only run if Electron rejects
-// the manifest, and they write a throwaway copy outside the repo.
+// Loads a throwaway copy of the extension. content_scripts are removed from
+// that copy so Electron does not paint the grid over X's login page. The
+// shell injects content.js from the repo after a signed-in session exists.
+// Later attempts only run if Electron rejects the manifest.
 async function loadXvtExtension(ses, extensionRoot) {
   const manifestPath = path.join(extensionRoot, "manifest.json");
   const original = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-  const attempts = manifestsToTry(original);
+  // Always a temp copy. Loading the repo folder would register content.js
+  // for every x.com URL, including the logged-out login screen.
+  const attempts = manifestsToTry(shellManifest(original));
   let lastError;
   for (let i = 0; i < attempts.length; i++) {
     const attempt = attempts[i];
-    const dir = i === 0 ? extensionRoot : materialize(extensionRoot, attempt.manifest);
+    const dir = materialize(extensionRoot, attempt.manifest);
     try {
       const ext = await loadUnpacked(ses, dir);
       return { ext, dir, attempt: attempt.name };

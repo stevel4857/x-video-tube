@@ -43,7 +43,7 @@ These builds are unsigned. On Windows, SmartScreen may say Windows protected you
 cd desktop && npm install && npm start
 ```
 
-The window opens [x.com/home](https://x.com/home). `Alt+V` toggles Video Mode. The menu also has Reload (`Ctrl/Cmd+R`), Back, Forward, Fullscreen (`F11`), Home, Help, and the tip jar. Links outside X (the tip jar, GitHub, and similar) open in your system browser. Google and Apple sign-in stay in the app.
+The window opens [x.com/home](https://x.com/home). The video grid stays off until you are signed in, so the login screen stays visible. Passkey prompts are not sent to Windows Security; sign in with a username and password, or with an email code. `Alt+V` toggles Video Mode. The menu also has Reload (`Ctrl/Cmd+R`), Back, Forward, Fullscreen (`F11`), Home, Help, and the tip jar. Links outside X (the tip jar, GitHub, and similar) open in your system browser. Google and Apple sign-in stay in the app.
 
 After install, the app looks for a newer desktop release on GitHub when the window opens. **Check for Updates…** in the Help menu (the X Video Tube menu on Mac) does the same thing. The request is only GitHub's public releases list and sends no account data. **Download & Open** saves the installer to your Downloads folder and opens it. See [desktop/README.md](desktop/README.md).
 
