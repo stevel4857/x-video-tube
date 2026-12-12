@@ -591,3 +591,69 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   padding: 3px 11px; font-size: 12px; font-weight: 600;
 }
 .xvt-tip-link:hover { background: #3a3a3a; }
+
+/* ======================= v1.5: Pinned Channels ======================= */
+.xvt-pinned-bar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px; border-bottom: 1px solid var(--xvt-border); background: var(--xvt-bg);
+}
+.xvt-pinned-label { color: var(--xvt-muted); font-size: 13px; flex: 0 0 auto; }
+.xvt-pinned-list { display: flex; gap: 8px; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.xvt-pinned-empty { color: #777; font-size: 13px; white-space: nowrap; }
+.xvt-pinned-pill {
+  display: inline-flex; align-items: center; flex: 0 0 auto;
+  background: var(--xvt-surface-2); border-radius: 16px; overflow: hidden;
+}
+.xvt-pinned-pill.xvt-pinned-current { outline: 1px solid #f1f1f1; }
+.xvt-pinned-open {
+  appearance: none; border: none; cursor: pointer; background: transparent; color: var(--xvt-text);
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px;
+  padding: 4px 6px 4px 6px; white-space: nowrap; max-width: 200px;
+}
+.xvt-pinned-open span { overflow: hidden; text-overflow: ellipsis; }
+.xvt-pinned-pill:hover { background: var(--xvt-hover); }
+.xvt-pinned-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; background: #333; }
+.xvt-pinned-avatar[hidden] { display: none; }
+.xvt-pinned-x {
+  appearance: none; border: none; cursor: pointer; background: transparent; color: #999;
+  font-size: 15px; line-height: 1; padding: 4px 8px 4px 2px; opacity: 0; transition: opacity 0.15s;
+}
+.xvt-pinned-pill:hover .xvt-pinned-x, .xvt-pinned-x:focus-visible { opacity: 1; }
+.xvt-pinned-x:hover { color: #fff; }
+.xvt-pin-add {
+  appearance: none; cursor: pointer; flex: 0 0 auto;
+  background: transparent; color: var(--xvt-muted); border: 1px dashed #555;
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 16px; white-space: nowrap;
+}
+.xvt-pin-add:hover { color: #fff; border-color: #888; }
+.xvt-pin-toggle {
+  appearance: none; cursor: pointer; flex: 0 0 auto;
+  background: #f1f1f1; color: #0f0f0f; border: none;
+  font: 600 13px "Segoe UI", Roboto, Arial, sans-serif; padding: 5px 12px; border-radius: 16px; white-space: nowrap;
+}
+.xvt-pin-toggle[hidden] { display: none; }
+.xvt-pin-toggle:hover { background: #d9d9d9; }
+.xvt-pin-toggle.xvt-pinned-on { background: var(--xvt-surface-2); color: var(--xvt-text); border: 1px solid #555; }
+.xvt-watch-pin { margin-left: 4px; }
+
+/* ======================= v1.5: Prev / Next / Autoplay ======================= */
+.xvt-bar-spacer { flex: 1 1 auto; }
+#xvt-theater-bar .xvt-theater-title { margin-right: 0; }
+.xvt-nav-btn:disabled { opacity: 0.4; cursor: default; }
+.xvt-nav-btn:disabled:hover { background: var(--xvt-surface-2); }
+.xvt-autoplay-btn.xvt-active { background: rgba(62, 166, 255, 0.22); color: #cfe8ff; }
+
+#xvt-upnext {
+  position: fixed; right: 18px; bottom: 92px; z-index: 2147483009;
+  width: 320px; max-width: calc(100vw - 36px);
+  padding: 14px 16px; border-radius: 12px;
+  background: rgba(20, 20, 20, 0.82);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f1f1f1; font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+}
+#xvt-upnext[hidden] { display: none; }
+.xvt-upnext-label { font-size: 11px; letter-spacing: 0.8px; color: #aaa; font-weight: 700; margin-bottom: 4px; }
+.xvt-upnext-text { line-height: 1.35; margin-bottom: 10px; }
+.xvt-upnext-actions { display: flex; gap: 8px; justify-content: flex-end; }

@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.4.4**
+Current version: **1.5.0**
 
 ### ⬇️ [Download Latest Release](https://github.com/stevel4857/x-video-tube/releases/latest)
 
@@ -14,6 +14,8 @@ No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 ## Features
 
+- **Pinned Channels (v1.5.0):** A **Channels:** bar under the topic chips lists your pinned creators. Click one to open that creator's video channel, or hover and click × to unpin. **+ Pin @handle** pins any account. When you're viewing a creator's channel, a **Pin @handle / Pinned ✓** button appears there, and Watch Stage has a **Pin / Pinned ✓** button next to the creator's name. Pinned channels are saved in your browser.
+- **Next / Previous + Autoplay (v1.5.0):** Watch Stage has **‹ Prev** and **Next ›** buttons that move through the videos from the grid you were browsing, plus an **Autoplay: ON / OFF** switch (on by default, remembered). **Shift+N** plays the next video and **Shift+P** the previous one. With Autoplay on, an **Up Next** card appears when a video ends and plays the next one after 3 seconds, with **Play Now** and **Cancel** buttons.
 - **? Help button (v1.4.3):** A **? Help** button in the top bar opens a help window with clickable search examples (each one runs that video search) and a list of shortcuts and tips.
 - **Like and reply from Comments (v1.4.2):** Each comment has a working heart button that likes or unlikes it on X, and a reply button that starts a reply to that person. A reply box at the top of the Comments panel posts your reply through X's own reply box, without leaving Watch Stage.
 - **Comments keep your place (v1.4.1):** If opening Comments has to open the post's own page, the video now resumes at the same spot instead of replaying from the start.

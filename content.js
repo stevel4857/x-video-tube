@@ -124,6 +124,18 @@
   let replyInput, replySendBtn, commentsReplyBar, commentsToast, toastTimer = null;
   let replyPosting = false;
   let helpBtn, helpModal, helpOpen = false;
+  // v1.5 pinned channels
+  let pinnedChannels = [];
+  let pinnedBar, pinnedList, channelPinBtn;
+  // v1.5 queue / autoplay
+  let watchQueue = [];
+  let watchIndex = -1;
+  let autoplay = true;
+  let prevBtn, nextBtn, autoplayBtn, watchPinBtn;
+  let upNextCard, upNextText, upNextTimer = null, upNextLeft = 0, upNextForId = null;
+  const autoplayHandled = new Set();
+  let autoplayWatchVideo = null;
+  const SS_QUEUE = "xvtWatchQueue";
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
   const RESUME_MAX_AGE_MS = 30000;
@@ -198,6 +210,26 @@
 
     const subbar = el("div", { class: "xvt-subbar" }, [pills, el("span", { class: "xvt-subbar-sep", "aria-hidden": "true" }), topics]);
 
+    pinnedList = el("div", { class: "xvt-pinned-list" });
+    const pinAddBtn = el("button", { class: "xvt-pin-add", type: "button", text: "+ Pin @handle", title: "Pin any X account's video channel" });
+    pinAddBtn.addEventListener("click", () => {
+      const entered = window.prompt("Pin a channel. Enter an X @handle:", "");
+      if (!entered) return;
+      const h = normalizeHandle(entered);
+      if (h) pinChannel({ handle: h });
+    });
+    channelPinBtn = el("button", { class: "xvt-pin-toggle xvt-channel-pin", type: "button", text: "Pin Channel", hidden: "" });
+    channelPinBtn.addEventListener("click", () => {
+      const h = viewedChannelHandle();
+      if (h) togglePin(h);
+    });
+    pinnedBar = el("div", { class: "xvt-pinned-bar", "aria-label": "Pinned channels" }, [
+      el("span", { class: "xvt-pinned-label", text: "Channels:" }),
+      pinnedList,
+      pinAddBtn,
+      channelPinBtn
+    ]);
+
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
@@ -208,7 +240,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, pinnedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)" }, [
@@ -239,9 +271,33 @@
       toggleComments();
     });
 
+    watchPinBtn = el("button", { class: "xvt-pin-toggle xvt-watch-pin", type: "button", text: "Pin", title: "Pin this creator's channel" });
+    watchPinBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const h = watchMeta && watchMeta.dataset.handle;
+      if (h) togglePin(h, watchCreatorInfo());
+    });
+    prevBtn = el("button", { class: "xvt-btn xvt-nav-btn", type: "button", text: "‹ Prev", title: "Previous video (Shift+P)" });
+    prevBtn.addEventListener("click", (e) => { e.stopPropagation(); goQueue(-1); });
+    nextBtn = el("button", { class: "xvt-btn xvt-nav-btn", type: "button", text: "Next ›", title: "Next video (Shift+N)" });
+    nextBtn.addEventListener("click", (e) => { e.stopPropagation(); goQueue(1); });
+    autoplayBtn = el("button", { class: "xvt-btn xvt-autoplay-btn", type: "button", text: "Autoplay: ON", title: "Autoplay the next video when this one ends" });
+    autoplayBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      autoplay = !autoplay;
+      chrome.storage.local.set({ xvtAutoplay: autoplay });
+      updateAutoplayBtn();
+      if (!autoplay) cancelUpNext();
+    });
+
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       theaterBack,
       theaterTitleBtn,
+      watchPinBtn,
+      el("span", { class: "xvt-bar-spacer" }),
+      prevBtn,
+      nextBtn,
+      autoplayBtn,
       theaterFull,
       theaterOpen,
       commentsBtn,
@@ -307,9 +363,22 @@
     ]);
 
     // Help modal (v1.4.3)
+    // Up Next card (v1.5)
+    upNextText = el("div", { class: "xvt-upnext-text", text: "Up Next" });
+    const upNextPlay = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Play Now" });
+    upNextPlay.addEventListener("click", () => { cancelUpNext(); goQueue(1); });
+    const upNextCancel = el("button", { class: "xvt-btn", type: "button", text: "Cancel" });
+    upNextCancel.addEventListener("click", () => cancelUpNext());
+    upNextCard = el("div", { id: "xvt-upnext", hidden: "" }, [
+      el("div", { class: "xvt-upnext-label", text: "UP NEXT" }),
+      upNextText,
+      el("div", { class: "xvt-upnext-actions" }, [upNextPlay, upNextCancel])
+    ]);
+
     helpModal = buildHelpModal(searchInput, searchForm);
     document.documentElement.append(helpModal);
 
+    document.documentElement.append(upNextCard);
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
   }
 
@@ -774,6 +843,296 @@
 
   function toggle() { setEnabled(!enabled); }
 
+  // ---------------------------------------------------------------- pinned channels (v1.5)
+  function normalizeHandle(h) {
+    const clean = String(h || "").trim().replace(/^@+/, "").replace(/^https?:\/\/(x|twitter)\.com\//i, "").split(/[/?#]/)[0];
+    return /^[A-Za-z0-9_]{1,15}$/.test(clean) ? clean : "";
+  }
+
+  function normalizePinned(list) {
+    const out = [];
+    const seen = new Set();
+    for (const c of Array.isArray(list) ? list : []) {
+      const h = normalizeHandle(typeof c === "string" ? c : c && c.handle);
+      if (!h || seen.has(h.toLowerCase())) continue;
+      seen.add(h.toLowerCase());
+      out.push({ handle: h, name: (c && c.name) || "", avatar: (c && c.avatar) || "" });
+    }
+    return out;
+  }
+
+  function isPinned(handle) {
+    const h = normalizeHandle(handle).toLowerCase();
+    return !!h && pinnedChannels.some((c) => c.handle.toLowerCase() === h);
+  }
+
+  function savePinned() {
+    chrome.storage.local.set({ xvtPinnedChannels: pinnedChannels });
+    renderPinnedBar();
+    updateWatchPinBtn();
+  }
+
+  function pinChannel(info) {
+    const h = normalizeHandle(info && info.handle);
+    if (!h || isPinned(h)) return;
+    pinnedChannels.push({ handle: h, name: (info && info.name) || "", avatar: (info && info.avatar) || "" });
+    savePinned();
+  }
+
+  function unpinChannel(handle) {
+    const h = normalizeHandle(handle).toLowerCase();
+    pinnedChannels = pinnedChannels.filter((c) => c.handle.toLowerCase() !== h);
+    savePinned();
+  }
+
+  function togglePin(handle, info) {
+    if (isPinned(handle)) unpinChannel(handle);
+    else pinChannel({ handle, ...(info || {}) });
+  }
+
+  // Only a real creator channel: search with from:<handle>, or a profile page.
+  function viewedChannelHandle() {
+    try {
+      const u = new URL(location.href);
+      if (u.pathname.startsWith("/search")) {
+        const q = u.searchParams.get("q") || "";
+        const m = q.match(/(?:^|\s)from:@?([A-Za-z0-9_]{1,15})(?:\s|$)/i);
+        return m ? m[1] : "";
+      }
+      if (currentStatusId()) return "";
+      const pm = u.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+      const reserved = ["home", "explore", "notifications", "messages", "i", "search", "settings", "compose", "jobs", "login", "logout", "signup", "tos", "privacy", "about"];
+      if (pm && !reserved.includes(pm[1].toLowerCase())) return pm[1];
+    } catch { /* ignore */ }
+    return "";
+  }
+
+  function watchCreatorInfo() {
+    const item = theaterId && items.get(theaterId);
+    if (item) return { name: item.name || "", avatar: item.avatar || "" };
+    return { name: watchName ? watchName.textContent : "", avatar: watchAvatar && !watchAvatar.hidden ? watchAvatar.src : "" };
+  }
+
+  function renderPinnedBar() {
+    if (!pinnedList) return;
+    pinnedList.replaceChildren();
+    if (!pinnedChannels.length) {
+      pinnedList.append(el("span", { class: "xvt-pinned-empty", text: "No pinned channels yet" }));
+    }
+    for (const c of pinnedChannels) {
+      const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
+      if (c.avatar) av.src = c.avatar; else av.hidden = true;
+      const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${c.name || "@" + c.handle}'s video channel` }, [
+        av, el("span", { text: c.name ? c.name : "@" + c.handle })
+      ]);
+      open.addEventListener("click", () => openCreatorChannel(c.handle));
+      const x = el("button", { class: "xvt-pinned-x", type: "button", text: "×", title: `Unpin @${c.handle}`, "aria-label": `Unpin @${c.handle}` });
+      x.addEventListener("click", (e) => { e.stopPropagation(); unpinChannel(c.handle); });
+      const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + c.handle }, [open, x]);
+      const viewed = viewedChannelHandle();
+      if (viewed && viewed.toLowerCase() === c.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
+      pinnedList.append(pillEl);
+    }
+    const viewed = viewedChannelHandle();
+    if (channelPinBtn) {
+      channelPinBtn.hidden = !viewed;
+      if (viewed) {
+        const p = isPinned(viewed);
+        channelPinBtn.textContent = p ? "Pinned ✓" : `Pin @${viewed}`;
+        channelPinBtn.classList.toggle("xvt-pinned-on", p);
+        channelPinBtn.title = p ? `Unpin @${viewed}` : `Pin @${viewed}'s channel`;
+      }
+    }
+  }
+
+  function updateWatchPinBtn() {
+    if (!watchPinBtn) return;
+    const h = watchMeta && watchMeta.dataset.handle;
+    watchPinBtn.hidden = !h;
+    if (!h) return;
+    const p = isPinned(h);
+    watchPinBtn.textContent = p ? "Pinned ✓" : "Pin";
+    watchPinBtn.classList.toggle("xvt-pinned-on", p);
+    watchPinBtn.title = p ? `Unpin ${h}` : `Pin ${h}'s channel`;
+  }
+
+  // ---------------------------------------------------------------- queue + autoplay (v1.5)
+  function queueEntry(it) {
+    return { id: String(it.id), url: it.url, handle: it.handle || "", name: it.name || "", text: it.caption || "" };
+  }
+
+  function saveQueue() {
+    ssSet(SS_QUEUE, { queue: watchQueue, index: watchIndex });
+  }
+
+  function buildQueueFromGrid(currentId) {
+    const ids = [];
+    // Visual order: featured cards first, then the grid.
+    for (const c of $$(".xvt-card")) {
+      const id = c.dataset.xvtId;
+      if (id && items.has(id) && !ids.includes(id)) ids.push(id);
+    }
+    for (const id of items.keys()) if (!ids.includes(id)) ids.push(id);
+    watchQueue = ids.map((id) => queueEntry(items.get(id)));
+    watchIndex = watchQueue.findIndex((q) => q.id === String(currentId));
+    if (watchIndex < 0 && items.has(currentId)) {
+      watchQueue.push(queueEntry(items.get(currentId)));
+      watchIndex = watchQueue.length - 1;
+    }
+    autoplayHandled.clear();
+    saveQueue();
+    updateNavButtons();
+  }
+
+  function restoreQueue(id) {
+    const saved = ssGet(SS_QUEUE);
+    if (saved && Array.isArray(saved.queue) && saved.queue.length) {
+      watchQueue = saved.queue;
+      const idx = watchQueue.findIndex((q) => q.id === String(id));
+      watchIndex = idx >= 0 ? idx : (typeof saved.index === "number" ? saved.index : -1);
+    } else if (!watchQueue.length) {
+      watchIndex = -1;
+    }
+    saveQueue();
+    updateNavButtons();
+  }
+
+  function syncQueueIndex() {
+    if (!theaterId || !watchQueue.length) { updateNavButtons(); return; }
+    const idx = watchQueue.findIndex((q) => q.id === String(theaterId));
+    if (idx >= 0 && idx !== watchIndex) { watchIndex = idx; saveQueue(); }
+    updateNavButtons();
+  }
+
+  function updateNavButtons() {
+    if (!prevBtn || !nextBtn) return;
+    const has = watchQueue.length > 0 && watchIndex >= 0;
+    prevBtn.disabled = !(has && watchIndex > 0);
+    nextBtn.disabled = !(has && watchIndex < watchQueue.length - 1);
+    prevBtn.title = prevBtn.disabled ? "No previous video" : "Previous video (Shift+P)";
+    nextBtn.title = nextBtn.disabled ? "No next video" : "Next video (Shift+N)";
+  }
+
+  function updateAutoplayBtn() {
+    if (!autoplayBtn) return;
+    autoplayBtn.textContent = autoplay ? "Autoplay: ON" : "Autoplay: OFF";
+    autoplayBtn.classList.toggle("xvt-active", autoplay);
+    autoplayBtn.setAttribute("aria-pressed", autoplay ? "true" : "false");
+  }
+
+  function goQueue(delta) {
+    if (mode !== "theater" || !watchQueue.length || watchIndex < 0) return;
+    const target = watchIndex + delta;
+    if (target < 0 || target >= watchQueue.length) return;
+    cancelUpNext();
+    closeComments();
+    const entry = watchQueue[target];
+    watchIndex = target;
+    saveQueue();
+
+    const article = findArticleById(entry.id);
+    if (article) {
+      // Same page and the post is still in X's DOM: switch in place.
+      switchWatchTo(entry, article);
+      return;
+    }
+    // Otherwise open the target post's page in Watch Stage.
+    const from = theaterFrom || (currentStatusId() ? null : location.href);
+    ssSet(SS_PENDING, { id: entry.id, url: entry.url, from: from || location.href });
+    if (!theaterFrom && !currentStatusId()) saveGridForReturn();
+    location.assign(entry.url + (entry.url.includes("?") ? "&" : "?") + "xvt=theater");
+  }
+
+  function switchWatchTo(entry, article) {
+    try {
+      const v = stagePlayer ? $("video", stagePlayer) : null;
+      if (v && !v.paused) v.pause();
+    } catch { /* ignore */ }
+    theaterId = entry.id;
+    if (!items.has(entry.id)) {
+      items.set(entry.id, { id: entry.id, url: entry.url, handle: entry.handle, name: entry.name, caption: entry.text });
+    }
+    resetComments();
+    markTheaterTarget(article);
+    const link = theaterBar.querySelector("a");
+    link.href = entry.url;
+    scrollTargetIntoView(article);
+    updateNavButtons();
+    soundPillWanted = false;
+    playWithSound(article, true);
+    scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
+    // If the player hasn't rendered yet, retry shortly.
+    let tries = 0;
+    const t = setInterval(() => {
+      tries++;
+      const a = findArticleById(entry.id);
+      if (a && $("video", a)) {
+        clearInterval(t);
+        if (a !== $(".xvt-theater-target")) markTheaterTarget(a);
+        attachAutoplayWatcher();
+        if ($("video", a).paused) playWithSound(a, false);
+      } else if (tries > 20) clearInterval(t);
+    }, 250);
+  }
+
+  function attachAutoplayWatcher() {
+    if (mode !== "theater") return;
+    const v = stageVideo();
+    if (!v || v === autoplayWatchVideo) return;
+    autoplayWatchVideo = v;
+    v.addEventListener("ended", () => onVideoFinished(v));
+    v.addEventListener("timeupdate", () => {
+      if (!autoplay || mode !== "theater") return;
+      const d = v.duration;
+      if (!Number.isFinite(d) || d <= 3) return;
+      if (v.loop) v.loop = false;
+      if (v.currentTime >= d - 0.35) onVideoFinished(v);
+    });
+  }
+
+  function hasNextInQueue() {
+    return watchQueue.length > 0 && watchIndex >= 0 && watchIndex < watchQueue.length - 1;
+  }
+
+  function onVideoFinished(v) {
+    if (!autoplay || mode !== "theater" || helpOpen) return;
+    if (v !== stageVideo()) return;
+    if (!hasNextInQueue()) return;
+    const key = String(theaterId);
+    if (autoplayHandled.has(key) || upNextForId === key) return;
+    autoplayHandled.add(key);
+    try { v.loop = false; v.pause(); } catch { /* ignore */ }
+    showUpNext(key);
+  }
+
+  function showUpNext(forId) {
+    const next = watchQueue[watchIndex + 1];
+    if (!next || !upNextCard) return;
+    upNextForId = forId;
+    upNextLeft = 3;
+    const label = next.name || next.handle || "video";
+    const snippet = next.text ? ` – ${next.text.slice(0, 60)}${next.text.length > 60 ? "…" : ""}` : "";
+    const render = () => { upNextText.textContent = `${label}${snippet} · playing in ${upNextLeft}s`; };
+    render();
+    upNextCard.hidden = false;
+    if (upNextTimer) clearInterval(upNextTimer);
+    upNextTimer = setInterval(() => {
+      upNextLeft--;
+      if (upNextLeft <= 0) {
+        cancelUpNext();
+        goQueue(1);
+        return;
+      }
+      render();
+    }, 1000);
+  }
+
+  function cancelUpNext() {
+    if (upNextTimer) { clearInterval(upNextTimer); upNextTimer = null; }
+    upNextForId = null;
+    if (upNextCard) upNextCard.hidden = true;
+  }
+
   // ---------------------------------------------------------------- help (v1.4.3)
   const HELP_SEARCHES = [
     { q: "#fullvideo", tip: "Full-length video uploads" },
@@ -811,7 +1170,10 @@
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help / Comments panel, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Share Channel" }), el("span", { class: "xvt-help-desc", text: "Copies a direct link to your own video channel" })])
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Share Channel" }), el("span", { class: "xvt-help-desc", text: "Copies a direct link to your own video channel" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Pinned Channels" }), el("span", { class: "xvt-help-desc", text: "Pin creators with Pin Channel, the Pin button in Watch Stage, or + Pin @handle. Click a pinned pill to open that channel; × unpins" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Shift+N"), el("span", { text: " / " }), kbd("Shift+P")]), el("span", { class: "xvt-help-desc", text: "Next / Previous video in Watch Stage (or the ‹ Prev and Next › buttons)" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Autoplay" }), el("span", { class: "xvt-help-desc", text: "When Autoplay is ON, an Up Next card appears at the end of a video and plays the next one after 3 seconds" })])
     ]);
 
     const dialog = el("div", { class: "xvt-help-dialog", role: "dialog", "aria-modal": "true", "aria-label": "X Video Tube Help" }, [
@@ -1363,6 +1725,9 @@
     watchCaption.textContent = data.caption || "";
     watchCaption.title = data.caption || "";
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";
+    updateWatchPinBtn();
+    syncQueueIndex();
+    attachAutoplayWatcher();
   }
 
   // Minimal metadata for a post whose video hasn't rendered a player yet.
@@ -1544,6 +1909,7 @@
 
   function openTheater(item) {
     stopHarvest();
+    buildQueueFromGrid(item.id);
     theaterId = item.id;
     const article = findArticleById(item.id);
     if (article) {
@@ -1587,6 +1953,7 @@
     stopHarvest();
     resetComments();
     theaterId = pending.id;
+    restoreQueue(pending.id);
     if (ssGet(SS_COMMENTS)) {
       ssDel(SS_COMMENTS);
       // Open the drawer once the status page is showing this post.
@@ -1634,6 +2001,7 @@
 
   function leaveTheaterUI() {
     mode = "grid";
+    cancelUpNext();
     closeComments();
     resetComments();
     clearSoundTimers();
@@ -1857,6 +2225,7 @@
     applyVisibility();
     applyPendingHomeTab();
     updateActiveChips();
+    renderPinnedBar();
     setTimeout(scan, 600);
     if (!currentStatusId()) scheduleAutoFill(2500);
   }
@@ -1866,8 +2235,12 @@
     buildUI();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
-    chrome.storage.local.get(STORE_DEFAULTS, (s) => {
+    chrome.storage.local.get({ ...STORE_DEFAULTS, xvtPinnedChannels: [], xvtAutoplay: true }, (s) => {
       enabled = s.xvtEnabled !== false;
+      pinnedChannels = normalizePinned(s.xvtPinnedChannels);
+      autoplay = s.xvtAutoplay !== false;
+      renderPinnedBar();
+      updateAutoplayBtn();
 
       // Arrived on a permalink from a grid card?
       const pending = ssGet(SS_PENDING);
@@ -1893,6 +2266,16 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === "local" && changes.xvtEnabled) {
         setEnabled(changes.xvtEnabled.newValue !== false, false);
+      }
+      if (area === "local" && changes.xvtPinnedChannels) {
+        pinnedChannels = normalizePinned(changes.xvtPinnedChannels.newValue);
+        renderPinnedBar();
+        updateWatchPinBtn();
+      }
+      if (area === "local" && changes.xvtAutoplay) {
+        autoplay = changes.xvtAutoplay.newValue !== false;
+        updateAutoplayBtn();
+        if (!autoplay) cancelUpNext();
       }
     });
 
@@ -1928,6 +2311,10 @@
         const t = Date.now();
         if (t - (window.__xvtLastToggle || 0) > 400) { window.__xvtLastToggle = t; toggle(); }
         return;
+      }
+      if (mode === "theater" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !isTyping(e.target) && !helpOpen) {
+        if (e.code === "KeyN") { e.preventDefault(); e.stopPropagation(); goQueue(1); return; }
+        if (e.code === "KeyP") { e.preventDefault(); e.stopPropagation(); goQueue(-1); return; }
       }
       if (e.key === "Escape" && mode === "theater" && !isTyping(e.target)) {
         if (commentsOpen) { e.preventDefault(); closeComments(); return; }
