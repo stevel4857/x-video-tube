@@ -1,5 +1,6 @@
 // Syntax-check the desktop shell, run unit tests, and confirm the extension
-// manifest at the repo root is still MV3 1.5.0.
+// manifest at the repo root is still MV3 1.5.0. The desktop package has its
+// own version because desktop releases are tagged separately from the extension.
 const { spawnSync } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -45,7 +46,7 @@ const perms = manifest.permissions || [];
 if (perms.length !== 1 || perms[0] !== "storage") fail("manifest permissions changed");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
-if (pkg.version !== manifest.version) fail("desktop/package.json version " + pkg.version + " != manifest " + manifest.version);
+if (pkg.version !== "1.5.1") fail("desktop/package.json version changed: " + pkg.version);
 
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");

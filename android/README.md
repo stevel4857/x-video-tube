@@ -6,12 +6,14 @@ The app is MIT licensed, same as the rest of this repository.
 
 ## Install a release APK
 
-1. On your phone, download `X-Video-Tube-1.5.4.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
+1. On your phone, download `X-Video-Tube-1.5.5.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
 2. Open the file. If Android asks, allow your browser or Files app to install unknown apps.
 3. Confirm the install. The launcher name is **X Video Tube**.
 4. Sign in to X in the app. You stay signed in the next time you open it.
 
-A bottom bar has **Home**, **Reload**, and **Grid** (toggles the video grid). Back closes a sign-in window, then fullscreen video, then Help / Comments / Watch Stage, then goes back through pages, then leaves the app.
+A bottom bar has **Home**, **Reload**, and **Grid** (toggles the video grid), plus a small update icon at the end. Back closes a sign-in window, then fullscreen video, then Help / Comments / Watch Stage, then goes back through pages, then leaves the app.
+
+When the app opens, it asks GitHub whether a newer `X-Video-Tube-<version>.apk` is published. The request is `https://api.github.com/repos/stevel4857/x-video-tube/releases?per_page=15`. Desktop releases are ignored. It sends no account data, and a failed check stays quiet. The update icon runs the same check. A newer APK shows the installed version and the new one. **Update now** downloads it and opens Android's installer (the first time, Android asks you to allow installs from this app). **Later** dismisses the notice. **Release page** opens the GitHub release in your browser.
 
 Links that are not part of X (the tip jar, GitHub, and similar) open in your browser when you tap them. A page that redirects itself, or that tries to open the official X app, stays here. That includes `x.app.link`, `twitter.app.link`, Play Store and App Store listings, and `intent://` links for `com.twitter.android`. Google and Apple sign-in stay in the app, including the challenge pages those flows open (Arkose, FunCaptcha, Cloudflare).
 
@@ -48,7 +50,7 @@ cd android
 The APK is written to:
 
 ```text
-android/app/build/outputs/apk/release/X-Video-Tube-1.5.4.apk
+android/app/build/outputs/apk/release/X-Video-Tube-1.5.5.apk
 ```
 
 `./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.

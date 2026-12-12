@@ -1,0 +1,17 @@
+# X Video Tube for desktop
+
+A native window for Windows, Linux, and macOS. It loads the extension files at the repository root (`content.js`, `content.css`, `manifest.json`, and `icons/`). Sign-in stays in a local profile. There is no analytics or telemetry.
+
+## Updates
+
+The app checks [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases) for a newer desktop build shortly after the window opens, and when you choose **Check for Updates…** in the Help menu (on Mac, the X Video Tube menu). The check reads `https://api.github.com/repos/stevel4857/x-video-tube/releases?per_page=15` and keeps the installer for this system: the Windows setup exe, the Windows portable exe, the macOS disk image, or the Linux AppImage. Android releases are ignored. The request sends no account data. If the network fails, the window stays quiet.
+
+When a newer build exists, **Download & Open** saves it to your Downloads folder and opens it. Windows portable builds and Linux AppImages are shown in the folder so you can run them yourself. These builds are unsigned.
+
+## Run locally
+
+```bash
+cd desktop && npm install && npm start
+```
+
+`npm test` checks syntax, unit tests, and that the extension manifest at the repo root is unchanged. Feature notes for the video grid are in the repository [README](../README.md).
