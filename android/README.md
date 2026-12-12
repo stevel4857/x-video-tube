@@ -6,14 +6,14 @@ The app is MIT licensed, same as the rest of this repository.
 
 ## Install a release APK
 
-1. On your phone, download `X-Video-Tube-1.5.0.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
+1. On your phone, download `X-Video-Tube-1.5.1.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
 2. Open the file. If Android asks, allow your browser or Files app to install unknown apps.
 3. Confirm the install. The launcher name is **X Video Tube**.
 4. Sign in to X in the app. You stay signed in the next time you open it.
 
 A bottom bar has **Home**, **Reload**, and **Grid** (toggles the video grid). Back closes a sign-in window, then fullscreen video, then Help / Comments / Watch Stage, then goes back through pages, then leaves the app.
 
-Links that are not part of X (the tip jar, GitHub, and similar) open in your browser. Google and Apple sign-in stay in the app.
+Links that are not part of X (the tip jar, GitHub, and similar) open in your browser. Google and Apple sign-in stay in the app, including the challenge pages those flows open (Arkose, FunCaptcha, Cloudflare). The video grid is not injected on the login screen.
 
 ### Signing
 
@@ -46,9 +46,9 @@ cd android
 The APK is written to:
 
 ```text
-android/app/build/outputs/apk/release/X-Video-Tube-1.5.0.apk
+android/app/build/outputs/apk/release/X-Video-Tube-1.5.1.apk
 ```
 
 `./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.
 
-The first screen loads `https://x.com`. The app sends a desktop Chrome user agent so X serves the page `content.js` knows how to read, then a small stylesheet makes the grid, Watch Stage, filter chips, and buttons usable on a phone in portrait and landscape.
+The first screen loads `https://x.com`. The app sends a desktop Chrome user agent, and the same desktop Chrome client hints, so X serves the page `content.js` knows how to read and sign-in is not treated as an embedded WebView. A small stylesheet makes the grid, Watch Stage, filter chips, and buttons usable on a phone in portrait and landscape.

@@ -76,14 +76,18 @@ jobs:
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           APKSIGNER="$(find "$SDK/build-tools" -name apksigner | sort | tail -1)"
           test -n "$APKSIGNER"
-          "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/X-Video-Tube-1.5.0.apk
+          APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -type f -name 'X-Video-Tube-*.apk' | head -n 1)"
+          test -n "$APK"
+          test -f "$APK"
+          echo "Verifying ${APK}"
+          "$APKSIGNER" verify --verbose "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: X-Video-Tube-1.5.0
+          name: x-video-tube-android
           if-no-files-found: error
-          path: android/app/build/outputs/apk/release/X-Video-Tube-1.5.0.apk
+          path: android/app/build/outputs/apk/release/X-Video-Tube-*.apk
 
   release:
     name: Attach APK to the GitHub Release
@@ -96,7 +100,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v8
         with:
-          name: X-Video-Tube-1.5.0
+          name: x-video-tube-android
           path: artifacts
 
       - name: Publish release assets
@@ -104,4 +108,4 @@ jobs:
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: artifacts/X-Video-Tube-1.5.0.apk
+          files: artifacts/X-Video-Tube-*.apk

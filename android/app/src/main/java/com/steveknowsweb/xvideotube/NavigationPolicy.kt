@@ -1,15 +1,23 @@
 package com.steveknowsweb.xvideotube
 
+import org.json.JSONObject
 import java.net.URI
+import java.net.URLDecoder
 
 /**
- * Which URLs stay inside the WebView. Mirrors desktop/lib/navigation.js:
- * X, Twitter, t.co, and Google/Apple sign-in stay in the app. Other http(s)
- * links open in the system browser. Non-http URLs are dropped.
+ * Which URLs stay inside the WebView. Mirrors desktop/lib/navigation.js for
+ * X, Twitter, t.co, and Google/Apple sign-in, then adds the hosts X's login
+ * actually navigates through on Android.
  *
- * The content script is injected only on https://x.com and https://twitter.com,
- * matching the extension manifest. Subdomains such as mobile.twitter.com stay
- * in the app but do not get content.js.
+ * Arkose, FunCaptcha, and the Cloudflare challenge open as top-level
+ * navigations or popups. Sending those to the system browser drops the
+ * WebView cookie jar, and the login screen comes back. The same is true of
+ * the extra Google OAuth hosts that sit between accounts.google.com and x.com.
+ *
+ * The grid (content.js, content.css, the mobile overrides, and the storage
+ * shim) is injected only on https://x.com and https://twitter.com, and not
+ * on the login / challenge paths. The shim sets chrome.runtime.id, which
+ * X's login treats as a tampered browser.
  */
 object NavigationPolicy {
     const val START_URL = "https://x.com"
@@ -18,16 +26,59 @@ object NavigationPolicy {
     const val GITHUB_URL = "https://github.com/stevel4857/x-video-tube"
 
     private val CONTENT_HOSTS = setOf("x.com", "twitter.com")
-    private val AUTH_HOSTS = setOf(
+
+    private val AUTH_EXACT = setOf(
         "accounts.google.com",
         "accounts.youtube.com",
+        "myaccount.google.com",
+        "oauth2.googleapis.com",
+        "apis.google.com",
+        "www.googleapis.com",
+        "ssl.gstatic.com",
+        "www.gstatic.com",
         "appleid.apple.com",
         "idmsa.apple.com",
-        "gsa.apple.com"
+        "gsa.apple.com",
+        "challenges.cloudflare.com"
     )
+
+    /** Apex and any subdomain. cloudflare.com itself stays external. */
+    private val AUTH_SUFFIXES = listOf(
+        "arkoselabs.com",
+        "funcaptcha.com",
+        "recaptcha.net",
+        "hcaptcha.com"
+    )
+
+    private val LOGIN_EXACT = listOf("/login", "/logout", "/signup")
+
+    /** Exact path or that path plus a slash and more. */
+    private val LOGIN_TREE = listOf("/i/flow", "/oauth", "/account/access", "/i/oauth")
+
+    /** Prefix, so /account/login_challenge and /account/verify_password match. */
+    private val LOGIN_PREFIX = listOf("/account/login", "/account/verify")
 
     enum class Decision { ALLOW, EXTERNAL, IGNORE }
     enum class WindowOpen { AUTH_POPUP, MAIN_WINDOW, EXTERNAL, DENY }
+    enum class PopupRole { AUTH, PAGE }
+    enum class Handoff { RELOAD, HOME, NONE }
+
+    fun documentStartOrigins(): Set<String> = setOf("https://x.com", "https://twitter.com")
+
+    /**
+     * JS condition, same paths as [isLoginPath]. The document-start shim uses
+     * it because origin rules cannot exclude a path.
+     */
+    fun loginGuardJs(): String {
+        val exact = LOGIN_EXACT.joinToString(" || ") { "path === ${JSONObject.quote(it)}" }
+        val tree = LOGIN_TREE.joinToString(" || ") {
+            val base = JSONObject.quote(it)
+            val child = JSONObject.quote("$it/")
+            "(path === $base || path.indexOf($child) === 0)"
+        }
+        val prefix = LOGIN_PREFIX.joinToString(" || ") { "path.indexOf(${JSONObject.quote(it)}) === 0" }
+        return "($exact || $tree || $prefix)"
+    }
 
     fun hostnameOf(url: String?): String {
         if (url.isNullOrBlank()) return ""
@@ -55,8 +106,30 @@ object NavigationPolicy {
         }
     }
 
+    fun isLoginPath(path: String?): Boolean {
+        val normalized = normalizePath(path) ?: return false
+        if (normalized in LOGIN_EXACT) return true
+        if (LOGIN_TREE.any { normalized == it || normalized.startsWith("$it/") }) return true
+        if (LOGIN_PREFIX.any { normalized.startsWith(it) }) return true
+        return false
+    }
+
+    /** Grid assets. Login and third-party auth pages are not among them. */
+    fun shouldInjectContent(url: String?): Boolean {
+        if (!isContentScriptUrl(url)) return false
+        val path = try {
+            URI(url).path
+        } catch (_: Exception) {
+            return false
+        }
+        return !isLoginPath(path)
+    }
+
     fun isAuthHost(hostname: String?): Boolean {
-        return AUTH_HOSTS.contains(hostname?.lowercase()?.trimEnd('.').orEmpty())
+        val host = hostname?.lowercase()?.trimEnd('.').orEmpty()
+        if (host.isEmpty()) return false
+        if (AUTH_EXACT.contains(host)) return true
+        return AUTH_SUFFIXES.any { host == it || host.endsWith(".$it") }
     }
 
     fun isAuthUrl(url: String?): Boolean {
@@ -88,10 +161,24 @@ object NavigationPolicy {
         }
     }
 
+    /**
+     * intent:// links from Google sign-in become the https URL they carry.
+     * A non-http intent is dropped instead of leaving the WebView.
+     * Any other string is returned unchanged, including blank.
+     */
+    fun navigationTarget(url: String?): String? {
+        if (url == null) return null
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("intent:", ignoreCase = true)) return url
+        return unwrapIntent(trimmed)
+    }
+
     fun decideNavigation(url: String?): Decision {
-        if (isInAppUrl(url)) return Decision.ALLOW
+        if (url == null) return if (isInAppUrl(null)) Decision.ALLOW else Decision.IGNORE
+        val target = navigationTarget(url) ?: return Decision.IGNORE
+        if (isInAppUrl(target)) return Decision.ALLOW
         return try {
-            val scheme = URI(url).scheme?.lowercase()
+            val scheme = URI(target).scheme?.lowercase()
             if (scheme == "https" || scheme == "http") Decision.EXTERNAL else Decision.IGNORE
         } catch (_: Exception) {
             Decision.IGNORE
@@ -99,6 +186,10 @@ object NavigationPolicy {
     }
 
     fun decideWindowOpen(url: String?): WindowOpen {
+        if (url != null && url.trim().startsWith("intent:", ignoreCase = true)) {
+            val target = navigationTarget(url) ?: return WindowOpen.DENY
+            return decideWindowOpen(target)
+        }
         if (isBlankUrl(url) || isAuthUrl(url)) return WindowOpen.AUTH_POPUP
         if (isInAppUrl(url)) return WindowOpen.MAIN_WINDOW
         return when (decideNavigation(url)) {
@@ -107,8 +198,70 @@ object NavigationPolicy {
         }
     }
 
+    /** Null for about:blank. The first real URL decides auth vs an ordinary page. */
+    fun popupRole(url: String?): PopupRole? {
+        if (isBlankUrl(url)) return null
+        return when (decideWindowOpen(url)) {
+            WindowOpen.AUTH_POPUP -> PopupRole.AUTH
+            WindowOpen.MAIN_WINDOW -> PopupRole.PAGE
+            else -> null
+        }
+    }
+
     /** An OAuth popup that has landed on X should hand the session to the main WebView. */
     fun shouldReturnAuthToMain(url: String?): Boolean {
         return isXHost(hostnameOf(url))
+    }
+
+    /**
+     * After an auth popup has stored the session, reload X in the main WebView.
+     * Loading the callback URL a second time spends a one-time code and lands
+     * back on the login screen. A main WebView that is already on Google or
+     * Apple is left alone. A blank main WebView opens home.
+     */
+    fun authHandoff(mainUrl: String?): Handoff {
+        if (isXHost(hostnameOf(mainUrl))) return Handoff.RELOAD
+        if (mainUrl.isNullOrBlank() || !mainUrl.startsWith("http")) return Handoff.HOME
+        return Handoff.NONE
+    }
+
+    private fun normalizePath(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        var value = path.substringBefore('?').substringBefore('#').lowercase()
+        if (!value.startsWith("/")) return null
+        if (value.length > 1 && value.endsWith("/")) value = value.dropLast(1)
+        return value
+    }
+
+    private fun unwrapIntent(url: String): String? {
+        val marker = url.indexOf("#Intent;")
+        val intentPart = if (marker >= 0) {
+            url.substring(marker + "#Intent;".length).substringBefore(";end")
+        } else {
+            ""
+        }
+        val params = intentPart.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        val fallback = params.firstOrNull { it.startsWith("S.browser_fallback_url=") }
+            ?.removePrefix("S.browser_fallback_url=")
+            ?.let { decodeComponent(it) }
+        if (fallback != null && isHttpUrl(fallback)) return fallback
+        val scheme = params.firstOrNull { it.startsWith("scheme=") }?.removePrefix("scheme=")
+        if (scheme != "https" && scheme != "http") return null
+        val hierarchical = url.substring("intent:".length).substringBefore("#")
+        if (!hierarchical.startsWith("//")) return null
+        return "$scheme:$hierarchical"
+    }
+
+    private fun decodeComponent(value: String): String? {
+        return try {
+            URLDecoder.decode(value, Charsets.UTF_8.name())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isHttpUrl(url: String): Boolean {
+        val scheme = url.substringBefore(':').lowercase()
+        return scheme == "https" || scheme == "http"
     }
 }

@@ -33,15 +33,34 @@ object Injector {
 
     /**
      * Runs at document start so X reads a desktop user agent before its own
-     * scripts. The storage shim is included here too; it is safe to run again
-     * later if this injection did not stick.
+     * scripts. The storage shim is skipped on the login and challenge paths:
+     * it sets chrome.runtime.id, and that fingerprint makes the login screen
+     * bounce. The user-agent spoof still runs there so the page and the HTTP
+     * client hints agree.
      */
     fun documentStart(userAgent: String, shimSource: String): String {
-        return uaSpoof(userAgent) + "\n" + shimSource
+        val guard = NavigationPolicy.loginGuardJs()
+        return uaSpoof(userAgent) + "\n" + """
+            (function(){
+              try {
+                var path = (location.pathname || "").toLowerCase();
+                if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
+                if ($guard) return;
+                $shimSource
+              } catch (e) {}
+            })();
+        """.trimIndent()
     }
 
     fun uaSpoof(userAgent: String): String {
         val quoted = JSONObject.quote(userAgent)
+        val brands = UserAgent.CHROME_BRANDS.joinToString(",\n") { brand ->
+            "{ brand: ${JSONObject.quote(brand.name)}, version: ${JSONObject.quote(brand.major)} }"
+        }
+        val platform = JSONObject.quote(UserAgent.PLATFORM)
+        val platformVersion = JSONObject.quote(UserAgent.PLATFORM_VERSION)
+        val architecture = JSONObject.quote(UserAgent.ARCHITECTURE)
+        val fullVersion = JSONObject.quote(UserAgent.CHROME_FULL)
         return """
             (function(){
               var ua = $quoted;
@@ -57,25 +76,23 @@ object Injector {
                 define(navigator, "vendor", "Google Inc.");
                 if (navigator.userAgentData) {
                   var brands = [
-                    { brand: "Chromium", version: "142" },
-                    { brand: "Google Chrome", version: "142" },
-                    { brand: "Not_A Brand", version: "24" }
+                    $brands
                   ];
                   define(navigator, "userAgentData", {
                     brands: brands,
                     mobile: false,
-                    platform: "Windows",
-                    toJSON: function(){ return { brands: brands, mobile: false, platform: "Windows" }; },
+                    platform: $platform,
+                    toJSON: function(){ return { brands: brands, mobile: false, platform: $platform }; },
                     getHighEntropyValues: function(){
                       return Promise.resolve({
                         brands: brands,
                         mobile: false,
-                        platform: "Windows",
-                        platformVersion: "15.0.0",
-                        architecture: "x86",
-                        bitness: "64",
+                        platform: $platform,
+                        platformVersion: $platformVersion,
+                        architecture: $architecture,
+                        bitness: "${UserAgent.BITNESS}",
                         model: "",
-                        uaFullVersion: "142.0.0.0",
+                        uaFullVersion: $fullVersion,
                         fullVersionList: brands
                       });
                     }
