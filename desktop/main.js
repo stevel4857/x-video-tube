@@ -133,9 +133,10 @@ async function start() {
   });
 
   // chrome.commands is not implemented, so background.js throws and the MV3
-  // service worker does not start. Content scripts, chrome.storage.local, and
-  // the Alt+V listener inside content.js still run. XVT_FORCE_FALLBACK skips
-  // loadExtension so the desktop shim can be tested on its own.
+  // service worker does not start. The loaded manifest has no content_scripts
+  // (shellManifest), so Video Mode is injected by the shell after sign-in.
+  // Alt+V is handled inside content.js. XVT_FORCE_FALLBACK skips loadExtension
+  // so the desktop shim can be tested on its own.
   if (process.env.XVT_FORCE_FALLBACK === "1") {
     console.log("X Video Tube: loadExtension skipped (forced fallback).");
   } else {
@@ -320,6 +321,22 @@ async function toggleVideoMode() {
   if (toggleBusy) return;
   toggleBusy = true;
   try {
+    const win = contentWindow();
+    if (win) {
+      const contents = win.webContents;
+      const url = contents.getURL() || "";
+      let cookies = [];
+      try {
+        cookies = await readSessionCookies(contents.session);
+      } catch {
+        cookies = [];
+      }
+      // The menu accelerator consumes Alt+V, then we synthesize the key content.js
+      // listens for. Inject first when the session should already be showing the grid.
+      if (shouldShowGrid(url, cookies) && !(await hasOverlay(contents))) {
+        await ensureContentScript(contents, extensionRoot);
+      }
+    }
     await runInPage(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", altKey: true, bubbles: true, cancelable: true })); true`);
   } finally {
     setTimeout(() => { toggleBusy = false; }, 450);
@@ -342,19 +359,25 @@ async function openHelp() {
   });
 }
 
-async function runInPage(code) {
+function contentWindow() {
   const preferred = [BrowserWindow.getFocusedWindow(), mainWindow];
   for (const win of preferred) {
     if (!win || win.isDestroyed()) continue;
     if (!isContentScriptUrl(win.webContents.getURL() || "")) continue;
-    try {
-      return await win.webContents.executeJavaScript(code, true);
-    } catch (err) {
-      console.error("X Video Tube:", err && err.message ? err.message : err);
-      return null;
-    }
+    return win;
   }
   return null;
+}
+
+async function runInPage(code) {
+  const win = contentWindow();
+  if (!win) return null;
+  try {
+    return await win.webContents.executeJavaScript(code, true);
+  } catch (err) {
+    console.error("X Video Tube:", err && err.message ? err.message : err);
+    return null;
+  }
 }
 
 const gridSyncGeneration = new WeakMap();
