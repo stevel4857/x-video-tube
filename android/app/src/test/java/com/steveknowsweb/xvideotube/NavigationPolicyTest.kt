@@ -93,4 +93,103 @@ class NavigationPolicyTest {
         assertFalse(NavigationPolicy.shouldReturnAuthToMain("https://t.co/abc"))
         assertFalse(NavigationPolicy.shouldReturnAuthToMain("https://github.com/"))
     }
+
+    @Test
+    fun loginChallengesAndGoogleOauthHostsStayInTheApp() {
+        val inside = listOf(
+            "https://myaccount.google.com/security",
+            "https://oauth2.googleapis.com/token",
+            "https://apis.google.com/js/platform.js",
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            "https://ssl.gstatic.com/accounts/o1/logo.png",
+            "https://www.gstatic.com/recaptcha/api2/",
+            "https://client-api.arkoselabs.com/fc/gt2/public_key",
+            "https://iframe.arkoselabs.com/index.html",
+            "https://api.funcaptcha.com/fc/gc/",
+            "https://challenges.cloudflare.com/cdn-cgi/challenge-platform/",
+            "https://www.recaptcha.net/recaptcha/api2/anchor",
+            "https://hcaptcha.com/1/api.js",
+            "https://newassets.hcaptcha.com/captcha/v1"
+        )
+        for (url in inside) {
+            assertEquals(url, NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(url))
+            assertEquals(url, NavigationPolicy.WindowOpen.AUTH_POPUP, NavigationPolicy.decideWindowOpen(url))
+            assertFalse(url, NavigationPolicy.shouldInjectContent(url))
+        }
+    }
+
+    @Test
+    fun gridIsNotInjectedOnLoginOrAccountAccess() {
+        val blocked = listOf(
+            "https://x.com/i/flow/login",
+            "https://x.com/i/flow/login?redirect_after_login=%2Fhome",
+            "https://x.com/i/flow/signup",
+            "https://x.com/i/flow/",
+            "https://twitter.com/login",
+            "https://twitter.com/login/",
+            "https://x.com/logout",
+            "https://x.com/signup",
+            "https://x.com/account/access",
+            "https://x.com/account/access/",
+            "https://x.com/account/login_challenge",
+            "https://x.com/account/verify_password",
+            "https://x.com/i/oauth/authorize",
+            "https://x.com/oauth/authenticate",
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            "https://appleid.apple.com/auth/authorize",
+            "https://iframe.arkoselabs.com/"
+        )
+        for (url in blocked) {
+            assertFalse(url, NavigationPolicy.shouldInjectContent(url))
+        }
+        assertTrue(NavigationPolicy.isContentScriptUrl("https://x.com/i/flow/login"))
+        assertTrue(NavigationPolicy.shouldInjectContent("https://x.com/home"))
+        assertTrue(NavigationPolicy.shouldInjectContent("https://twitter.com/explore"))
+        assertTrue(NavigationPolicy.shouldInjectContent("https://x.com/settings/profile"))
+        assertTrue(NavigationPolicy.shouldInjectContent("https://x.com/account/accessibility"))
+        assertFalse(NavigationPolicy.isLoginPath("/account/accessibility"))
+        assertTrue(NavigationPolicy.isLoginPath("/i/flow/login"))
+        assertTrue(NavigationPolicy.isLoginPath("/account/access"))
+        assertTrue(NavigationPolicy.loginGuardJs().contains("/i/flow/"))
+        assertTrue(NavigationPolicy.loginGuardJs().contains("/account/access"))
+        assertTrue(NavigationPolicy.loginGuardJs().contains("/login"))
+    }
+
+    @Test
+    fun googleIntentUrlsStayInsideAsHttps() {
+        val intent = "intent://accounts.google.com/o/oauth2/v2/auth?client_id=1#Intent;scheme=https;package=com.google.android.gms;end"
+        assertEquals(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+            NavigationPolicy.navigationTarget(intent)
+        )
+        assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(intent))
+        assertEquals(NavigationPolicy.WindowOpen.AUTH_POPUP, NavigationPolicy.decideWindowOpen(intent))
+
+        val fallback = "intent://ignored.example/path#Intent;scheme=https;S.browser_fallback_url=https%3A%2F%2Faccounts.google.com%2Fsignin;end"
+        assertEquals("https://accounts.google.com/signin", NavigationPolicy.navigationTarget(fallback))
+        assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(fallback))
+
+        val external = "intent://example.com/leave#Intent;scheme=https;end"
+        assertEquals(NavigationPolicy.Decision.EXTERNAL, NavigationPolicy.decideNavigation(external))
+        assertEquals(NavigationPolicy.WindowOpen.EXTERNAL, NavigationPolicy.decideWindowOpen(external))
+
+        assertEquals(NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation("intent:#Intent;scheme=android-app;package=com.google.android.gms;end"))
+        assertEquals(NavigationPolicy.WindowOpen.DENY, NavigationPolicy.decideWindowOpen("intent:#Intent;scheme=android-app;end"))
+    }
+
+    @Test
+    fun authPopupReloadsXAndDoesNotReloadAnInProgressGooglePage() {
+        assertEquals(NavigationPolicy.Handoff.RELOAD, NavigationPolicy.authHandoff("https://x.com/i/flow/login"))
+        assertEquals(NavigationPolicy.Handoff.RELOAD, NavigationPolicy.authHandoff("https://twitter.com/home"))
+        assertEquals(NavigationPolicy.Handoff.NONE, NavigationPolicy.authHandoff("https://accounts.google.com/o/oauth2/v2/auth"))
+        assertEquals(NavigationPolicy.Handoff.HOME, NavigationPolicy.authHandoff("about:blank"))
+        assertEquals(NavigationPolicy.Handoff.HOME, NavigationPolicy.authHandoff(null))
+        assertEquals(null, NavigationPolicy.popupRole("about:blank"))
+        assertEquals(NavigationPolicy.PopupRole.AUTH, NavigationPolicy.popupRole("https://accounts.google.com/signin"))
+        assertEquals(NavigationPolicy.PopupRole.AUTH, NavigationPolicy.popupRole("https://client-api.arkoselabs.com/fc"))
+        assertEquals(NavigationPolicy.PopupRole.PAGE, NavigationPolicy.popupRole("https://x.com/ada/status/1"))
+        val origins = NavigationPolicy.documentStartOrigins()
+        assertEquals(setOf("https://x.com", "https://twitter.com"), origins)
+        assertTrue(origins.none { it.contains("*") })
+    }
 }

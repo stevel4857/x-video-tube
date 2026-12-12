@@ -56,7 +56,11 @@ class MainActivity : ComponentActivity() {
     private val store by lazy { XvtStore(File(filesDir, "xvt-storage.json")) }
     private var shellReady = false
 
-    private data class Popup(val webView: WebView, val dialog: Dialog)
+    private class Popup(val webView: WebView, val dialog: Dialog) {
+        var role: NavigationPolicy.PopupRole? = null
+        var reachedX: Boolean = false
+        var handedOff: Boolean = false
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -168,15 +172,16 @@ class MainActivity : ComponentActivity() {
             allowContentAccess = false
             loadsImagesAutomatically = true
             setGeolocationEnabled(false)
-            userAgentString = UserAgent.DESKTOP
             if (Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = false
         }
+        // UA string plus client hints. setUserAgentString alone leaves
+        // Sec-CH-UA as "Android WebView", and X bounces the login screen.
+        WebViewIdentity.apply(target.settings)
+        WebViewIdentity.acceptCookies(target)
         target.isNestedScrollingEnabled = false
         target.overScrollMode = View.OVER_SCROLL_NEVER
         target.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         target.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(target, true)
     }
 
     private fun wireMain(target: WebView) {
@@ -189,17 +194,19 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                persistCookies()
                 if (NavigationPolicy.isContentScriptUrl(url)) {
                     view.evaluateJavascript(Injector.uaSpoof(UserAgent.DESKTOP), null)
                 }
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (NavigationPolicy.isContentScriptUrl(url)) injectPage(view)
+                if (NavigationPolicy.shouldInjectContent(url)) injectPage(view)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
-                if (url != null && url == view.url && NavigationPolicy.isContentScriptUrl(url)) injectPage(view)
+                persistCookies()
+                if (url != null && url == view.url && NavigationPolicy.shouldInjectContent(url)) injectPage(view)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -213,7 +220,7 @@ class MainActivity : ComponentActivity() {
 
     private fun routeMain(request: WebResourceRequest): Boolean {
         if (!request.isForMainFrame) return false
-        val url = request.url?.toString() ?: return true
+        val url = NavigationPolicy.navigationTarget(request.url?.toString()) ?: return true
         return when (NavigationPolicy.decideNavigation(url)) {
             NavigationPolicy.Decision.ALLOW -> false
             NavigationPolicy.Decision.EXTERNAL -> {
@@ -239,8 +246,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-                openPopup(resultMsg)
-                return true
+                return openPopup(resultMsg)
             }
 
             override fun onCloseWindow(window: WebView) {
@@ -313,9 +319,11 @@ class MainActivity : ComponentActivity() {
         callback?.onCustomViewHidden()
     }
 
-    private fun openPopup(resultMsg: Message) {
+    private fun openPopup(resultMsg: Message): Boolean {
+        val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
         val popupView = WebView(this)
         configure(popupView)
+        installDocumentStart(popupView)
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         dialog.setContentView(
             popupView,
@@ -327,10 +335,29 @@ class MainActivity : ComponentActivity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 return routePopup(request, popup)
             }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                persistCookies()
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                persistCookies()
+                if (popup.role == NavigationPolicy.PopupRole.AUTH && NavigationPolicy.shouldReturnAuthToMain(url)) {
+                    popup.reachedX = true
+                    // Let this callback return before the dialog destroys the WebView.
+                    view.post { handoffAuth(popup) }
+                }
+            }
         }
         popupView.webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                return openPopup(resultMsg)
+            }
+
             override fun onCloseWindow(window: WebView) {
-                dialog.dismiss()
+                // A finished Google/Apple popup closes itself after the session
+                // cookie is stored. Closing it early (Back) must not reload X.
+                if (popup.reachedX) handoffAuth(popup) else dialog.dismiss()
             }
 
             override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
@@ -344,17 +371,29 @@ class MainActivity : ComponentActivity() {
         }
         popups.addLast(popup)
         dialog.show()
-        val transport = resultMsg.obj as WebView.WebViewTransport
         transport.webView = popupView
         resultMsg.sendToTarget()
+        return true
     }
 
     private fun routePopup(request: WebResourceRequest, popup: Popup): Boolean {
         if (!request.isForMainFrame) return false
-        val url = request.url?.toString() ?: return true
+        val url = NavigationPolicy.navigationTarget(request.url?.toString()) ?: return true
+        if (NavigationPolicy.isBlankUrl(url)) return false
+        if (popup.role == null) popup.role = NavigationPolicy.popupRole(url)
+        if (popup.role == NavigationPolicy.PopupRole.AUTH && NavigationPolicy.shouldReturnAuthToMain(url)) {
+            // Commit this navigation. Cancelling it drops the Set-Cookie on
+            // X's callback, and loading that URL again in the main WebView
+            // spends a one-time code and bounces back to login.
+            return false
+        }
         return when (NavigationPolicy.decideWindowOpen(url)) {
-            NavigationPolicy.WindowOpen.AUTH_POPUP -> false
+            NavigationPolicy.WindowOpen.AUTH_POPUP -> {
+                popup.role = NavigationPolicy.PopupRole.AUTH
+                false
+            }
             NavigationPolicy.WindowOpen.MAIN_WINDOW -> {
+                persistCookies()
                 popup.dialog.dismiss()
                 webView.loadUrl(url)
                 true
@@ -366,6 +405,24 @@ class MainActivity : ComponentActivity() {
             }
             NavigationPolicy.WindowOpen.DENY -> true
         }
+    }
+
+    private fun handoffAuth(popup: Popup) {
+        if (popup.handedOff) return
+        popup.handedOff = true
+        persistCookies()
+        if (shellReady) {
+            when (NavigationPolicy.authHandoff(webView.url)) {
+                NavigationPolicy.Handoff.RELOAD -> webView.reload()
+                NavigationPolicy.Handoff.HOME -> webView.loadUrl(NavigationPolicy.HOME_URL)
+                NavigationPolicy.Handoff.NONE -> Unit
+            }
+        }
+        popup.dialog.dismiss()
+    }
+
+    private fun persistCookies() {
+        CookieManager.getInstance().flush()
     }
 
     private fun openExternal(url: String) {
@@ -463,10 +520,13 @@ class MainActivity : ComponentActivity() {
     private fun installDocumentStart(target: WebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
+            // Origin rules are scheme + host, not a path glob. "https://x.com/*"
+            // throws, the catch below used to swallow it, and the spoof never
+            // ran before X's own scripts.
             WebViewCompat.addDocumentStartJavaScript(
                 target,
                 Injector.documentStart(UserAgent.DESKTOP, readAsset("xvt-shim.js")),
-                setOf("https://x.com/*", "https://twitter.com/*")
+                NavigationPolicy.documentStartOrigins()
             )
         } catch (err: Exception) {
             Log.w(TAG, "Document-start inject unavailable", err)

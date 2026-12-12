@@ -31,13 +31,20 @@ class InjectorTest {
     }
 
     @Test
-    fun documentStartSpoofsDesktopChromeAndInstallsTheShim() {
+    fun documentStartSpoofsDesktopChromeAndSkipsTheShimOnLogin() {
         val shim = "window.__xvtAndroidShim = true;"
         val script = Injector.documentStart(UserAgent.DESKTOP, shim)
         assertTrue(script.contains(UserAgent.DESKTOP))
         assertTrue(script.contains("mobile: false"))
         assertTrue(script.contains("platform: \"Windows\""))
-        assertTrue(script.endsWith(shim))
+        assertTrue(script.contains("Google Chrome"))
+        assertFalse(script.contains("Android WebView"))
+        val guardAt = script.indexOf("/i/flow/")
+        val shimAt = script.indexOf(shim)
+        assertTrue(guardAt >= 0)
+        assertTrue(shimAt > guardAt)
+        assertTrue(script.contains("/account/access"))
+        assertTrue(script.contains("if ("))
         assertTrue(Injector.scriptWrapper("throw new Error('nope')").contains("X Video Tube"))
     }
 }
