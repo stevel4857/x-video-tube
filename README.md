@@ -12,7 +12,7 @@ A small, free Manifest V3 browser extension for **Chrome** and **Edge** that tur
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
-The same files also run as a desktop app. See [Desktop App](#desktop-app).
+The same files also run as a desktop app and as an Android app. See [Desktop App](#desktop-app) and [Android App](#android-app).
 
 ## Desktop App
 
@@ -35,6 +35,12 @@ cd desktop && npm install && npm start
 ```
 
 The window opens [x.com/home](https://x.com/home). `Alt+V` toggles Video Mode. The menu also has Reload (`Ctrl/Cmd+R`), Back, Forward, Fullscreen (`F11`), Home, Help, and the tip jar. Links outside X (the tip jar, GitHub, and similar) open in your system browser. Google and Apple sign-in stay in the app.
+
+## Android App
+
+X Video Tube can run as a phone app. A small WebView loads [x.com](https://x.com) and injects the same `content.js` and `content.css` as the extension. The Gradle build copies those files in, so there is no second copy to keep in sync. Sign-in stays in the app. There is no analytics, telemetry, or remote code.
+
+Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases/latest). Install steps and how to build it are in [android/README.md](android/README.md).
 
 ## Features
 
@@ -107,6 +113,7 @@ x-video-tube/
 ├── popup.html/.css/.js  Toolbar popup
 ├── icons/            16, 48 and 128 px icons
 ├── desktop/          Electron shell (loads the files above)
+├── android/          Android WebView shell (copies content.js and content.css at build time)
 ├── README.md
 └── README.txt        Plain-language install guide
 ```

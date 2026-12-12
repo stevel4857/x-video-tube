@@ -1,0 +1,54 @@
+# X Video Tube for Android
+
+A small WebView app that opens [x.com](https://x.com) and runs the same video grid as the browser extension. The Gradle build copies `content.js`, `content.css`, and `icons/icon128.png` from the repository root. Those files stay the source of truth. Sign-in is stored in the app's WebView cookies and DOM storage. There is no analytics, telemetry, or remote code.
+
+The app is MIT licensed, same as the rest of this repository.
+
+## Install a release APK
+
+1. On your phone, download `X-Video-Tube-1.5.0.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
+2. Open the file. If Android asks, allow your browser or Files app to install unknown apps.
+3. Confirm the install. The launcher name is **X Video Tube**.
+4. Sign in to X in the app. You stay signed in the next time you open it.
+
+A bottom bar has **Home**, **Reload**, and **Grid** (toggles the video grid). Back closes a sign-in window, then fullscreen video, then Help / Comments / Watch Stage, then goes back through pages, then leaves the app.
+
+Links that are not part of X (the tip jar, GitHub, and similar) open in your browser. Google and Apple sign-in stay in the app.
+
+### Signing
+
+The APK is signed with APK Signature Scheme v2 and v3, which Android 8 and newer accept, so the package is not treated as unsigned. A sideload key lives in `android/keystore/` and is used when no release keystore is configured. The password is `xvideotube` and the alias is `xvideotube`. It is a public convenience key so each release installs over the previous one. It is not a Play Store key, and anyone can read it from this repository. Install APKs only from this GitHub repository or from a build you made yourself.
+
+Play Protect may warn that the app is from an unknown developer. That is normal for an app that is not in the Play Store.
+
+To sign with your own key, set these GitHub Actions secrets (or export them in the shell before `./gradlew assembleRelease`):
+
+| Name | Value |
+| --- | --- |
+| `XVT_KEYSTORE_BASE64` | Base64 of your `.jks` file (Actions only) |
+| `XVT_KEYSTORE_FILE` | Path to the `.jks` file (local builds; Actions sets this from the secret) |
+| `XVT_KEYSTORE_PASSWORD` | Keystore password |
+| `XVT_KEY_ALIAS` | Key alias |
+| `XVT_KEY_PASSWORD` | Key password |
+
+An APK signed with a different key will not update an install of the sideload build. Uninstall the old app first. Your X login is stored in the app and is removed with it.
+
+## Build
+
+You need JDK 17 or newer and Android SDK 35 (build-tools 35.0.0).
+
+```bash
+cd android
+# local.properties can point at the SDK. ANDROID_HOME works too.
+./gradlew test assembleRelease
+```
+
+The APK is written to:
+
+```text
+android/app/build/outputs/apk/release/X-Video-Tube-1.5.0.apk
+```
+
+`./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.
+
+The first screen loads `https://x.com`. The app sends a desktop Chrome user agent so X serves the page `content.js` knows how to read, then a small stylesheet makes the grid, Watch Stage, filter chips, and buttons usable on a phone in portrait and landscape.

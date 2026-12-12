@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="xvt_bg">#0F0F0F</color>
+    <color name="xvt_text">#F1F1F1</color>
+    <color name="xvt_accent">#E52D27</color>
+    <color name="xvt_border">#303030</color>
+    <color name="ic_launcher_background">#0F0F0F</color>
+</resources>

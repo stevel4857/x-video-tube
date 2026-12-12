@@ -1,0 +1,56 @@
+package com.steveknowsweb.xvideotube
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * The Android project must not keep its own copy of the extension. Gradle
+ * copies content.js, content.css, and icons/icon128.png at build time.
+ */
+class ProjectLayoutTest {
+    private val moduleDir = File(".").canonicalFile
+    private val repoRoot = checkNotNull(moduleDir.parentFile?.parentFile)
+
+    @Test
+    fun extensionFilesStayAtTheRepoRoot() {
+        assertTrue(File(repoRoot, "content.js").isFile)
+        assertTrue(File(repoRoot, "content.css").isFile)
+        assertTrue(File(repoRoot, "icons/icon128.png").isFile)
+        assertFalse(File(moduleDir, "src/main/assets/content.js").exists())
+        assertFalse(File(moduleDir, "src/main/assets/content.css").exists())
+        val gradle = File(moduleDir, "build.gradle.kts").readText()
+        assertTrue(gradle.contains("content.js"))
+        assertTrue(gradle.contains("content.css"))
+        assertTrue(gradle.contains("icons/icon128.png"))
+        assertTrue(gradle.contains("versionName = \"1.5.0\""))
+        assertTrue(gradle.contains("versionCode = 150"))
+        assertTrue(gradle.contains("minSdk = 26"))
+        assertTrue(gradle.contains("targetSdk = 35"))
+        assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
+        val manifest = File(repoRoot, "manifest.json").readText()
+        assertTrue(manifest.contains("\"version\": \"1.5.0\""))
+    }
+
+    @Test
+    fun shimCoversTheCallsContentJsMakes() {
+        val shim = File(moduleDir, "src/main/assets/xvt-shim.js").readText()
+        assertTrue(shim.contains("chrome.storage.local"))
+        assertTrue(shim.contains("storageGet"))
+        assertTrue(shim.contains("storageSet"))
+        assertTrue(shim.contains("chrome.runtime.onMessage"))
+        assertTrue(shim.contains("xvt-command-toggle"))
+        assertTrue(shim.contains("setTimeout"))
+        assertTrue(shim.contains("__xvtAndroidShim"))
+        val mobile = File(moduleDir, "src/main/assets/xvt-mobile.css").readText()
+        assertTrue(mobile.contains("--xvt-stage-top"))
+        assertTrue(mobile.contains("--xvt-stage-bottom"))
+        assertTrue(mobile.contains("min-height: 44px"))
+        assertTrue(mobile.contains(".xvt-pinned-x"))
+        assertTrue(mobile.contains("touch-action: manipulation"))
+        assertTrue(mobile.contains("orientation: landscape"))
+        assertTrue(mobile.contains("#xvt-comments-drawer"))
+        assertTrue(mobile.contains("#xvt-theater-bar"))
+    }
+}

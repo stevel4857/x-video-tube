@@ -1,0 +1,524 @@
+package com.steveknowsweb.xvideotube
+
+import android.annotation.SuppressLint
+import android.app.Dialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Message
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.updateLayoutParams
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.io.File
+import kotlin.collections.ArrayDeque
+
+class MainActivity : ComponentActivity() {
+    private lateinit var webView: WebView
+    private lateinit var column: View
+    private lateinit var miniBar: View
+    private lateinit var statusScrim: View
+    private lateinit var fullscreen: FrameLayout
+    private var customView: View? = null
+    private var customCallback: WebChromeClient.CustomViewCallback? = null
+    private val popups = ArrayDeque<Popup>()
+    private val assetCache = HashMap<String, String>()
+    private val store by lazy { XvtStore(File(filesDir, "xvt-storage.json")) }
+    private var shellReady = false
+
+    private data class Popup(val webView: WebView, val dialog: Dialog)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+        try {
+            setContentView(R.layout.activity_main)
+        } catch (err: Exception) {
+            Log.e(TAG, "WebView failed to inflate", err)
+            showWebViewMissing()
+            return
+        }
+        column = findViewById(R.id.column)
+        miniBar = findViewById(R.id.mini_bar)
+        statusScrim = findViewById(R.id.status_scrim)
+        fullscreen = findViewById(R.id.fullscreen)
+        webView = findViewById(R.id.webview)
+        applyInsets()
+        wireMain(webView)
+        findViewById<View>(R.id.home).setOnClickListener {
+            webView.loadUrl(NavigationPolicy.HOME_URL)
+        }
+        findViewById<View>(R.id.reload).setOnClickListener { webView.reload() }
+        findViewById<View>(R.id.toggle_grid).setOnClickListener { dispatchToggle() }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = handleBack()
+        })
+        shellReady = true
+        val restored = savedInstanceState?.let { webView.restoreState(it) } != null
+        if (!restored) webView.loadUrl(NavigationPolicy.START_URL)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (shellReady) webView.saveState(outState)
+    }
+
+    override fun onPause() {
+        if (shellReady) {
+            CookieManager.getInstance().flush()
+            webView.onPause()
+        }
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (shellReady) webView.onResume()
+    }
+
+    override fun onDestroy() {
+        if (shellReady) {
+            popups.toList().forEach { it.dialog.dismiss() }
+            hideFullscreen()
+            webView.destroy()
+        }
+        super.onDestroy()
+    }
+
+    private fun showWebViewMissing() {
+        val text = TextView(this).apply {
+            setText(R.string.webview_missing)
+            setTextColor(0xFFF1F1F1.toInt())
+            setBackgroundColor(0xFF0F0F0F.toInt())
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+        }
+        setContentView(text)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = finish()
+        })
+    }
+
+    private fun applyInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            statusScrim.updateLayoutParams { height = bars.top }
+            val keyboard = ime.bottom > 0 && customView == null
+            miniBar.visibility = if (keyboard || customView != null) View.GONE else View.VISIBLE
+            miniBar.setPadding(bars.left, 0, bars.right, if (keyboard) 0 else bars.bottom)
+            column.setPadding(0, 0, 0, if (keyboard) ime.bottom else 0)
+            insets
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configure(target: WebView) {
+        target.setBackgroundColor(0xFF0F0F0F.toInt())
+        target.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
+            // Watch Stage starts playback from the card tap. Leaving this on
+            // makes Android drop that play() because the gesture already ended.
+            mediaPlaybackRequiresUserGesture = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            useWideViewPort = true
+            loadWithOverviewMode = false
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            allowFileAccess = false
+            allowContentAccess = false
+            loadsImagesAutomatically = true
+            setGeolocationEnabled(false)
+            userAgentString = UserAgent.DESKTOP
+            if (Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = false
+        }
+        target.isNestedScrollingEnabled = false
+        target.overScrollMode = View.OVER_SCROLL_NEVER
+        target.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        target.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(target, true)
+    }
+
+    private fun wireMain(target: WebView) {
+        configure(target)
+        target.addJavascriptInterface(XvtJsBridge(store), "XvtAndroid")
+        installDocumentStart(target)
+        target.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                return routeMain(request)
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (NavigationPolicy.isContentScriptUrl(url)) {
+                    view.evaluateJavascript(Injector.uaSpoof(UserAgent.DESKTOP), null)
+                }
+            }
+
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                if (NavigationPolicy.isContentScriptUrl(url)) injectPage(view)
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (url != null && url == view.url && NavigationPolicy.isContentScriptUrl(url)) injectPage(view)
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                Log.w(TAG, "Renderer gone; reloading")
+                if (view === webView) reloadAfterCrash()
+                return true
+            }
+        }
+        target.webChromeClient = shellChrome()
+    }
+
+    private fun routeMain(request: WebResourceRequest): Boolean {
+        if (!request.isForMainFrame) return false
+        val url = request.url?.toString() ?: return true
+        return when (NavigationPolicy.decideNavigation(url)) {
+            NavigationPolicy.Decision.ALLOW -> false
+            NavigationPolicy.Decision.EXTERNAL -> {
+                openExternal(url)
+                true
+            }
+            NavigationPolicy.Decision.IGNORE -> true
+        }
+    }
+
+    private fun shellChrome(): WebChromeClient {
+        return object : WebChromeClient() {
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                showCustomView(view, callback)
+            }
+
+            override fun onShowCustomView(view: View?, requestedOrientation: Int, callback: CustomViewCallback?) {
+                showCustomView(view, callback)
+            }
+
+            override fun onHideCustomView() {
+                hideFullscreen()
+            }
+
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                openPopup(resultMsg)
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView) {
+                popups.firstOrNull { it.webView === window }?.dialog?.dismiss()
+            }
+
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
+                prompt(message, defaultValue, result)
+                return true
+            }
+
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
+                alert(message, result)
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult): Boolean {
+                confirm(message, result)
+                return true
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                val grant = request.resources.filter { it == PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID }.toTypedArray()
+                if (grant.isNotEmpty()) request.grant(grant) else request.deny()
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
+                callback?.invoke(origin, false, false)
+            }
+
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                val text = consoleMessage.message() ?: return true
+                if (text.startsWith("X Video Tube")) Log.w(TAG, text)
+                return true
+            }
+        }
+    }
+
+    private fun showCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+        if (view == null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        if (customView != null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        customView = view
+        customCallback = callback
+        fullscreen.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fullscreen.visibility = View.VISIBLE
+        fullscreen.bringToFront()
+        miniBar.visibility = View.GONE
+        val controller = WindowCompat.getInsetsController(window, fullscreen)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun hideFullscreen() {
+        val view = customView ?: return
+        customView = null
+        val callback = customCallback
+        customCallback = null
+        fullscreen.removeView(view)
+        fullscreen.visibility = View.GONE
+        if (shellReady) miniBar.visibility = View.VISIBLE
+        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        callback?.onCustomViewHidden()
+    }
+
+    private fun openPopup(resultMsg: Message) {
+        val popupView = WebView(this)
+        configure(popupView)
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.setContentView(
+            popupView,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        dialog.setCancelable(true)
+        val popup = Popup(popupView, dialog)
+        popupView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                return routePopup(request, popup)
+            }
+        }
+        popupView.webChromeClient = object : WebChromeClient() {
+            override fun onCloseWindow(window: WebView) {
+                dialog.dismiss()
+            }
+
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
+                prompt(message, defaultValue, result)
+                return true
+            }
+        }
+        dialog.setOnDismissListener {
+            popups.remove(popup)
+            popupView.destroy()
+        }
+        popups.addLast(popup)
+        dialog.show()
+        val transport = resultMsg.obj as WebView.WebViewTransport
+        transport.webView = popupView
+        resultMsg.sendToTarget()
+    }
+
+    private fun routePopup(request: WebResourceRequest, popup: Popup): Boolean {
+        if (!request.isForMainFrame) return false
+        val url = request.url?.toString() ?: return true
+        return when (NavigationPolicy.decideWindowOpen(url)) {
+            NavigationPolicy.WindowOpen.AUTH_POPUP -> false
+            NavigationPolicy.WindowOpen.MAIN_WINDOW -> {
+                popup.dialog.dismiss()
+                webView.loadUrl(url)
+                true
+            }
+            NavigationPolicy.WindowOpen.EXTERNAL -> {
+                openExternal(url)
+                popup.dialog.dismiss()
+                true
+            }
+            NavigationPolicy.WindowOpen.DENY -> true
+        }
+    }
+
+    private fun openExternal(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (err: ActivityNotFoundException) {
+            Log.w(TAG, "No app can open $url")
+        }
+    }
+
+    private fun prompt(message: String?, defaultValue: String?, result: JsPromptResult) {
+        if (isFinishing) {
+            result.cancel()
+            return
+        }
+        val input = EditText(this).apply {
+            setText(defaultValue.orEmpty())
+            setSelection(text?.length ?: 0)
+            setPadding(48, 32, 48, 16)
+        }
+        var settled = false
+        fun settle(block: () -> Unit) {
+            if (settled) return
+            settled = true
+            block()
+        }
+        android.app.AlertDialog.Builder(this)
+            .setMessage(message)
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ -> settle { result.confirm(input.text?.toString().orEmpty()) } }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> settle { result.cancel() } }
+            .setOnCancelListener { settle { result.cancel() } }
+            .show()
+    }
+
+    private fun alert(message: String?, result: JsResult) {
+        if (isFinishing) {
+            result.cancel()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+            .setOnCancelListener { result.confirm() }
+            .show()
+    }
+
+    private fun confirm(message: String?, result: JsResult) {
+        if (isFinishing) {
+            result.cancel()
+            return
+        }
+        var settled = false
+        fun settle(block: () -> Unit) {
+            if (settled) return
+            settled = true
+            block()
+        }
+        android.app.AlertDialog.Builder(this)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok) { _, _ -> settle { result.confirm() } }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> settle { result.cancel() } }
+            .setOnCancelListener { settle { result.cancel() } }
+            .show()
+    }
+
+    private fun handleBack() {
+        if (!shellReady) {
+            finish()
+            return
+        }
+        when (BackPolicy.step(popups.isNotEmpty(), customView != null, BackPolicy.PageOverlay(), false)) {
+            BackPolicy.Step.CLOSE_POPUP -> popups.lastOrNull()?.dialog?.dismiss()
+            BackPolicy.Step.CLOSE_FULLSCREEN -> hideFullscreen()
+            else -> webView.evaluateJavascript(BackPolicy.PROBE) { raw ->
+                if (!shellReady) return@evaluateJavascript
+                val page = BackPolicy.parseProbeResult(raw)
+                when (BackPolicy.step(false, customView != null, page, webView.canGoBack())) {
+                    BackPolicy.Step.CLOSE_FULLSCREEN -> hideFullscreen()
+                    BackPolicy.Step.PRESS_ESCAPE -> webView.evaluateJavascript(BackPolicy.ESCAPE, null)
+                    BackPolicy.Step.WEBVIEW_BACK -> webView.goBack()
+                    else -> finish()
+                }
+            }
+        }
+    }
+
+    private fun dispatchToggle() {
+        webView.evaluateJavascript(
+            "(function(){if(window.__xvtDispatchMessage){window.__xvtDispatchMessage({type:'xvt-command-toggle'});}})();",
+            null
+        )
+    }
+
+    private fun installDocumentStart(target: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        try {
+            WebViewCompat.addDocumentStartJavaScript(
+                target,
+                Injector.documentStart(UserAgent.DESKTOP, readAsset("xvt-shim.js")),
+                setOf("https://x.com/*", "https://twitter.com/*")
+            )
+        } catch (err: Exception) {
+            Log.w(TAG, "Document-start inject unavailable", err)
+        }
+    }
+
+    private fun injectPage(target: WebView) {
+        val queue = ArrayDeque(Injector.steps)
+        fun next() {
+            val step = queue.removeFirstOrNull() ?: return
+            val script = try {
+                when (step.kind) {
+                    Injector.Kind.SCRIPT -> Injector.scriptWrapper(readAsset(step.name))
+                    Injector.Kind.STYLE -> Injector.styleInstaller(
+                        Injector.styleElementId(step.name),
+                        readAsset(step.name)
+                    )
+                }
+            } catch (err: Exception) {
+                Log.e(TAG, "Could not read ${step.name}", err)
+                return
+            }
+            target.evaluateJavascript(script) { next() }
+        }
+        next()
+    }
+
+    private fun readAsset(name: String): String {
+        return assetCache.getOrPut(name) {
+            assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+    }
+
+    private fun reloadAfterCrash() {
+        val parent = webView.parent as? ViewGroup ?: return
+        val index = parent.indexOfChild(webView)
+        val params = webView.layoutParams
+        parent.removeView(webView)
+        webView.destroy()
+        val fresh = WebView(this)
+        fresh.id = R.id.webview
+        parent.addView(fresh, index, params ?: LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            0,
+            1f
+        ))
+        webView = fresh
+        wireMain(fresh)
+        fresh.loadUrl(NavigationPolicy.START_URL)
+    }
+
+    private companion object {
+        const val TAG = "XVideoTube"
+    }
+}
