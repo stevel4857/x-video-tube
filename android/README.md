@@ -6,7 +6,7 @@ The app is MIT licensed, same as the rest of this repository.
 
 ## Install a release APK
 
-1. On your phone, download `X-Video-Tube-1.5.1.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
+1. On your phone, download `X-Video-Tube-1.5.2.apk` from the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest). Releases are built from `v*` tags.
 2. Open the file. If Android asks, allow your browser or Files app to install unknown apps.
 3. Confirm the install. The launcher name is **X Video Tube**.
 4. Sign in to X in the app. You stay signed in the next time you open it.
@@ -46,9 +46,9 @@ cd android
 The APK is written to:
 
 ```text
-android/app/build/outputs/apk/release/X-Video-Tube-1.5.1.apk
+android/app/build/outputs/apk/release/X-Video-Tube-1.5.2.apk
 ```
 
 `./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.
 
-The first screen loads `https://x.com`. The app sends a desktop Chrome user agent, and the same desktop Chrome client hints, so X serves the page `content.js` knows how to read and sign-in is not treated as an embedded WebView. A small stylesheet makes the grid, Watch Stage, filter chips, and buttons usable on a phone in portrait and landscape.
+The first screen loads `https://x.com`. The app sends this device's own Chrome for Android user agent (the WebView default with the `; wv` token and `Version/4.0` removed) and keeps client hints on Android: the real model, architecture, and platform version. A Windows desktop user agent on an Android phone is what sent the password login back to the login screen. A small stylesheet makes the grid, Watch Stage, filter chips, and buttons usable on a phone in portrait and landscape. Mobile x.com is the same page as desktop x.com (`article[data-testid="tweet"]` and `<video>`), so the extension script is unchanged.

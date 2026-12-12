@@ -8,58 +8,64 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 
 /**
- * Makes a WebView present one coherent desktop Chrome identity, and stores
- * cookies where sign-in can read them again.
+ * Presents one coherent Chrome-for-Android identity and stores cookies where
+ * sign-in can read them again.
  *
- * [WebSettings.setUserAgentString] only replaces the User-Agent header.
- * Client hints stay on the WebView default ("Android WebView", mobile,
- * Android) unless [UserAgentMetadata] is set. X compares the two and bounces
- * the login screen when they disagree. Google's account page does the same
- * when the brand list still says WebView.
+ * [WebSettings.setUserAgentString] only replaces the User-Agent header. If that
+ * string is no longer the system default and client hints are left unset,
+ * WebView drops the high-entropy hints (model, architecture, platform version).
+ * X's login then sees a Chrome Android UA beside an empty or Windows hint set
+ * and sends the password flow back to the login screen.
+ *
+ * The hints below are the WebView's own Android values: platform, platform
+ * version, architecture, model, bitness, and mobile. The only edit is the
+ * brand name "Android WebView", which becomes "Google Chrome" so it matches
+ * the UA string. Platform stays Android. Architecture stays the device's.
  */
 object WebViewIdentity {
     fun apply(settings: WebSettings) {
-        settings.userAgentString = UserAgent.DESKTOP
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+        val deviceHints = readDeviceHints(settings)
+        val chromeUa = UserAgent.chromeMobile(settings.userAgentString)
+        if (chromeUa.isNotEmpty()) settings.userAgentString = chromeUa
+        if (deviceHints != null) {
             try {
-                WebSettingsCompat.setUserAgentMetadata(settings, metadata())
+                WebSettingsCompat.setUserAgentMetadata(settings, chromeAndroidMetadata(deviceHints))
             } catch (_: RuntimeException) {
                 // The feature check can still race a WebView upgrade.
             }
         }
-        // The origin-trial that honored this list has ended, so current
-        // WebView builds still attach X-Requested-With. Calling it is
-        // harmless where the trial is gone and correct where it is not.
-        // X's bounce is the client-hint brand, which metadata() covers.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            try {
-                @Suppress("DEPRECATION")
-                WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
-            } catch (_: RuntimeException) {
-                // Same race as above. Login does not depend on this call.
-            }
-        }
+        suppressRequestedWithHeader(settings)
     }
 
-    fun metadata(): UserAgentMetadata {
-        val brands = UserAgent.CHROME_BRANDS.map { brand ->
+    /**
+     * Same device as [device]. A WebView brand is renamed to Google Chrome;
+     * every other field is copied through.
+     */
+    fun chromeAndroidMetadata(device: UserAgentMetadata): UserAgentMetadata {
+        val brands = device.brandVersionList.map { brand ->
+            val name = if (brand.brand.contains("webview", ignoreCase = true)) "Google Chrome" else brand.brand
             UserAgentMetadata.BrandVersion.Builder()
-                .setBrand(brand.name)
-                .setMajorVersion(brand.major)
-                .setFullVersion(brand.full)
+                .setBrand(name)
+                .setMajorVersion(brand.majorVersion)
+                .setFullVersion(brand.fullVersion)
                 .build()
         }
-        return UserAgentMetadata.Builder()
+        return UserAgentMetadata.Builder(device)
             .setBrandVersionList(brands)
-            .setFullVersion(UserAgent.CHROME_FULL)
-            .setPlatform(UserAgent.PLATFORM)
-            .setPlatformVersion(UserAgent.PLATFORM_VERSION)
-            .setArchitecture(UserAgent.ARCHITECTURE)
-            .setModel("")
-            .setMobile(false)
-            .setBitness(UserAgent.BITNESS)
-            .setWow64(false)
             .build()
+    }
+
+    /**
+     * An empty allow-list omits `X-Requested-With` on every origin, so x.com,
+     * api.x.com, and accounts.google.com do not receive the app package name.
+     */
+    fun suppressRequestedWithHeader(settings: WebSettings) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) return
+        try {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
+        } catch (_: RuntimeException) {
+            // Same race as the metadata call. Older WebViews keep the header.
+        }
     }
 
     /** First-party and third-party cookies, on this WebView. Popups need their own call. */
@@ -67,5 +73,14 @@ object WebViewIdentity {
         val cookies = CookieManager.getInstance()
         cookies.setAcceptCookie(true)
         cookies.setAcceptThirdPartyCookies(target, true)
+    }
+
+    private fun readDeviceHints(settings: WebSettings): UserAgentMetadata? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return null
+        return try {
+            WebSettingsCompat.getUserAgentMetadata(settings)
+        } catch (_: RuntimeException) {
+            null
+        }
     }
 }
