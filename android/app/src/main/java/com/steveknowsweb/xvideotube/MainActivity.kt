@@ -55,6 +55,8 @@ class MainActivity : ComponentActivity() {
     private val assetCache = HashMap<String, String>()
     private val store by lazy { XvtStore(File(filesDir, "xvt-storage.json")) }
     private var shellReady = false
+    private var gridLive = false
+    private var gridGeneration = 0
 
     private class Popup(val webView: WebView, val dialog: Dialog) {
         var role: NavigationPolicy.PopupRole? = null
@@ -196,15 +198,27 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 persistCookies()
+                // A full navigation replaces the document, so the old grid is gone.
+                // An in-flight inject from the previous document must not land here.
+                if (view === webView) {
+                    gridLive = false
+                    gridGeneration++
+                }
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (NavigationPolicy.shouldInjectContent(url)) injectPage(view)
+                syncGrid(view, url)
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 persistCookies()
-                if (url != null && url == view.url && NavigationPolicy.shouldInjectContent(url)) injectPage(view)
+                if (url != null && url == view.url) syncGrid(view, url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                // X signs in and out with history.pushState. The document does
+                // not reload, so this is the signal to add or remove the grid.
+                syncGrid(view, url)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -562,9 +576,56 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Show the grid only on an ordinary X page that has a logged-in session.
+     * A logged-out landing page and the login flow stay uncovered. After a
+     * sign-in that only changes history, the same check injects the grid
+     * into the current document. After a logout, the grid is removed and the
+     * page reloads so content.js cannot put it back.
+     */
+    private fun syncGrid(view: WebView, url: String?, recheck: Boolean = true) {
+        if (!shellReady || view !== webView) return
+        val show = NavigationPolicy.shouldShowGrid(url, readSessionCookies())
+        if (show) {
+            if (!gridLive) injectPage(view)
+            return
+        }
+        if (gridLive) {
+            concealGrid(view)
+            return
+        }
+        // The login response can set auth_token just after pushState.
+        if (recheck && NavigationPolicy.shouldInjectContent(url)) {
+            view.postDelayed({
+                if (!shellReady || isFinishing || view !== webView) return@postDelayed
+                syncGrid(view, view.url, recheck = false)
+            }, SESSION_RECHECK_MS)
+        }
+    }
+
+    private fun concealGrid(view: WebView) {
+        gridLive = false
+        gridGeneration++
+        view.evaluateJavascript(Injector.removeGrid(), null)
+        view.reload()
+    }
+
+    private fun readSessionCookies(): String? {
+        val manager = CookieManager.getInstance()
+        val x = manager.getCookie("https://x.com")
+        val twitter = manager.getCookie("https://twitter.com")
+        if (x.isNullOrBlank()) return twitter
+        if (twitter.isNullOrBlank()) return x
+        return "$x; $twitter"
+    }
+
     private fun injectPage(target: WebView) {
+        if (gridLive) return
+        val generation = ++gridGeneration
+        gridLive = true
         val queue = ArrayDeque(Injector.steps)
         fun next() {
+            if (generation != gridGeneration || !shellReady) return
             val step = queue.removeFirstOrNull() ?: return
             val script = try {
                 when (step.kind) {
@@ -576,9 +637,12 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (err: Exception) {
                 Log.e(TAG, "Could not read ${step.name}", err)
+                gridLive = false
                 return
             }
-            target.evaluateJavascript(script) { next() }
+            target.evaluateJavascript(script) {
+                if (generation == gridGeneration) next()
+            }
         }
         next()
     }
@@ -603,11 +667,14 @@ class MainActivity : ComponentActivity() {
             1f
         ))
         webView = fresh
+        gridLive = false
+        gridGeneration++
         wireMain(fresh)
         fresh.loadUrl(NavigationPolicy.START_URL)
     }
 
     private companion object {
         const val TAG = "XVideoTube"
+        const val SESSION_RECHECK_MS = 500L
     }
 }

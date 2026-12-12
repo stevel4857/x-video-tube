@@ -4,15 +4,24 @@
 
 Current version: **1.5.0**
 
-### ⬇️ [Download Latest Release](https://github.com/stevel4857/x-video-tube/releases/latest)
-
-Download the zip from the latest release, unzip it, and load the `x-video-tube` folder with **Load unpacked** (steps below).
-
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
 The same files also run as a desktop app and as an Android app. See [Desktop App](#desktop-app) and [Android App](#android-app).
+
+## Downloads
+
+Everything is on the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest):
+
+- **Chrome and Edge** — the source zip on that release. Unzip it and load the `x-video-tube` folder with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Windows installer** — `X-Video-Tube-Setup-<version>.exe`
+- **Windows portable** — `X-Video-Tube-<version>-portable.exe`
+- **macOS** — `X-Video-Tube-<version>.dmg`
+- **Linux** — `X-Video-Tube-<version>.AppImage`
+- **Android** — `X-Video-Tube-<version>.apk`
+
+Open the release page and download the file for your platform. Notes for SmartScreen, macOS, and sideloading the APK are in the Desktop and Android sections below.
 
 ## Desktop App
 

@@ -19,6 +19,12 @@ import java.net.URLDecoder
  * on the login / challenge paths. The shim sets chrome.runtime.id, which
  * X's login treats as a tampered browser.
  *
+ * A logged-out visit to https://x.com or https://x.com/home still renders
+ * X's login screen on that URL. The grid stays off until CookieManager shows
+ * a real session: auth_token, or twid set to a numeric user id. ct0 and
+ * guest_id exist for guests too, so they do not count. Login, signup, and
+ * account access stay uncovered even when those session cookies are still present.
+ *
  * x.com on a phone that has the official X app installed will redirect, or
  * navigate an intent, at com.twitter.android. Those handoffs (Branch links,
  * store listings, twitter://, x://, market://, and intent:// aimed at that
@@ -65,6 +71,8 @@ object NavigationPolicy {
         "apps.apple.com",
         "itunes.apple.com"
     )
+
+    private val TWID_USER = Regex("""^u=\d+$""")
 
     private val LOGIN_EXACT = listOf("/login", "/logout", "/signup")
 
@@ -139,6 +147,47 @@ object NavigationPolicy {
             return false
         }
         return !isLoginPath(path)
+    }
+
+    /**
+     * The grid may cover this page. The URL has to be an ordinary X page, and
+     * [cookieHeader] has to be a logged-in X session. [cookieHeader] is the
+     * string from CookieManager.getCookie, which includes HttpOnly cookies.
+     */
+    fun shouldShowGrid(url: String?, cookieHeader: String?): Boolean {
+        return shouldInjectContent(url) && hasXSession(cookieHeader)
+    }
+
+    /**
+     * True when X has issued a logged-in session.
+     *
+     * auth_token is the HttpOnly session cookie. It is absent for guests and
+     * cleared on logout. twid is the logged-in user id, stored as u= followed
+     * by digits (often percent-encoded). Either one is enough, so a session
+     * that has only one of them still gets the grid. ct0, guest_id, and gt
+     * are set for logged-out visitors and are ignored.
+     */
+    fun hasXSession(cookieHeader: String?): Boolean {
+        val auth = cookieValue(cookieHeader, "auth_token")
+        if (!auth.isNullOrBlank()) return true
+        val twid = decodeCookie(cookieValue(cookieHeader, "twid")) ?: return false
+        return twid.matches(TWID_USER)
+    }
+
+    fun cookieValue(header: String?, name: String): String? {
+        if (header.isNullOrBlank()) return null
+        val want = name.lowercase()
+        for (part in header.split(';')) {
+            val piece = part.trim()
+            if (piece.isEmpty()) continue
+            val eq = piece.indexOf('=')
+            if (eq <= 0) continue
+            val key = piece.substring(0, eq).trim().lowercase()
+            if (key != want) continue
+            val value = piece.substring(eq + 1).trim().trim('"')
+            return value.ifEmpty { null }
+        }
+        return null
     }
 
     fun isAuthHost(hostname: String?): Boolean {
@@ -386,6 +435,11 @@ object NavigationPolicy {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun decodeCookie(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        return decodeComponent(value) ?: value
     }
 
     private fun isHttpUrl(url: String): Boolean {
