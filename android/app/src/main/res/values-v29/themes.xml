@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.XVideoTube" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/xvt_bg</item>
+        <item name="android:navigationBarColor">@color/xvt_bg</item>
+        <item name="android:windowBackground">@color/xvt_bg</item>
+        <item name="android:colorAccent">@color/xvt_accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarDividerColor">@color/xvt_bg</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">X Video Tube</string>
+    <string name="home">Home</string>
+    <string name="reload">Reload</string>
+    <string name="toggle_grid">Grid</string>
+    <string name="toggle_grid_desc">Toggle the video grid</string>
+    <string name="webview_missing">Android System WebView is missing or disabled. Enable it in system settings, then open X Video Tube again.</string>
+</resources>

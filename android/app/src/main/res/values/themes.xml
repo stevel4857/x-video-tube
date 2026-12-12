@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.XVideoTube" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/xvt_bg</item>
+        <item name="android:navigationBarColor">@color/xvt_bg</item>
+        <item name="android:windowBackground">@color/xvt_bg</item>
+        <item name="android:colorAccent">@color/xvt_accent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:navigationBarDividerColor">@color/xvt_bg</item>
+    </style>
+
+    <style name="XvtMiniButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">@color/xvt_text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingLeft">8dp</item>
+        <item name="android:paddingRight">8dp</item>
+        <item name="android:background">@android:color/transparent</item>
+    </style>
+</resources>

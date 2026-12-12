@@ -1,0 +1,253 @@
+/* Phone layout for the extension UI. Loaded after content.css.
+   The player offsets stay in CSS variables so portrait and landscape
+   can change the bars without fighting content.css's 56px / 76px rules. */
+
+:root {
+  --xvt-stage-top: 56px;
+  --xvt-stage-bottom: 76px;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+#xvt-overlay button,
+#xvt-theater-bar button,
+#xvt-fab,
+.xvt-chip,
+.xvt-pill,
+.xvt-pin-add,
+.xvt-pin-toggle {
+  -webkit-tap-highlight-color: transparent;
+}
+
+video,
+[data-testid="videoPlayer"],
+[data-testid="videoComponent"] {
+  touch-action: manipulation;
+}
+
+.xvt-grid-wrap,
+.xvt-comments-body,
+.xvt-topics,
+.xvt-pills,
+.xvt-pinned-list,
+#xvt-theater-bar {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.xvt-theater [data-xvt-stage-player="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"] {
+  top: var(--xvt-stage-top) !important;
+  bottom: var(--xvt-stage-bottom) !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100vw !important;
+  height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
+  max-height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
+  touch-action: manipulation;
+}
+
+html.xvt-theater [data-xvt-stage-player="1"] video,
+html.xvt-theater-active [data-xvt-stage-player="1"] video {
+  max-height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
+  touch-action: manipulation;
+}
+
+#xvt-sound-pill {
+  top: calc(var(--xvt-stage-top) + 12px);
+  min-height: 44px;
+}
+
+#xvt-upnext {
+  left: 12px;
+  right: 12px;
+  width: auto;
+  max-width: none;
+  bottom: calc(var(--xvt-stage-bottom) + 12px);
+}
+
+@media (max-width: 1000px) {
+  :root {
+    --xvt-stage-top: 56px;
+    --xvt-stage-bottom: 96px;
+  }
+
+  .xvt-topbar {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 10px 10px;
+  }
+  .xvt-logo-text,
+  .xvt-count,
+  .xvt-hint { display: none !important; }
+  .xvt-topbar-right {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-end;
+    gap: 6px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .xvt-topbar-right::-webkit-scrollbar { display: none; }
+  .xvt-search {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: none;
+    height: 44px;
+  }
+  .xvt-search-input { font-size: 16px; }
+  .xvt-btn,
+  .xvt-pill,
+  .xvt-chip,
+  .xvt-pin-add,
+  .xvt-pin-toggle,
+  .xvt-help-pill {
+    min-height: 44px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .xvt-topbar .xvt-btn { padding-left: 12px; padding-right: 12px; }
+
+  .xvt-subbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .xvt-subbar-sep { display: none; }
+  .xvt-pills,
+  .xvt-topics {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .xvt-pills::-webkit-scrollbar,
+  .xvt-topics::-webkit-scrollbar { display: none; }
+
+  .xvt-pinned-bar { padding: 8px 10px; gap: 8px; }
+  .xvt-pinned-list { flex: 1 1 auto; }
+  /* Hover-only unpin buttons never appear on a touch screen. */
+  .xvt-pinned-x {
+    opacity: 1;
+    min-width: 36px;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+
+  .xvt-grid-wrap { padding: 12px 12px 28px; }
+  .xvt-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px 0;
+  }
+  .xvt-featured {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+  .xvt-card-title { font-size: 16px; }
+
+  #xvt-fab {
+    right: 12px;
+    bottom: 16px;
+    width: 72px;
+    height: 72px;
+  }
+
+  #xvt-theater-bar,
+  html.xvt-theater #xvt-theater-bar {
+    height: var(--xvt-stage-top);
+    min-height: 48px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding: 0 8px;
+    scrollbar-width: none;
+  }
+  #xvt-theater-bar::-webkit-scrollbar { display: none; }
+  #xvt-theater-bar .xvt-btn,
+  #xvt-theater-bar .xvt-pin-toggle {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  .xvt-bar-spacer { display: none; }
+  .xvt-theater-title { flex: 0 0 auto; max-width: 46vw; }
+  .xvt-theater-title-text { max-width: 28vw; }
+
+  #xvt-watch-meta {
+    height: var(--xvt-stage-bottom);
+    min-height: 0;
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 4px 10px;
+    padding: 8px 12px;
+  }
+  .xvt-watch-author { max-width: 46vw; }
+  .xvt-watch-caption {
+    flex: 1 1 100%;
+    padding-left: 0;
+    border-left: none;
+    -webkit-line-clamp: 2;
+  }
+
+  #xvt-comments-drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    height: min(68vh, 560px);
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px 16px 0 0;
+    transform: translateY(110%);
+  }
+  #xvt-comments-drawer.xvt-open { transform: translateY(0); }
+  .xvt-comments-close,
+  .xvt-help-close {
+    width: 44px;
+    height: 44px;
+  }
+  .xvt-reply-input { font-size: 16px; }
+
+  #xvt-help-modal { padding: 12px; }
+  .xvt-help-dialog {
+    width: 100%;
+    max-height: calc(100vh - 24px);
+  }
+  .xvt-help-row { align-items: flex-start; }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  :root {
+    --xvt-stage-top: 48px;
+    --xvt-stage-bottom: 44px;
+  }
+
+  .xvt-subbar { flex-direction: row; align-items: center; }
+  .xvt-search { height: 36px; }
+  .xvt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .xvt-featured { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .xvt-grid-wrap { padding: 10px 12px 16px; }
+
+  #xvt-theater-bar,
+  html.xvt-theater #xvt-theater-bar { height: var(--xvt-stage-top); }
+  #xvt-watch-meta {
+    height: var(--xvt-stage-bottom);
+    flex-wrap: nowrap;
+    padding: 0 12px;
+  }
+  .xvt-watch-caption { display: none; }
+  .xvt-watch-avatar { width: 32px; height: 32px; }
+
+  #xvt-comments-drawer { height: min(78vh, 320px); }
+  #xvt-fab { width: 56px; height: 56px; bottom: 8px; }
+}

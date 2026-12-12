@@ -12,9 +12,21 @@ desktop.ini
 *.zip
 *.crx
 *.pem
+*.apk
+*.aab
 node_modules/
 desktop/dist/
 desktop/build/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/.cxx/
+android/buildSrc/build/
+android/buildSrc/.gradle/
 
 # Logs
 *.log
