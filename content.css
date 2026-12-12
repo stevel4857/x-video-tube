@@ -181,14 +181,16 @@ html.xvt-theater [data-testid="primaryColumn"] {
   border-left: none !important; border-right: none !important;
 }
 
-/* Dim everything in the timeline except the chosen post */
-html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell) { opacity: 0.12; transition: opacity 0.2s; }
-html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell):hover { opacity: 0.6; }
-html.xvt-theater .xvt-theater-cell { opacity: 1 !important; }
-html.xvt-theater .xvt-theater-target { scroll-margin-top: 68px; }
+/* Dim everything in the timeline except the chosen post.
+   Data attributes, not classes: X's React renderer replaces className and
+   would drop a class marker, which used to restage the player mid-load. */
+html.xvt-theater [data-testid="cellInnerDiv"]:not([data-xvt-theater-cell]) { opacity: 0.12; transition: opacity 0.2s; }
+html.xvt-theater [data-testid="cellInnerDiv"]:not([data-xvt-theater-cell]):hover { opacity: 0.6; }
+html.xvt-theater [data-xvt-theater-cell] { opacity: 1 !important; }
+html.xvt-theater [data-xvt-theater-target] { scroll-margin-top: 68px; }
 
 /* On a post's own page, dim replies below the main post */
-html.xvt-theater article[data-testid="tweet"]:not(.xvt-theater-target) { opacity: 0.25; }
+html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { opacity: 0.25; }
 
 @media (max-width: 900px) {
   .xvt-logo-text { display: none; }
@@ -316,7 +318,11 @@ html.xvt-theater body { padding-top: 0 !important; }
 #xvt-sound-pill[hidden] { display: none; }
 #xvt-sound-pill:hover { background: #222; }
 
-/* Neutralize containing blocks created by X's virtualized timeline wrappers */
+/* Neutralize containing blocks created by X's virtualized timeline wrappers
+   so the player can use position:fixed against the viewport. These attributes
+   stay put once applied — toggling them forces layout and makes X unload the
+   media. overflow stays visible so the staged player is not clipped, but it
+   is not cleared and re-set while the video is loading. */
 html.xvt-theater [data-xvt-stage-ancestor="1"] {
   transform: none !important;
   filter: none !important;

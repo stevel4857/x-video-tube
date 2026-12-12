@@ -8,8 +8,8 @@
  *    page. A MutationObserver watches X's <article data-testid="tweet"> nodes
  *    and copies (as plain data) the details of every post that contains a video.
  *  - Clicking a card opens Theater Mode, which uses X's OWN native post/player:
- *      * if that post is still in X's DOM, we scroll to it, hide the overlay and
- *        dim everything else with CSS;
+ *      * if that post is still in X's DOM, we stage that player in place. The
+ *        feed is not jumped to the top — that scroll recycles lower posts;
  *      * if X has recycled it out of the DOM, we open the post's permalink
  *        (/handle/status/id) and enter Theater Mode there.
  *  - "Back to Video Grid" returns to the grid (history.back() if we navigated).
@@ -141,6 +141,7 @@
   const RESUME_MAX_AGE_MS = 30000;
   let resumeGuard = null;                   // { video, t, until } keeps the restored position if X resets it
   let soundTimers = [];
+  let lastPosterClick = 0;
 
   function buildUI() {
     if (overlay) return;
@@ -1053,25 +1054,35 @@
       items.set(entry.id, { id: entry.id, url: entry.url, handle: entry.handle, name: entry.name, caption: entry.text });
     }
     resetComments();
-    markTheaterTarget(article);
+    lastPosterClick = 0;
+    const live = revealTheaterArticle(article);
+    if (!live || !live.isConnected) {
+      const from = theaterFrom || (currentStatusId() ? null : location.href);
+      ssSet(SS_PENDING, { id: entry.id, url: entry.url, from: from || location.href });
+      if (!theaterFrom && !currentStatusId()) saveGridForReturn();
+      location.assign(entry.url + (entry.url.includes("?") ? "&" : "?") + "xvt=theater");
+      return;
+    }
+    markTheaterTarget(live);
     const link = theaterBar.querySelector("a");
     link.href = entry.url;
-    scrollTargetIntoView(article);
     updateNavButtons();
     soundPillWanted = false;
-    playWithSound(article, true);
+    playWithSound(live, true);
     scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
     // If the player hasn't rendered yet, retry shortly.
     let tries = 0;
     const t = setInterval(() => {
       tries++;
       const a = findArticleById(entry.id);
-      if (a && $("video", a)) {
+      if (!a) { if (tries > 20) clearInterval(t); return; }
+      markTheaterTarget(a);
+      if ($("video", a)) {
         clearInterval(t);
-        if (a !== $(".xvt-theater-target")) markTheaterTarget(a);
         attachAutoplayWatcher();
         if ($("video", a).paused) playWithSound(a, false);
       } else if (tries > 20) clearInterval(t);
+      else clickPosterPlay(a);
     }, 250);
   }
 
@@ -1669,6 +1680,49 @@
   }
 
   // ---- v1.2 full-window watch stage -------------------------------------
+  // Shared by the extension and the desktop app. X virtualizes the timeline
+  // and unloads a player when a layout flush reports it off-screen. This
+  // policy is pure so tests can lock it: never jump the feed to the top,
+  // never strip stage marks and then read layout, and click Play when X has
+  // only drawn a poster.
+
+  /* WATCH_STAGE_POLICY_START */
+  function theaterScrollPlan(state) {
+    return {
+      jumpToTop: false,
+      scrollByVisualDelta: !!(state && state.connected && state.needsScroll)
+    };
+  }
+
+  function isPlayLabel(label) {
+    const text = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!text || text.includes("pause") || text.includes("playlist") || text.includes("replay")) return false;
+    return text === "play" || text === "play video" || /^play\b/.test(text);
+  }
+
+  const POSTER_CLICK_LOCK_MS = 2000;
+
+  function playbackPlan(state) {
+    const hasVideo = !!(state && state.hasVideo);
+    if (!hasVideo) {
+      const recent = !!(state && typeof state.msSincePlayClick === "number" && state.msSincePlayClick < POSTER_CLICK_LOCK_MS);
+      return { clickPlay: !!(state && state.hasPlayControl) && !recent, play: false, unmute: false };
+    }
+    const needsUnmute = !!(state && state.muted) || (typeof state.volume === "number" && state.volume < 1);
+    return { clickPlay: false, play: !!(state && state.paused), unmute: needsUnmute };
+  }
+
+  function restagePlan(state) {
+    if (!state || !state.articleConnected) return "lookup";
+    if (!state.hasPlayer) return state.sameTarget ? "skip" : "mark-only";
+    if (state.sameTarget && state.samePlayer && state.stagedAttr) {
+      if (state.hasVideo && !state.innerStaged) return "tag-inners";
+      return "skip";
+    }
+    return "retarget";
+  }
+  /* WATCH_STAGE_POLICY_END */
+
   function clearStage() {
     $$('[data-xvt-stage-ancestor]').forEach((n) => n.removeAttribute("data-xvt-stage-ancestor"));
     $$('[data-xvt-stage-player]').forEach((n) => n.removeAttribute("data-xvt-stage-player"));
@@ -1676,33 +1730,105 @@
     stagePlayer = null;
   }
 
-  function stageThePlayer(article) {
-    const player = $('[data-testid="videoPlayer"]', article) || $('[data-testid="videoComponent"]', article);
-    if (!player) return false;
-    if (stagePlayer && stagePlayer !== player) clearStage();
-    stagePlayer = player;
-    player.setAttribute("data-xvt-stage-player", "1");
-    // Neutralize containing blocks on every ancestor (transforms, contain, etc.)
-    let n = player.parentElement;
-    while (n && n !== document.body && n !== document.documentElement) {
-      n.setAttribute("data-xvt-stage-ancestor", "1");
-      n = n.parentElement;
-    }
-    // Tag wrappers between the player and its <video> (aspect-ratio boxes),
-    // but never controls.
+  function findPlayer(article) {
+    if (!article) return null;
+    return $('[data-testid="videoPlayer"]', article)
+      || $('[data-testid="videoComponent"]', article)
+      || $('[data-testid="previewInterstitial"]', article);
+  }
+
+  function articleNeedsScroll(article) {
+    try {
+      if (!article || !article.isConnected) return false;
+      const rect = article.getBoundingClientRect();
+      const viewH = window.innerHeight || 0;
+      if (viewH <= 0 || rect.height <= 0) return false;
+      return !(rect.bottom > 64 && rect.top < viewH - 64);
+    } catch { return false; }
+  }
+
+  // Off-screen posts are moved by their visual delta only. Jumping to y=0
+  // (or scrollIntoView on a transformed cell) unmounts a lower post before
+  // the player can start, which is the reload loop on older feed items.
+  function revealTheaterArticle(article) {
+    if (!article || !article.isConnected) return article || null;
+    const plan = theaterScrollPlan({ connected: true, needsScroll: articleNeedsScroll(article) });
+    if (!plan.scrollByVisualDelta) return article;
+    const id = theaterId;
+    try {
+      const delta = article.getBoundingClientRect().top - 68;
+      if (Math.abs(delta) > 2) window.scrollBy({ top: delta, behavior: "auto" });
+    } catch { /* ignore */ }
+    if (article.isConnected) return article;
+    return (id && findArticleById(id)) || null;
+  }
+
+  function stampTheaterTarget(article) {
+    $$("[data-xvt-theater-target]").forEach((n) => {
+      if (n !== article) n.removeAttribute("data-xvt-theater-target");
+    });
+    article.setAttribute("data-xvt-theater-target", "1");
+    const cell = article.closest('[data-testid="cellInnerDiv"]');
+    $$("[data-xvt-theater-cell]").forEach((n) => {
+      if (n !== cell) n.removeAttribute("data-xvt-theater-cell");
+    });
+    if (cell) cell.setAttribute("data-xvt-theater-cell", "1");
+  }
+
+  function tagStageInners(player) {
+    const tagged = [];
+    if (!player) return tagged;
     const video = $("video", player);
     if (video) {
       let w = video.parentElement;
-      while (w && w !== player) { w.setAttribute("data-xvt-stage-inner", "1"); w = w.parentElement; }
+      while (w && w !== player) {
+        w.setAttribute("data-xvt-stage-inner", "1");
+        tagged.push(w);
+        w = w.parentElement;
+      }
     }
     for (const d of $$('div[style*="padding-bottom"]', player)) {
-      if (!d.querySelector('[role="slider"], button')) d.setAttribute("data-xvt-stage-inner", "1");
+      if (!d.querySelector('[role="slider"], button')) {
+        d.setAttribute("data-xvt-stage-inner", "1");
+        tagged.push(d);
+      }
     }
-    return true;
+    return tagged;
+  }
+
+  // Apply stage attributes before dropping any that belong to a player X
+  // just replaced. Clearing first and then reading layout makes X's
+  // IntersectionObserver unload the media and mount it again.
+  function stageWithoutGap(article, player) {
+    stampTheaterTarget(article);
+    if (!player) {
+      fillWatchMeta(article);
+      return;
+    }
+    const keep = new Set([player]);
+    player.setAttribute("data-xvt-stage-player", "1");
+    let n = player.parentElement;
+    while (n && n !== document.body && n !== document.documentElement) {
+      n.setAttribute("data-xvt-stage-ancestor", "1");
+      keep.add(n);
+      n = n.parentElement;
+    }
+    for (const inner of tagStageInners(player)) keep.add(inner);
+    for (const el of $$("[data-xvt-stage-player]")) {
+      if (!keep.has(el)) el.removeAttribute("data-xvt-stage-player");
+    }
+    for (const el of $$("[data-xvt-stage-ancestor]")) {
+      if (!keep.has(el)) el.removeAttribute("data-xvt-stage-ancestor");
+    }
+    for (const el of $$("[data-xvt-stage-inner]")) {
+      if (!keep.has(el)) el.removeAttribute("data-xvt-stage-inner");
+    }
+    stagePlayer = player;
+    fillWatchMeta(article);
   }
 
   function currentTheaterArticle() {
-    const t = $(".xvt-theater-target");
+    const t = $("[data-xvt-theater-target]");
     if (t && t.isConnected) return t;
     return (theaterId && findArticleById(theaterId)) || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
   }
@@ -1758,15 +1884,73 @@
     }) || null;
   }
 
-  // Unmute + play. `gesture` is true when called synchronously from a click.
-  function playWithSound(article, gesture) {
+  function findPlayButton(article) {
+    if (!article) return null;
+    const inThisPost = (node) => {
+      const owner = node.closest('article[data-testid="tweet"]');
+      return !owner || owner === article;
+    };
+    const labeled = $$('button, [role="button"]', article).find((b) => inThisPost(b) && isPlayLabel(b.getAttribute("aria-label")));
+    if (labeled) return labeled;
+    return $$('[data-testid="playButton"], [data-testid="videoPlayButton"]', article).find(inThisPost) || null;
+  }
+
+  function videoInnersTagged(player) {
+    const video = player ? $("video", player) : null;
+    if (!video) return true;
+    let w = video.parentElement;
+    while (w && w !== player) {
+      if (w.getAttribute("data-xvt-stage-inner") !== "1") return false;
+      w = w.parentElement;
+    }
+    return true;
+  }
+
+  // Poster-only posts never mount <video> until X's Play control is clicked.
+  // At most once every two seconds: a second click while the label still
+  // says Play toggles the control off and looks like a reload loop.
+  function clickPosterPlay(article) {
+    const video = article ? $("video", article) : null;
+    const button = video ? null : findPlayButton(article);
+    const plan = playbackPlan({
+      hasVideo: !!video,
+      hasPlayControl: !!button,
+      msSincePlayClick: Date.now() - lastPosterClick,
+      paused: true,
+      muted: true,
+      volume: 0
+    });
+    if (!plan.clickPlay || !button) return false;
+    lastPosterClick = Date.now();
+    try { button.click(); } catch { /* ignore */ }
+    return true;
+  }
+
+  // Unmute + play. The second argument is true when called from the card click.
+  // A video that is already playing with sound is left alone: calling play()
+  // or clicking Unmute again makes X tear the media element down and reload it.
+  function playWithSound(article, _gesture) {
     const video = $("video", article);
-    if (!video) return false;
+    if (!video) return clickPosterPlay(article);
+    // Poster posts mount <video> after the Play click, past the first stage.
+    attachAutoplayWatcher();
+    const plan = playbackPlan({
+      hasVideo: true,
+      paused: !!video.paused,
+      muted: !!video.muted,
+      volume: video.volume,
+      hasPlayControl: false,
+      msSincePlayClick: Date.now() - lastPosterClick
+    });
+    if (!plan.play && !plan.unmute) return true;
     try {
-      const unmute = findUnmuteButton(article);
-      if (unmute) { try { unmute.click(); } catch { /* ignore */ } }
-      video.muted = false;
-      video.volume = 1.0;
+      if (plan.unmute) {
+        const unmute = findUnmuteButton(article);
+        if (unmute) { try { unmute.click(); } catch { /* ignore */ } }
+        video.muted = false;
+        video.volume = 1.0;
+      }
+      if (!plan.play) return true;
       const p = video.play();
       if (p && typeof p.catch === "function") {
         p.then(() => { soundPillWanted = false; if (soundPill) soundPill.hidden = true; })
@@ -1789,118 +1973,64 @@
   }
 
   // Keep sound on: X's React player sometimes re-mutes shortly after starting.
+  // Restage only through markTheaterTarget, which will not strip a settled player.
   function scheduleSoundRetries(getArticle, delays) {
     clearSoundTimers();
     for (const d of delays) {
       soundTimers.push(setTimeout(() => {
         if (mode !== "theater") return;
         const article = getArticle();
-        if (!article) return;
-        const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article);
-        if (player && player !== stagePlayer) { markTheaterTarget(article); }
-        const video = $("video", article);
-        if (!video) return;
+        if (!article || !article.isConnected) return;
+        markTheaterTarget(article);
+        if (!$("video", article)) { clickPosterPlay(article); return; }
         if (soundPillWanted) return; // wait for the user's click
-        if (video.muted || video.paused || video.volume < 1) playWithSound(article, false);
+        playWithSound(article, false);
       }, d));
     }
   }
 
   function clearTheaterMarks() {
     clearStage();
-    clearTheaterExpand();
-    $$(".xvt-theater-target").forEach((n) => n.classList.remove("xvt-theater-target"));
-    $$(".xvt-theater-cell").forEach((n) => n.classList.remove("xvt-theater-cell"));
+    $$("[data-xvt-theater-target], .xvt-theater-target").forEach((n) => {
+      n.removeAttribute("data-xvt-theater-target");
+      n.classList.remove("xvt-theater-target");
+    });
+    $$("[data-xvt-theater-cell], .xvt-theater-cell").forEach((n) => {
+      n.removeAttribute("data-xvt-theater-cell");
+      n.classList.remove("xvt-theater-cell");
+    });
   }
 
   function markTheaterTarget(article) {
-    clearTheaterMarks();
-    article.classList.add("xvt-theater-target");
-    const cell = article.closest('[data-testid="cellInnerDiv"]');
-    if (cell) cell.classList.add("xvt-theater-cell");
-    expandTheaterPlayer(article);
-    stageThePlayer(article);
-    fillWatchMeta(article);
-  }
-
-  // X sizes its video with inline styles / aspect-ratio boxes that CSS alone
-  // can't always beat. Tag the player's ancestors (up to the post) and any
-  // aspect-ratio padding boxes inside it so the Theater CSS can stretch them.
-  function expandTheaterPlayer(article) {
-    try {
-      clearTheaterExpand();
-      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article);
-      if (!player) return;
-      player.classList.add("xvt-theater-player");
-      let n = player.parentElement;
-      while (n && n !== article) { n.classList.add("xvt-theater-expand"); n = n.parentElement; }
-      article.classList.add("xvt-theater-expand");
-      for (const d of $$("div", player)) {
-        const st = d.getAttribute("style") || "";
-        if (/padding-bottom/i.test(st) || getComputedStyle(d).position === "absolute" && d.querySelector("video")) {
-          d.classList.add("xvt-theater-aspect");
-        }
-      }
-    } catch { /* ignore */ }
-  }
-
-  function clearTheaterExpand() {
-    $$(".xvt-theater-expand").forEach((n) => n.classList.remove("xvt-theater-expand"));
-    $$(".xvt-theater-player").forEach((n) => n.classList.remove("xvt-theater-player"));
-    $$(".xvt-theater-aspect").forEach((n) => n.classList.remove("xvt-theater-aspect"));
+    if (!article || !article.isConnected) return;
+    const player = findPlayer(article);
+    const plan = restagePlan({
+      articleConnected: true,
+      hasPlayer: !!player,
+      sameTarget: article.getAttribute("data-xvt-theater-target") === "1",
+      samePlayer: !!(player && stagePlayer === player && player.isConnected),
+      stagedAttr: !!(player && player.getAttribute("data-xvt-stage-player") === "1"),
+      hasVideo: !!(player && $("video", player)),
+      innerStaged: videoInnersTagged(player)
+    });
+    if (plan === "skip" || plan === "lookup") return;
+    if (plan === "tag-inners") { tagStageInners(player); return; }
+    if (plan === "mark-only") { stampTheaterTarget(article); fillWatchMeta(article); return; }
+    stageWithoutGap(article, player);
   }
 
   function refreshTheaterTarget() {
     if (mode !== "theater" || !theaterId) return;
-    const current = $(".xvt-theater-target");
-    if (current && current.isConnected) {
-      // The video may render after the post; tag it once it appears.
-      // The video may render after the post, or X may swap the player node.
-      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', current);
-      if (player && (player !== stagePlayer || !player.hasAttribute("data-xvt-stage-player"))) {
-        expandTheaterPlayer(current);
-        stageThePlayer(current);
-        fillWatchMeta(current);
-      } else if (player && !$('[data-xvt-stage-inner]', player) && $("video", player)) {
-        stageThePlayer(current);
-      }
-      return;
-    }
+    const current = $("[data-xvt-theater-target]");
+    if (current && current.isConnected) { markTheaterTarget(current); return; }
     const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? $('article[data-testid="tweet"]') : null);
     if (article) markTheaterTarget(article);
-  }
-
-  function tryPlay(article) {
-    // Start X's own player if it is paused: try video.play(), then X's play button.
-    try {
-      const video = $("video", article);
-      if (!video || !video.paused) return;
-      const clickPlay = () => {
-        const btn = $('[aria-label="Play"], [aria-label="Play video"]', article)
-          || $('[data-testid="videoPlayer"] [role="button"][aria-label*="Play" i]', article);
-        if (btn && video.paused) { try { btn.click(); } catch { /* ignore */ } }
-      };
-      let p;
-      try { p = video.play(); } catch { p = null; }
-      if (p && typeof p.then === "function") {
-        p.catch(() => {
-          // Autoplay with sound may be blocked: retry muted (X's own mute button can unmute).
-          try {
-            video.muted = true;
-            const p2 = video.play();
-            if (p2 && typeof p2.catch === "function") p2.catch(clickPlay);
-          } catch { clickPlay(); }
-        });
-      } else {
-        setTimeout(clickPlay, 300);
-      }
-    } catch { /* ignore */ }
   }
 
   function toggleTheaterFullscreen() {
     try {
       if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-      const article = $(".xvt-theater-target") || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
+      const article = $("[data-xvt-theater-target]") || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
       if (!article) return;
       const target = $('[data-testid="videoPlayer"]', article) || $('[data-testid="videoComponent"]', article) || $("video", article);
       if (target && target.requestFullscreen) target.requestFullscreen().catch(() => {});
@@ -1914,10 +2044,18 @@
     const article = findArticleById(item.id);
     if (article) {
       theaterFrom = null;
-      enterTheaterHere(article);
+      const live = enterTheaterHere(article);
+      if (!live) {
+        // Scrolling the post into view recycled it. Open the permalink instead
+        // of staging a detached node, which reloads forever.
+        ssSet(SS_PENDING, { id: item.id, url: item.url, from: location.href });
+        saveGridForReturn();
+        location.assign(item.url + (item.url.includes("?") ? "&" : "?") + "xvt=theater");
+        return;
+      }
       // Same user gesture: unmute + play synchronously.
       soundPillWanted = false;
-      playWithSound(article, true);
+      playWithSound(live, true);
       scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
       return;
     }
@@ -1928,25 +2066,18 @@
   }
 
   function enterTheaterHere(article) {
+    const live = revealTheaterArticle(article);
+    if (!live || !live.isConnected) return null;
     mode = "theater";
     resetComments();
-    markTheaterTarget(article);
+    lastPosterClick = 0;
+    applyVisibility();
+    markTheaterTarget(live);
     const link = theaterBar.querySelector("a");
     const item = items.get(theaterId);
     link.href = item ? item.url : location.href;
-    applyVisibility();
-    window.scrollTo({ top: 0 });
-    scrollTargetIntoView(article);
     // Sound is started synchronously by openTheater (user gesture).
-  }
-
-  // Bring the chosen post just below the fixed Theater bar.
-  function scrollTargetIntoView(article) {
-    try {
-      article.scrollIntoView({ block: "start", behavior: "auto" });
-      const top = article.getBoundingClientRect().top;
-      if (top < 60) window.scrollBy({ top: top - 68, behavior: "auto" });
-    } catch { /* ignore */ }
+    return live;
   }
 
   function enterTheaterFromPermalink(pending) {
@@ -1961,6 +2092,7 @@
     }
     theaterFrom = pending.from || null;
     mode = "theater";
+    lastPosterClick = 0;
     const link = theaterBar.querySelector("a");
     link.href = pending.url || location.href;
     applyVisibility();
@@ -1980,18 +2112,24 @@
 
   function waitForPlayerThenPlay(article, tries) {
     if (mode !== "theater") return;
-    const a = currentTheaterArticle() || article;
-    const player = a && $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', a);
-    const video = a && $("video", a);
-    if ((player && video) || tries > 40) {
-      if (!a) return;
-      markTheaterTarget(a);
+    const a = (article && article.isConnected) ? article : currentTheaterArticle();
+    if (!a) {
+      if (tries <= 40) setTimeout(() => waitForPlayerThenPlay(article, tries + 1), 250);
+      return;
+    }
+    // Stage the poster immediately so X keeps the post intersecting, then
+    // click Play if <video> has not mounted yet.
+    markTheaterTarget(a);
+    const video = $("video", a);
+    if (video) {
       soundPillWanted = false;
       playWithSound(a, false);
       scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500, 3000]);
       resumePlayback(takeResumeState(theaterId));
       return;
     }
+    if (tries > 40) return;
+    clickPosterPlay(a);
     setTimeout(() => waitForPlayerThenPlay(article, tries + 1), 250);
   }
 
