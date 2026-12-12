@@ -174,8 +174,9 @@ class MainActivity : ComponentActivity() {
             setGeolocationEnabled(false)
             if (Build.VERSION.SDK_INT >= 33) isAlgorithmicDarkeningAllowed = false
         }
-        // UA string plus client hints. setUserAgentString alone leaves
-        // Sec-CH-UA as "Android WebView", and X bounces the login screen.
+        // Chrome Android UA, this device's Android client hints, and no
+        // X-Requested-With package header. A Windows hint set on this WebView
+        // sends the password login back to the start of the flow.
         WebViewIdentity.apply(target.settings)
         WebViewIdentity.acceptCookies(target)
         target.isNestedScrollingEnabled = false
@@ -195,9 +196,6 @@ class MainActivity : ComponentActivity() {
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 persistCookies()
-                if (NavigationPolicy.isContentScriptUrl(url)) {
-                    view.evaluateJavascript(Injector.uaSpoof(UserAgent.DESKTOP), null)
-                }
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
@@ -219,6 +217,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun routeMain(request: WebResourceRequest): Boolean {
+        // Subframes (api.x.com, abs.twimg.com, Arkose) load normally. Returning
+        // false lets the WebView follow the login redirect itself, including
+        // Set-Cookie on the way to /home. Do not loadUrl() from here.
         if (!request.isForMainFrame) return false
         val url = NavigationPolicy.navigationTarget(request.url?.toString()) ?: return true
         return when (NavigationPolicy.decideNavigation(url)) {
@@ -521,11 +522,10 @@ class MainActivity : ComponentActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         try {
             // Origin rules are scheme + host, not a path glob. "https://x.com/*"
-            // throws, the catch below used to swallow it, and the spoof never
-            // ran before X's own scripts.
+            // throws and the catch below would skip the shim entirely.
             WebViewCompat.addDocumentStartJavaScript(
                 target,
-                Injector.documentStart(UserAgent.DESKTOP, readAsset("xvt-shim.js")),
+                Injector.documentStart(readAsset("xvt-shim.js")),
                 NavigationPolicy.documentStartOrigins()
             )
         } catch (err: Exception) {

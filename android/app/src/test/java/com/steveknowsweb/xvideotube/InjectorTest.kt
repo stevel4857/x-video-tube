@@ -31,14 +31,14 @@ class InjectorTest {
     }
 
     @Test
-    fun documentStartSpoofsDesktopChromeAndSkipsTheShimOnLogin() {
+    fun documentStartSkipsTheShimOnLoginAndDoesNotRewriteNavigator() {
         val shim = "window.__xvtAndroidShim = true;"
-        val script = Injector.documentStart(UserAgent.DESKTOP, shim)
-        assertTrue(script.contains(UserAgent.DESKTOP))
-        assertTrue(script.contains("mobile: false"))
-        assertTrue(script.contains("platform: \"Windows\""))
-        assertTrue(script.contains("Google Chrome"))
-        assertFalse(script.contains("Android WebView"))
+        val script = Injector.documentStart(shim)
+        assertFalse(script.contains("Windows"))
+        assertFalse(script.contains("Win32"))
+        assertFalse(script.contains("userAgentData"))
+        assertFalse(script.contains("mobile: false"))
+        assertFalse(script.contains("navigator"))
         val guardAt = script.indexOf("/i/flow/")
         val shimAt = script.indexOf(shim)
         assertTrue(guardAt >= 0)

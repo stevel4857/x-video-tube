@@ -1,6 +1,16 @@
-/* Phone layout for the extension UI. Loaded after content.css.
+/* Phone and tablet layout for the extension UI. Loaded after content.css.
+   Mobile x.com is the same React page as desktop: article[data-testid="tweet"]
+   and video. These rules only restyle the extension chrome (grid, Watch Stage,
+   chips, buttons). The login flow does not receive this file.
    The player offsets stay in CSS variables so portrait and landscape
    can change the bars without fighting content.css's 56px / 76px rules. */
+
+/* Touch screens never hover, so the play glyph stays visible without the dim overlay. */
+.xvt-card .xvt-thumb-play,
+.xvt-card:hover .xvt-thumb-play {
+  opacity: 1;
+  background: transparent;
+}
 
 :root {
   --xvt-stage-top: 56px;
@@ -152,9 +162,10 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   }
   .xvt-card-title { font-size: 16px; }
 
+  /* X's mobile bottom tab bar plus the compose button sit in the lower right. */
   #xvt-fab {
     right: 12px;
-    bottom: 16px;
+    bottom: 132px;
     width: 72px;
     height: 72px;
   }
@@ -249,5 +260,5 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   .xvt-watch-avatar { width: 32px; height: 32px; }
 
   #xvt-comments-drawer { height: min(78vh, 320px); }
-  #xvt-fab { width: 56px; height: 56px; bottom: 8px; }
+  #xvt-fab { width: 56px; height: 56px; bottom: 72px; right: 12px; }
 }
