@@ -52,5 +52,12 @@ class ProjectLayoutTest {
         assertTrue(mobile.contains("orientation: landscape"))
         assertTrue(mobile.contains("#xvt-comments-drawer"))
         assertTrue(mobile.contains("#xvt-theater-bar"))
+        val mediaAt = mobile.indexOf("@media")
+        assertTrue(mediaAt > 0)
+        assertTrue(mobile.indexOf("#xvt-theater-bar") < mediaAt)
+        assertTrue(mobile.indexOf("overflow-x: auto") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-bar-spacer") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-theater-title") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-comments-btn") < mediaAt)
     }
 }
