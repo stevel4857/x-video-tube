@@ -12,7 +12,8 @@
  *        feed is not jumped to the top — that scroll recycles lower posts;
  *      * if X has recycled it out of the DOM, we open the post's permalink
  *        (/handle/status/id) and enter Theater Mode there.
- *  - "Back to Video Grid" returns to the grid (history.back() if we navigated).
+ *  - "Back to Video Grid" returns straight to the feed Watch Stage was opened
+ *    from, including after Autoplay or Next/Prev moved through other posts.
  */
 (() => {
   "use strict";
@@ -1037,11 +1038,25 @@
       switchWatchTo(entry, article);
       return;
     }
-    // Otherwise open the target post's page in Watch Stage.
-    const from = theaterFrom || (currentStatusId() ? null : location.href);
-    ssSet(SS_PENDING, { id: entry.id, url: entry.url, from: from || location.href });
-    if (!theaterFrom && !currentStatusId()) saveGridForReturn();
-    location.assign(entry.url + (entry.url.includes("?") ? "&" : "?") + "xvt=theater");
+    // Next post isn't mounted. Replace the current watch page when we are
+    // already on a permalink so Autoplay doesn't stack a history entry per video.
+    openWatchPermalink(entry.url, { id: entry.id, queueHop: true });
+  }
+
+  function openWatchPermalink(targetUrl, opts) {
+    const plan = queuePermalinkPlan({
+      theaterFrom,
+      pageUrl: location.href,
+      onStatusPage: !!currentStatusId(),
+      targetUrl,
+      queueHop: !!(opts && opts.queueHop)
+    });
+    ssSet(SS_PENDING, { id: opts.id, url: targetUrl, from: plan.from });
+    if (opts.comments) ssSet(SS_COMMENTS, true);
+    if (plan.saveGrid) saveGridForReturn();
+    if (opts.resume) savePlaybackForResume();
+    if (plan.method === "replace") location.replace(plan.url);
+    else location.assign(plan.url);
   }
 
   function switchWatchTo(entry, article) {
@@ -1057,10 +1072,7 @@
     lastPosterClick = 0;
     const live = revealTheaterArticle(article);
     if (!live || !live.isConnected) {
-      const from = theaterFrom || (currentStatusId() ? null : location.href);
-      ssSet(SS_PENDING, { id: entry.id, url: entry.url, from: from || location.href });
-      if (!theaterFrom && !currentStatusId()) saveGridForReturn();
-      location.assign(entry.url + (entry.url.includes("?") ? "&" : "?") + "xvt=theater");
+      openWatchPermalink(entry.url, { id: entry.id, queueHop: true });
       return;
     }
     markTheaterTarget(live);
@@ -1333,11 +1345,7 @@
     if (!onStatusPageForTheater()) {
       const url = currentPostUrl();
       if (!url) return;
-      ssSet(SS_PENDING, { id: theaterId, url, from: theaterFrom || location.href });
-      ssSet(SS_COMMENTS, true);
-      if (!theaterFrom) saveGridForReturn();
-      savePlaybackForResume();
-      location.assign(url + "?xvt=theater");
+      openWatchPermalink(url, { id: theaterId, queueHop: false, comments: true, resume: true });
       return;
     }
     commentsOpen = true;
@@ -1721,6 +1729,64 @@
     }
     return "retarget";
   }
+
+  function isStatusUrl(url) {
+    if (!url) return false;
+    try {
+      const path = new URL(String(url), "https://x.com").pathname;
+      return /(?:^|\/)status(?:es)?\/\d+/.test(path);
+    } catch { return false; }
+  }
+
+  // The feed, profile, or search page Watch Stage was opened from.
+  // A /status/ permalink is never a return target.
+  function gridReturnUrl(url) {
+    if (!url || isStatusUrl(url)) return null;
+    try {
+      const u = new URL(String(url), "https://x.com");
+      u.searchParams.delete("xvt");
+      u.hash = "";
+      return u.toString();
+    } catch { return null; }
+  }
+
+  function rememberGridUrl(currentFrom, pageUrl) {
+    return gridReturnUrl(currentFrom) || gridReturnUrl(pageUrl);
+  }
+
+  function theaterPermalink(url) {
+    const base = String(url || "").split("#")[0];
+    if (!base) return base;
+    if (/[?&]xvt=theater(?:&|$)/.test(base)) return base;
+    return base + (base.includes("?") ? "&" : "?") + "xvt=theater";
+  }
+
+  // Queue hops that are already on a post page replace the current history
+  // entry. The first leave from the grid still pushes one entry, so the
+  // saved feed stays underneath. `from` is always that feed, never a status URL.
+  function queuePermalinkPlan(state) {
+    const from = rememberGridUrl(state && state.theaterFrom, state && state.pageUrl);
+    const onStatus = !!(state && state.onStatusPage);
+    const queueHop = !!(state && state.queueHop) && onStatus;
+    return {
+      method: queueHop ? "replace" : "assign",
+      url: theaterPermalink(state && state.targetUrl),
+      from,
+      saveGrid: !(state && gridReturnUrl(state.theaterFrom)) && !!from && !onStatus
+    };
+  }
+
+  // Back to Video Grid. A saved feed URL is loaded directly. history.back()
+  // only when this watch page is a single hop and there is no saved feed —
+  // Autoplay used to push a history entry per video, and back() walked them.
+  function exitTheaterPlan(state) {
+    const from = gridReturnUrl(state && state.from);
+    if (state && state.onPermalink && from) return { method: "replace", url: from };
+    if (state && state.onPermalink && !from && state.historyLength > 1 && state.referrerSameHost) {
+      return { method: "back", url: null };
+    }
+    return { method: "stay", url: null };
+  }
   /* WATCH_STAGE_POLICY_END */
 
   function clearStage() {
@@ -2048,9 +2114,7 @@
       if (!live) {
         // Scrolling the post into view recycled it. Open the permalink instead
         // of staging a detached node, which reloads forever.
-        ssSet(SS_PENDING, { id: item.id, url: item.url, from: location.href });
-        saveGridForReturn();
-        location.assign(item.url + (item.url.includes("?") ? "&" : "?") + "xvt=theater");
+        openWatchPermalink(item.url, { id: item.id, queueHop: false });
         return;
       }
       // Same user gesture: unmute + play synchronously.
@@ -2060,9 +2124,7 @@
       return;
     }
     // The post was recycled out of X's virtualized DOM: open its permalink.
-    ssSet(SS_PENDING, { id: item.id, url: item.url, from: location.href });
-    saveGridForReturn();
-    location.assign(item.url + (item.url.includes("?") ? "&" : "?") + "xvt=theater");
+    openWatchPermalink(item.url, { id: item.id, queueHop: false });
   }
 
   function enterTheaterHere(article) {
@@ -2090,7 +2152,7 @@
       // Open the drawer once the status page is showing this post.
       setTimeout(() => { if (mode === "theater") openComments(); }, 1200);
     }
-    theaterFrom = pending.from || null;
+    theaterFrom = gridReturnUrl(pending.from);
     mode = "theater";
     lastPosterClick = 0;
     const link = theaterBar.querySelector("a");
@@ -2158,21 +2220,36 @@
   function exitTheater() {
     const from = theaterFrom;
     const onPermalink = !!currentStatusId();
+    let referrerSameHost = false;
+    try { referrerSameHost = !!(document.referrer && document.referrer.includes(location.hostname)); } catch { /* ignore */ }
+    const plan = exitTheaterPlan({
+      onPermalink,
+      from,
+      historyLength: history.length,
+      referrerSameHost
+    });
     leaveTheaterUI();
     theaterFrom = null;
-    if (onPermalink && from) {
-      // We navigated here from the grid; go back to that feed and restore the grid.
+    if (plan.method === "replace" || plan.method === "assign") {
+      // Load the saved feed directly. history.back() would stop on the previous
+      // autoplayed video, because each of those used to push its own entry.
+      // replace() also drops the watch page, so the browser Back button does
+      // not walk back into it. X may handle this as a full load or as an SPA
+      // route change; SS_RESTORE covers both.
       const restore = ssGet(SS_RESTORE);
-      if (restore) ssSet(SS_RESTORE, { path: new URL(from, location.href).pathname, items: restore.items });
-      if (history.length > 1) history.back();
-      else location.assign(from);
-      // If X handles back() as an SPA navigation, our route watcher restores the grid.
+      if (restore) {
+        let path = null;
+        try { path = new URL(plan.url, location.href).pathname; } catch { path = null; }
+        ssSet(SS_RESTORE, { path, items: restore.items });
+      }
+      if (plan.method === "replace") location.replace(plan.url);
+      else location.assign(plan.url);
       setTimeout(() => { restoreGridIfNeeded(); applyVisibility(); }, 1200);
       return;
     }
-    if (onPermalink && history.length > 1 && document.referrer.includes(location.hostname)) {
+    if (plan.method === "back") {
       history.back();
-      setTimeout(applyVisibility, 800);
+      setTimeout(() => { restoreGridIfNeeded(); applyVisibility(); }, 1200);
       return;
     }
     mode = "grid";

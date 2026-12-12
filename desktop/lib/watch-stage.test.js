@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan };"
   )();
 }
 
@@ -223,6 +223,153 @@ test("watch-stage entry does not jump the timeline or force layout while marks a
   assert.equal(content.includes("function tryPlay("), false);
   assert.equal(content.includes("function stageThePlayer("), false);
   assert.equal(content.includes("function expandTheaterPlayer("), false);
+});
+
+test("autoplay and next return to the original grid instead of the previous video", () => {
+  const grid = "https://x.com/stevenknowsweb";
+  const videos = [
+    "https://x.com/stevenknowsweb/status/101",
+    "https://x.com/stevenknowsweb/status/102",
+    "https://x.com/stevenknowsweb/status/103"
+  ];
+  let theaterFrom = null;
+  let pageUrl = grid;
+  let onStatus = false;
+  const history = [grid];
+
+  videos.forEach((target, i) => {
+    const plan = policy.queuePermalinkPlan({
+      theaterFrom,
+      pageUrl,
+      onStatusPage: onStatus,
+      targetUrl: target,
+      queueHop: i > 0
+    });
+    assert.equal(plan.from, grid, "grid url on hop " + i);
+    assert.equal(policy.isStatusUrl(plan.from), false, "from is a post on hop " + i);
+    assert.equal(plan.url, target + "?xvt=theater");
+    if (i === 0) {
+      assert.equal(plan.method, "assign");
+      assert.equal(plan.saveGrid, true);
+      history.push(plan.url);
+    } else {
+      assert.equal(plan.method, "replace");
+      assert.equal(plan.saveGrid, false);
+      history[history.length - 1] = plan.url;
+    }
+    theaterFrom = plan.from;
+    pageUrl = plan.url;
+    onStatus = true;
+  });
+
+  assert.deepEqual(history, [grid, videos[2] + "?xvt=theater"]);
+  const exit = policy.exitTheaterPlan({
+    onPermalink: true,
+    from: theaterFrom,
+    historyLength: 9,
+    referrerSameHost: true
+  });
+  assert.deepEqual(exit, { method: "replace", url: grid });
+});
+
+test("theaterFrom stays the original grid across queue hops", () => {
+  const grids = [
+    "https://x.com/home",
+    "https://x.com/search?q=from%3Astevenknowsweb+filter%3Anative_video&f=live"
+  ];
+  for (const grid of grids) {
+    let from = policy.rememberGridUrl(null, grid);
+    assert.equal(policy.isStatusUrl(from), false, grid);
+    for (const status of [
+      "https://x.com/stevenknowsweb/status/201",
+      "https://x.com/stevenknowsweb/status/202?xvt=theater",
+      "https://twitter.com/stevenknowsweb/status/203"
+    ]) {
+      from = policy.rememberGridUrl(from, status);
+      assert.equal(policy.isStatusUrl(from), false, status);
+      assert.equal(new URL(from).pathname, new URL(grid).pathname, grid);
+    }
+    assert.equal(policy.gridReturnUrl(from), from);
+  }
+  assert.equal(policy.gridReturnUrl("https://x.com/home?xvt=theater"), "https://x.com/home");
+  assert.equal(policy.gridReturnUrl("https://x.com/a/status/1"), null);
+  assert.equal(policy.rememberGridUrl("https://x.com/a/status/1", "https://x.com/b/status/2"), null);
+});
+
+test("exit goes straight to a saved feed and only uses back with no feed url", () => {
+  assert.deepEqual(policy.exitTheaterPlan({
+    onPermalink: true,
+    from: "https://x.com/home",
+    historyLength: 6,
+    referrerSameHost: true
+  }), { method: "replace", url: "https://x.com/home" });
+
+  const statusFrom = policy.exitTheaterPlan({
+    onPermalink: true,
+    from: "https://x.com/stevenknowsweb/status/102?xvt=theater",
+    historyLength: 6,
+    referrerSameHost: true
+  });
+  assert.equal(statusFrom.method, "back");
+  assert.equal(statusFrom.url, null);
+
+  assert.deepEqual(policy.exitTheaterPlan({
+    onPermalink: false,
+    from: "https://x.com/home",
+    historyLength: 4,
+    referrerSameHost: true
+  }), { method: "stay", url: null });
+
+  assert.equal(policy.exitTheaterPlan({
+    onPermalink: true,
+    from: null,
+    historyLength: 2,
+    referrerSameHost: true
+  }).method, "back");
+  assert.equal(policy.exitTheaterPlan({
+    onPermalink: true,
+    from: null,
+    historyLength: 2,
+    referrerSameHost: false
+  }).method, "stay");
+});
+
+test("queue hops replace history and the first leave from the grid does not", () => {
+  const fromFeed = policy.queuePermalinkPlan({
+    theaterFrom: null,
+    pageUrl: "https://x.com/home",
+    onStatusPage: false,
+    targetUrl: "https://x.com/a/status/1",
+    queueHop: true
+  });
+  assert.equal(fromFeed.method, "assign");
+  assert.equal(fromFeed.from, "https://x.com/home");
+  assert.equal(fromFeed.saveGrid, true);
+
+  const hop = policy.queuePermalinkPlan({
+    theaterFrom: "https://x.com/home",
+    pageUrl: "https://x.com/a/status/1?xvt=theater",
+    onStatusPage: true,
+    targetUrl: "https://x.com/b/status/2",
+    queueHop: true
+  });
+  assert.equal(hop.method, "replace");
+  assert.equal(hop.from, "https://x.com/home");
+  assert.equal(hop.saveGrid, false);
+
+  const go = fnBody(content, "goQueue");
+  const switched = fnBody(content, "switchWatchTo");
+  const exit = fnBody(content, "exitTheater");
+  assert.match(go, /queueHop:\s*true/);
+  assert.doesNotMatch(go, /location\.assign\s*\(/);
+  assert.doesNotMatch(switched, /location\.assign\s*\(/);
+  assert.match(switched, /queueHop:\s*true/);
+  assert.match(fnBody(content, "openWatchPermalink"), /queuePermalinkPlan\s*\(/);
+  assert.match(fnBody(content, "openWatchPermalink"), /location\.replace\s*\(/);
+  assert.match(exit, /exitTheaterPlan\s*\(/);
+  assert.match(exit, /location\.replace\s*\(/);
+  assert.doesNotMatch(exit, /history\.length\s*>\s*1/);
+  assert.match(fnBody(content, "enterTheaterFromPermalink"), /gridReturnUrl\s*\(/);
 });
 
 test("stage target is a data attribute so X replacing className cannot drop it", () => {
