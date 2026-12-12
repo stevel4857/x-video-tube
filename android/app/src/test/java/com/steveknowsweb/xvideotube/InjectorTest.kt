@@ -47,4 +47,13 @@ class InjectorTest {
         assertTrue(script.contains("if ("))
         assertTrue(Injector.scriptWrapper("throw new Error('nope')").contains("X Video Tube"))
     }
+
+    @Test
+    fun removeGridDropsOverlayNodesAndTheaterClasses() {
+        val js = Injector.removeGrid()
+        assertTrue(js.contains("xvt-overlay-on"))
+        assertTrue(js.contains("xvt-theater"))
+        assertTrue(js.contains("[id^='xvt-']"))
+        assertTrue(js.contains(".remove()"))
+    }
 }

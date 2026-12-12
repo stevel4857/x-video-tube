@@ -24,8 +24,8 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.js"))
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
-        assertTrue(gradle.contains("versionName = \"1.5.3\""))
-        assertTrue(gradle.contains("versionCode = 153"))
+        assertTrue(gradle.contains("versionName = \"1.5.4\""))
+        assertTrue(gradle.contains("versionCode = 154"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
@@ -52,5 +52,12 @@ class ProjectLayoutTest {
         assertTrue(mobile.contains("orientation: landscape"))
         assertTrue(mobile.contains("#xvt-comments-drawer"))
         assertTrue(mobile.contains("#xvt-theater-bar"))
+        val mediaAt = mobile.indexOf("@media")
+        assertTrue(mediaAt > 0)
+        assertTrue(mobile.indexOf("#xvt-theater-bar") < mediaAt)
+        assertTrue(mobile.indexOf("overflow-x: auto") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-bar-spacer") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-theater-title") < mediaAt)
+        assertTrue(mobile.indexOf(".xvt-comments-btn") < mediaAt)
     }
 }

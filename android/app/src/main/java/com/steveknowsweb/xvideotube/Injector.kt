@@ -55,4 +55,21 @@ object Injector {
     fun scriptWrapper(source: String): String {
         return "(function(){try{\n$source\n}catch(e){console.error('X Video Tube', e && e.stack ? e.stack : e);}})();"
     }
+
+    /**
+     * Drops the grid nodes content.js already inserted. content.js keeps a
+     * timer that would put them back, so the WebView still reloads after this
+     * when the page has become a logged-out or login screen.
+     */
+    fun removeGrid(): String {
+        return """
+            (function(){
+              var root = document.documentElement;
+              if (!root) return;
+              root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active");
+              var nodes = root.querySelectorAll("[id^='xvt-']");
+              for (var i = nodes.length - 1; i >= 0; i--) nodes[i].remove();
+            })();
+        """.trimIndent()
+    }
 }

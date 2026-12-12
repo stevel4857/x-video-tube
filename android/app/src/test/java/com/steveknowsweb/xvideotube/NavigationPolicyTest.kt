@@ -156,6 +156,66 @@ class NavigationPolicyTest {
     }
 
     @Test
+    fun loggedOutLandingAndLoginScreensStayUncovered() {
+        val guest = "guest_id=v1%3A170000; ct0=csrf; gt=111; personalization_id=abc"
+        val loggedOutUrls = listOf(
+            "https://x.com",
+            "https://x.com/",
+            "https://x.com/home",
+            "https://twitter.com/home",
+            "https://x.com/explore"
+        )
+        for (url in loggedOutUrls) {
+            assertTrue(url, NavigationPolicy.shouldInjectContent(url))
+            assertFalse(url, NavigationPolicy.shouldShowGrid(url, null))
+            assertFalse(url, NavigationPolicy.shouldShowGrid(url, ""))
+            assertFalse(url, NavigationPolicy.shouldShowGrid(url, guest))
+            assertFalse(url, NavigationPolicy.hasXSession(guest))
+        }
+        val session = "ct0=csrf; auth_token=abc123; twid=u%3D44196397"
+        val loginUrls = listOf(
+            "https://x.com/i/flow/login",
+            "https://x.com/i/flow/signup",
+            "https://x.com/login",
+            "https://x.com/signup",
+            "https://x.com/account/access",
+            "https://twitter.com/i/flow/login"
+        )
+        for (url in loginUrls) {
+            assertFalse(url, NavigationPolicy.shouldInjectContent(url))
+            assertFalse(url, NavigationPolicy.shouldShowGrid(url, session))
+        }
+    }
+
+    @Test
+    fun signedInSessionUsesAuthTokenOrTwidAndThenShowsTheGrid() {
+        assertTrue(NavigationPolicy.hasXSession("auth_token=abc123"))
+        assertTrue(NavigationPolicy.hasXSession("ct0=csrf; auth_token=abc123; guest_id=v1%3A1"))
+        assertTrue(NavigationPolicy.hasXSession("twid=u%3D44196397"))
+        assertTrue(NavigationPolicy.hasXSession("twid=\"u%3D42\""))
+        assertTrue(NavigationPolicy.hasXSession("twid=u=42"))
+        assertFalse(NavigationPolicy.hasXSession(null))
+        assertFalse(NavigationPolicy.hasXSession("auth_token="))
+        assertFalse(NavigationPolicy.hasXSession("auth_token=; twid="))
+        assertFalse(NavigationPolicy.hasXSession("ct0=only-a-guest"))
+        assertFalse(NavigationPolicy.hasXSession("guest_id=v1%3A1; gt=9"))
+        assertFalse(NavigationPolicy.hasXSession("not_auth_token=abc123"))
+        assertFalse(NavigationPolicy.hasXSession("twid=u%3D"))
+        assertFalse(NavigationPolicy.hasXSession("twid=guest"))
+        assertEquals("abc123", NavigationPolicy.cookieValue("auth_token=abc123; twid=u%3D1", "auth_token"))
+
+        val authOnly = "auth_token=abc123"
+        val twidOnly = "guest_id=v1%3A1; twid=u%3D99"
+        for (cookies in listOf(authOnly, twidOnly)) {
+            assertTrue(cookies, NavigationPolicy.shouldShowGrid("https://x.com/home", cookies))
+            assertTrue(cookies, NavigationPolicy.shouldShowGrid("https://x.com/", cookies))
+            assertTrue(cookies, NavigationPolicy.shouldShowGrid("https://twitter.com/explore", cookies))
+            assertFalse(cookies, NavigationPolicy.shouldShowGrid("https://x.com/i/flow/login", cookies))
+            assertFalse(cookies, NavigationPolicy.shouldShowGrid("https://example.com/", cookies))
+        }
+    }
+
+    @Test
     fun googleIntentUrlsStayInsideAsHttps() {
         val intent = "intent://accounts.google.com/o/oauth2/v2/auth?client_id=1#Intent;scheme=https;package=com.google.android.gms;end"
         assertEquals(

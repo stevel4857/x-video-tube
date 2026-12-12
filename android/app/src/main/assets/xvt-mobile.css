@@ -78,6 +78,53 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   bottom: calc(var(--xvt-stage-bottom) + 12px);
 }
 
+/* Watch Stage top bar. content.css gives this row no horizontal scroll and a
+   flex spacer, so on a tablet Comments sits past the right edge. This file is
+   Android-only, so the row stays usable at every width, not only under 1000px. */
+#xvt-theater-bar,
+html.xvt-theater #xvt-theater-bar {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: var(--xvt-stage-top);
+  min-height: 48px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+#xvt-theater-bar::-webkit-scrollbar { display: none; }
+#xvt-theater-bar .xvt-btn,
+#xvt-theater-bar .xvt-pin-toggle,
+#xvt-theater-bar .xvt-comments-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+#xvt-theater-bar .xvt-theater-title {
+  flex: 0 1 9rem;
+  min-width: 0;
+  max-width: 9rem;
+  margin-right: 0;
+}
+#xvt-theater-bar .xvt-theater-title-text {
+  max-width: 7rem;
+  min-width: 0;
+}
+/* flex-basis 0 and no shrink: leftover space is absorbed, but the spacer's
+   minimum is zero so it cannot shove Comments off the screen. */
+#xvt-theater-bar .xvt-bar-spacer {
+  flex: 1 0 0px;
+  width: 0;
+  min-width: 0;
+}
+#xvt-theater-bar .xvt-hint { display: none; }
+
 @media (max-width: 1000px) {
   :root {
     --xvt-stage-top: 56px;
@@ -169,28 +216,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
     width: 72px;
     height: 72px;
   }
-
-  #xvt-theater-bar,
-  html.xvt-theater #xvt-theater-bar {
-    height: var(--xvt-stage-top);
-    min-height: 48px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 6px;
-    padding: 0 8px;
-    scrollbar-width: none;
-  }
-  #xvt-theater-bar::-webkit-scrollbar { display: none; }
-  #xvt-theater-bar .xvt-btn,
-  #xvt-theater-bar .xvt-pin-toggle {
-    flex: 0 0 auto;
-    min-height: 40px;
-    padding: 8px 10px;
-    font-size: 13px;
-  }
-  .xvt-bar-spacer { display: none; }
-  .xvt-theater-title { flex: 0 0 auto; max-width: 46vw; }
-  .xvt-theater-title-text { max-width: 28vw; }
 
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
