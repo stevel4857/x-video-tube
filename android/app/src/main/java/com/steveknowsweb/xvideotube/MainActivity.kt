@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
         installDocumentStart(target)
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                return routeMain(request)
+                return routeMain(view, request)
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -216,16 +216,24 @@ class MainActivity : ComponentActivity() {
         target.webChromeClient = shellChrome()
     }
 
-    private fun routeMain(request: WebResourceRequest): Boolean {
+    private fun routeMain(view: WebView, request: WebResourceRequest): Boolean {
         // Subframes (api.x.com, abs.twimg.com, Arkose) load normally. Returning
-        // false lets the WebView follow the login redirect itself, including
-        // Set-Cookie on the way to /home. Do not loadUrl() from here.
+        // false lets the WebView follow an http(s) login redirect itself,
+        // including Set-Cookie on the way to /home. Do not loadUrl() an http
+        // URL from here. intent:// is the exception: the WebView must not see
+        // that URL, or Android opens com.twitter.android.
         if (!request.isForMainFrame) return false
-        val url = NavigationPolicy.navigationTarget(request.url?.toString()) ?: return true
-        return when (NavigationPolicy.decideNavigation(url)) {
+        val raw = request.url?.toString() ?: return true
+        val target = NavigationPolicy.navigationTarget(raw) ?: return true
+        if (loadIntentInApp(view, raw, target)) return true
+        return when (NavigationPolicy.decideNavigation(target)) {
             NavigationPolicy.Decision.ALLOW -> false
             NavigationPolicy.Decision.EXTERNAL -> {
-                openExternal(url)
+                // A script or a redirect (Home loading x.com, which then bounces
+                // at the official app) has no tap. Leave the current page up.
+                if (NavigationPolicy.shouldOpenExternally(target, request.hasGesture(), request.isRedirect)) {
+                    openExternal(target)
+                }
                 true
             }
             NavigationPolicy.Decision.IGNORE -> true
@@ -334,7 +342,7 @@ class MainActivity : ComponentActivity() {
         val popup = Popup(popupView, dialog)
         popupView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                return routePopup(request, popup)
+                return routePopup(view, request, popup)
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -377,21 +385,24 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun routePopup(request: WebResourceRequest, popup: Popup): Boolean {
+    private fun routePopup(view: WebView, request: WebResourceRequest, popup: Popup): Boolean {
         if (!request.isForMainFrame) return false
-        val url = NavigationPolicy.navigationTarget(request.url?.toString()) ?: return true
+        val raw = request.url?.toString() ?: return true
+        val url = NavigationPolicy.navigationTarget(raw) ?: return true
         if (NavigationPolicy.isBlankUrl(url)) return false
         if (popup.role == null) popup.role = NavigationPolicy.popupRole(url)
         if (popup.role == NavigationPolicy.PopupRole.AUTH && NavigationPolicy.shouldReturnAuthToMain(url)) {
             // Commit this navigation. Cancelling it drops the Set-Cookie on
             // X's callback, and loading that URL again in the main WebView
-            // spends a one-time code and bounces back to login.
+            // spends a one-time code and bounces back to login. An intent://
+            // URL is not that callback: load the https target instead.
+            if (loadIntentInApp(view, raw, url)) return true
             return false
         }
         return when (NavigationPolicy.decideWindowOpen(url)) {
             NavigationPolicy.WindowOpen.AUTH_POPUP -> {
                 popup.role = NavigationPolicy.PopupRole.AUTH
-                false
+                if (loadIntentInApp(view, raw, url)) true else false
             }
             NavigationPolicy.WindowOpen.MAIN_WINDOW -> {
                 persistCookies()
@@ -400,12 +411,24 @@ class MainActivity : ComponentActivity() {
                 true
             }
             NavigationPolicy.WindowOpen.EXTERNAL -> {
-                openExternal(url)
+                if (NavigationPolicy.shouldOpenExternally(url, request.hasGesture(), request.isRedirect)) {
+                    openExternal(url)
+                }
                 popup.dialog.dismiss()
                 true
             }
             NavigationPolicy.WindowOpen.DENY -> true
         }
+    }
+
+    /**
+     * Replace an intent:// navigation with its in-app https URL. Returning
+     * false would let the WebView hand the intent to the package resolver.
+     */
+    private fun loadIntentInApp(view: WebView, raw: String, target: String): Boolean {
+        if (!NavigationPolicy.shouldLoadRewrittenIntent(raw, target)) return false
+        view.loadUrl(target)
+        return true
     }
 
     private fun handoffAuth(popup: Popup) {
@@ -427,6 +450,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openExternal(url: String) {
+        // ACTION_VIEW on x.com, twitter.com, *.app.link, or an intent for
+        // com.twitter.android is what flips the tablet into the official X app.
+        if (!NavigationPolicy.isExternalBrowserUrl(url)) {
+            Log.w(TAG, "Refusing to hand off ${NavigationPolicy.hostnameOf(url).ifEmpty { "a non-http url" }}")
+            return
+        }
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (err: ActivityNotFoundException) {

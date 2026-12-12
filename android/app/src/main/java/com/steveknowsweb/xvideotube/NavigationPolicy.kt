@@ -18,6 +18,12 @@ import java.net.URLDecoder
  * shim) is injected only on https://x.com and https://twitter.com, and not
  * on the login / challenge paths. The shim sets chrome.runtime.id, which
  * X's login treats as a tampered browser.
+ *
+ * x.com on a phone that has the official X app installed will redirect, or
+ * navigate an intent, at com.twitter.android. Those handoffs (Branch links,
+ * store listings, twitter://, x://, market://, and intent:// aimed at that
+ * package) are ignored. A real tap on an ordinary http(s) link can still
+ * open in the browser. A redirect or a script navigation cannot.
  */
 object NavigationPolicy {
     const val START_URL = "https://x.com"
@@ -48,6 +54,16 @@ object NavigationPolicy {
         "funcaptcha.com",
         "recaptcha.net",
         "hcaptcha.com"
+    )
+
+    private const val X_APP_PACKAGE = "com.twitter.android"
+
+    /** Play / App Store listings. Any subdomain counts, the apex does too. */
+    private val STORE_HOSTS = listOf(
+        "play.google.com",
+        "market.android.com",
+        "apps.apple.com",
+        "itunes.apple.com"
     )
 
     private val LOGIN_EXACT = listOf("/login", "/logout", "/signup")
@@ -162,8 +178,10 @@ object NavigationPolicy {
     }
 
     /**
-     * intent:// links from Google sign-in become the https URL they carry.
-     * A non-http intent is dropped instead of leaving the WebView.
+     * intent:// links become the https URL they carry when that URL stays in
+     * the app. An intent aimed at [X_APP_PACKAGE] never becomes an external
+     * launch: an in-app fallback such as https://x.com is returned so the
+     * WebView can load it, and a missing or store fallback is dropped.
      * Any other string is returned unchanged, including blank.
      */
     fun navigationTarget(url: String?): String? {
@@ -173,9 +191,72 @@ object NavigationPolicy {
         return unwrapIntent(trimmed)
     }
 
+    /**
+     * Branch, store, and custom-scheme links that Android resolves to the
+     * official X app or a store listing. t.co is not one of these.
+     */
+    fun isAppHandoffUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val trimmed = url.trim()
+        if (trimmed.startsWith("intent:", ignoreCase = true)) {
+            val params = intentParams(trimmed)
+            if (intentTargetsXApp(params)) return true
+            val fallback = intentFallback(params)
+            if (fallback != null && isHttpUrl(fallback) && isHandoffHost(hostnameOf(fallback))) return true
+            val synthesized = httpFromIntent(trimmed, params)
+            return synthesized != null && isHandoffHost(hostnameOf(synthesized))
+        }
+        return try {
+            val uri = URI(trimmed)
+            when (uri.scheme?.lowercase()) {
+                "http", "https" -> isHandoffHost(uri.host)
+                "twitter", "x", "market" -> true
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * The WebView must load [target] itself. Returning false from
+     * shouldOverrideUrlLoading would let it dispatch the original intent://
+     * URL, and Android would open com.twitter.android when that app is installed.
+     */
+    fun shouldLoadRewrittenIntent(raw: String?, target: String?): Boolean {
+        if (raw.isNullOrBlank() || target.isNullOrBlank()) return false
+        if (!raw.trim().startsWith("intent:", ignoreCase = true)) return false
+        if (isAppHandoffUrl(target) || !isInAppUrl(target)) return false
+        return raw.trim() != target
+    }
+
+    /**
+     * True only for a tap on an ordinary http(s) page. Redirects and script
+     * navigations are not taps. X, Twitter, t.co, and app-handoff links never
+     * qualify, so they cannot be passed to ACTION_VIEW.
+     */
+    fun shouldOpenExternally(url: String?, hasGesture: Boolean, isRedirect: Boolean): Boolean {
+        if (!hasGesture || isRedirect) return false
+        return isExternalBrowserUrl(url)
+    }
+
+    /**
+     * A plain http(s) URL that may be given to ACTION_VIEW. intent:// strings
+     * are refused even when they unwrap to an external page, so the package
+     * resolver never sees them. x.com and app-handoff hosts are refused too.
+     */
+    fun isExternalBrowserUrl(url: String?): Boolean {
+        if (url.isNullOrBlank() || isAppHandoffUrl(url)) return false
+        val trimmed = url.trim()
+        if (!isHttpUrl(trimmed)) return false
+        if (isHandoffHost(hostnameOf(trimmed)) || isXHost(hostnameOf(trimmed)) || isInAppUrl(trimmed)) return false
+        return decideNavigation(trimmed) == Decision.EXTERNAL
+    }
+
     fun decideNavigation(url: String?): Decision {
         if (url == null) return if (isInAppUrl(null)) Decision.ALLOW else Decision.IGNORE
         val target = navigationTarget(url) ?: return Decision.IGNORE
+        if (isAppHandoffUrl(target) || isHandoffHost(hostnameOf(target))) return Decision.IGNORE
         if (isInAppUrl(target)) return Decision.ALLOW
         return try {
             val scheme = URI(target).scheme?.lowercase()
@@ -234,22 +315,69 @@ object NavigationPolicy {
     }
 
     private fun unwrapIntent(url: String): String? {
-        val marker = url.indexOf("#Intent;")
-        val intentPart = if (marker >= 0) {
-            url.substring(marker + "#Intent;".length).substringBefore(";end")
-        } else {
-            ""
+        val params = intentParams(url)
+        val fallback = intentFallback(params)
+        if (intentTargetsXApp(params)) {
+            return firstInApp(fallback, httpFromIntent(url, params))
         }
-        val params = intentPart.split(';').map { it.trim() }.filter { it.isNotEmpty() }
-        val fallback = params.firstOrNull { it.startsWith("S.browser_fallback_url=") }
-            ?.removePrefix("S.browser_fallback_url=")
-            ?.let { decodeComponent(it) }
-        if (fallback != null && isHttpUrl(fallback)) return fallback
-        val scheme = params.firstOrNull { it.startsWith("scheme=") }?.removePrefix("scheme=")
+        if (fallback != null && isHttpUrl(fallback)) {
+            if (isHandoffHost(hostnameOf(fallback))) return null
+            return fallback
+        }
+        val synthesized = httpFromIntent(url, params) ?: return null
+        if (isHandoffHost(hostnameOf(synthesized))) return null
+        return synthesized
+    }
+
+    private fun firstInApp(vararg candidates: String?): String? {
+        for (candidate in candidates) {
+            if (candidate != null && isHttpUrl(candidate) && isInAppUrl(candidate) && !isHandoffHost(hostnameOf(candidate))) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    private fun intentTargetsXApp(params: List<String>): Boolean {
+        val pkg = intentValue(params, "package=")
+        if (pkg.equals(X_APP_PACKAGE, ignoreCase = true)) return true
+        val component = intentValue(params, "component=")
+        if (component != null && component.lowercase().startsWith(X_APP_PACKAGE)) return true
+        return when (intentValue(params, "scheme=")?.lowercase()) {
+            "twitter", "x", "market" -> true
+            else -> false
+        }
+    }
+
+    private fun intentParams(url: String): List<String> {
+        val marker = url.indexOf("#Intent;")
+        if (marker < 0) return emptyList()
+        val intentPart = url.substring(marker + "#Intent;".length).substringBefore(";end")
+        return intentPart.split(';').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun intentFallback(params: List<String>): String? {
+        return intentValue(params, "S.browser_fallback_url=")?.let { decodeComponent(it) }
+    }
+
+    private fun intentValue(params: List<String>, prefix: String): String? {
+        return params.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun httpFromIntent(url: String, params: List<String>): String? {
+        val scheme = intentValue(params, "scheme=")?.lowercase()
         if (scheme != "https" && scheme != "http") return null
         val hierarchical = url.substring("intent:".length).substringBefore("#")
         if (!hierarchical.startsWith("//")) return null
         return "$scheme:$hierarchical"
+    }
+
+    private fun isHandoffHost(hostname: String?): Boolean {
+        val host = hostname?.lowercase()?.trimEnd('.').orEmpty()
+        if (host.isEmpty()) return false
+        if (host == "app.link" || host.endsWith(".app.link")) return true
+        if (host == "bnc.lt" || host.endsWith(".bnc.lt")) return true
+        return STORE_HOSTS.any { host == it || host.endsWith(".$it") }
     }
 
     private fun decodeComponent(value: String): String? {

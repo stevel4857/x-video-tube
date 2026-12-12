@@ -170,11 +170,105 @@ class NavigationPolicyTest {
         assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(fallback))
 
         val external = "intent://example.com/leave#Intent;scheme=https;end"
+        assertEquals("https://example.com/leave", NavigationPolicy.navigationTarget(external))
         assertEquals(NavigationPolicy.Decision.EXTERNAL, NavigationPolicy.decideNavigation(external))
         assertEquals(NavigationPolicy.WindowOpen.EXTERNAL, NavigationPolicy.decideWindowOpen(external))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl(external))
+        assertFalse(NavigationPolicy.shouldOpenExternally(external, hasGesture = true, isRedirect = false))
+        assertTrue(NavigationPolicy.isExternalBrowserUrl("https://example.com/leave"))
 
         assertEquals(NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation("intent:#Intent;scheme=android-app;package=com.google.android.gms;end"))
         assertEquals(NavigationPolicy.WindowOpen.DENY, NavigationPolicy.decideWindowOpen("intent:#Intent;scheme=android-app;end"))
+        assertFalse(NavigationPolicy.isAppHandoffUrl(intent))
+        assertTrue(NavigationPolicy.shouldLoadRewrittenIntent(intent, NavigationPolicy.navigationTarget(intent)))
+        assertFalse(NavigationPolicy.shouldOpenExternally(intent, hasGesture = true, isRedirect = false))
+    }
+
+    @Test
+    fun automaticRedirectsStayInTheAppUntilTheUserTaps() {
+        val external = "https://example.com/from-script"
+        assertEquals(NavigationPolicy.Decision.EXTERNAL, NavigationPolicy.decideNavigation(external))
+        assertFalse(NavigationPolicy.shouldOpenExternally(external, hasGesture = false, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldOpenExternally(external, hasGesture = false, isRedirect = true))
+        assertFalse(NavigationPolicy.shouldOpenExternally(external, hasGesture = true, isRedirect = true))
+        assertTrue(NavigationPolicy.shouldOpenExternally(external, hasGesture = true, isRedirect = false))
+        assertTrue(NavigationPolicy.shouldOpenExternally(NavigationPolicy.GITHUB_URL, hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldOpenExternally("https://x.com/home", hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldOpenExternally("https://twitter.com/home", hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldOpenExternally("https://mobile.x.com/", hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldOpenExternally("https://t.co/abc", hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl("https://x.com/home"))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl("https://twitter.com/home"))
+        assertTrue(NavigationPolicy.isExternalBrowserUrl(NavigationPolicy.GITHUB_URL))
+    }
+
+    @Test
+    fun appHandoffLinksNeverLeaveTheApp() {
+        val blocked = listOf(
+            "https://x.app.link/e/abc",
+            "https://twitter.app.link/home",
+            "https://foo.app.link/bar",
+            "https://app.link/open",
+            "https://bnc.lt/xyz",
+            "https://get.bnc.lt/xyz",
+            "https://play.google.com/store/apps/details?id=com.twitter.android",
+            "https://market.android.com/details?id=com.twitter.android",
+            "https://apps.apple.com/app/x/id333903271",
+            "https://itunes.apple.com/app/id333903271",
+            "twitter://user?screen_name=jack",
+            "x://user?screen_name=jack",
+            "market://details?id=com.twitter.android",
+            "intent://home#Intent;scheme=twitter;package=com.twitter.android;end",
+            "intent:#Intent;package=com.twitter.android;scheme=x;end"
+        )
+        for (url in blocked) {
+            assertEquals(url, NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation(url))
+            assertEquals(url, NavigationPolicy.WindowOpen.DENY, NavigationPolicy.decideWindowOpen(url))
+            assertFalse(url, NavigationPolicy.shouldOpenExternally(url, hasGesture = true, isRedirect = false))
+            assertFalse(url, NavigationPolicy.isExternalBrowserUrl(url))
+            assertTrue(url, NavigationPolicy.isAppHandoffUrl(url))
+        }
+        assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation("https://t.co/keep"))
+        assertFalse(NavigationPolicy.isAppHandoffUrl("https://t.co/keep"))
+        assertFalse(NavigationPolicy.isAppHandoffUrl("https://x.com/home"))
+        assertFalse(NavigationPolicy.isAppHandoffUrl("https://twitter.com/home"))
+    }
+
+    @Test
+    fun twitterPackageIntentsLoadXInsideOrAreDropped() {
+        val withXFallback = "intent://user?screen_name=jack#Intent;scheme=twitter;package=com.twitter.android;S.browser_fallback_url=https%3A%2F%2Fx.com%2Fjack;end"
+        assertEquals("https://x.com/jack", NavigationPolicy.navigationTarget(withXFallback))
+        assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(withXFallback))
+        assertEquals(NavigationPolicy.WindowOpen.MAIN_WINDOW, NavigationPolicy.decideWindowOpen(withXFallback))
+        assertTrue(NavigationPolicy.shouldLoadRewrittenIntent(withXFallback, NavigationPolicy.navigationTarget(withXFallback)))
+        assertTrue(NavigationPolicy.isAppHandoffUrl(withXFallback))
+        assertFalse(NavigationPolicy.shouldOpenExternally(withXFallback, hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl(withXFallback))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl("https://x.com/jack"))
+
+        val noFallback = "intent://timeline#Intent;scheme=twitter;package=com.twitter.android;end"
+        assertEquals(null, NavigationPolicy.navigationTarget(noFallback))
+        assertEquals(NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation(noFallback))
+        assertFalse(NavigationPolicy.shouldOpenExternally(noFallback, hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.shouldLoadRewrittenIntent(noFallback, NavigationPolicy.navigationTarget(noFallback)))
+
+        val httpsBody = "intent://x.com/home#Intent;scheme=https;package=com.twitter.android;end"
+        assertEquals("https://x.com/home", NavigationPolicy.navigationTarget(httpsBody))
+        assertEquals(NavigationPolicy.Decision.ALLOW, NavigationPolicy.decideNavigation(httpsBody))
+        assertTrue(NavigationPolicy.shouldLoadRewrittenIntent(httpsBody, "https://x.com/home"))
+        assertFalse(NavigationPolicy.shouldOpenExternally(httpsBody, hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl(httpsBody))
+
+        val playFallback = "intent://home#Intent;scheme=twitter;package=com.twitter.android;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.twitter.android;end"
+        assertEquals(null, NavigationPolicy.navigationTarget(playFallback))
+        assertEquals(NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation(playFallback))
+        assertFalse(NavigationPolicy.shouldOpenExternally(playFallback, hasGesture = true, isRedirect = false))
+        assertFalse(NavigationPolicy.isExternalBrowserUrl("https://play.google.com/store/apps/details?id=com.twitter.android"))
+
+        val component = "intent://home#Intent;scheme=twitter;component=com.twitter.android/com.twitter.android.StartActivity;end"
+        assertEquals(NavigationPolicy.Decision.IGNORE, NavigationPolicy.decideNavigation(component))
+        assertTrue(NavigationPolicy.isAppHandoffUrl(component))
+        assertFalse(NavigationPolicy.shouldOpenExternally(component, hasGesture = true, isRedirect = false))
     }
 
     @Test
