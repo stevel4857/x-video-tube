@@ -1,0 +1,277 @@
+// Exercised by `electron . --smoke`. Installs before the window loads, then
+// drives Video Mode, Help, Watch Stage, Autoplay, Comments, Alt+V, and external links.
+const { BrowserWindow, net, shell } = require("electron");
+const { isContentScriptUrl } = require("../lib/navigation");
+
+const HOME = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Home / X</title></head>
+<body>
+<div data-testid="SideNav_AccountSwitcher_Button">Account</div>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Ada Lovelace</span><span>@ada</span></div>
+  <a href="/ada/status/111"><time datetime="2026-12-01T00:00:00.000Z">Dec 1</time></a>
+  <div data-testid="tweetText">First video</div>
+  <div data-testid="videoPlayer"><video></video><span>1:23</span></div>
+  <div data-testid="like" aria-label="10 Likes"></div>
+</article>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Grace Hopper</span><span>@grace</span></div>
+  <a href="/grace/status/222"><time datetime="2026-12-10T00:00:00.000Z">Dec 10</time></a>
+  <div data-testid="tweetText">Second video</div>
+  <div data-testid="videoComponent"><video></video><span>0:09</span></div>
+  <div data-testid="like" aria-label="2 Likes"></div>
+</article>
+</body></html>`;
+
+const STATUS = `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Post / X</title></head>
+<body>
+<div data-testid="SideNav_AccountSwitcher_Button">Account</div>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Ada Lovelace</span><span>@ada</span></div>
+  <a href="/ada/status/111"><time datetime="2026-12-01T00:00:00.000Z">Dec 1</time></a>
+  <div data-testid="tweetText">First video</div>
+  <div data-testid="videoPlayer"><video></video><span>1:23</span></div>
+</article>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Bob</span><span>@bob</span></div>
+  <a href="/bob/status/333"><time datetime="2026-12-11T00:00:00.000Z">Dec 11</time></a>
+  <div data-testid="tweetText">Nice video</div>
+</article>
+</body></html>`;
+
+function install() {
+  const opened = [];
+  global.__xvtOpenedExternal = opened;
+  shell.openExternal = (url) => {
+    opened.push(String(url));
+    return Promise.resolve();
+  };
+
+  const injections = [];
+  global.__xvtOnInject = (url, result) => {
+    injections.push({ url, result });
+    console.log("inject", result, url);
+  };
+  global.__xvtInjections = injections;
+
+  global.__xvtSmokeBeforeLoad = async (ses) => {
+    const probe = await probeRealX();
+    console.log("real x.com content script before fallback:", probe);
+    global.__xvtRealProbe = probe;
+    ses.protocol.handle("https", (request) => {
+      const url = new URL(request.url);
+      const host = url.hostname.toLowerCase();
+      if (host === "x.com" || host === "twitter.com") {
+        const html = /\/status\/111/.test(url.pathname) || /\/status\/222/.test(url.pathname) ? STATUS : HOME;
+        return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    });
+  };
+
+  global.__xvtSmokeAfterLoad = async (win) => {
+    const timer = setTimeout(() => {
+      console.error("SMOKE TIMEOUT");
+      process.exit(1);
+    }, 90000);
+    try {
+      await runSmoke(win);
+      console.log("SMOKE PASS");
+      clearTimeout(timer);
+      const { app } = require("electron");
+      app.exit(0);
+    } catch (err) {
+      console.error("SMOKE FAIL");
+      console.error(err);
+      clearTimeout(timer);
+      const { app } = require("electron");
+      app.exit(1);
+    }
+  };
+}
+
+async function probeRealX() {
+  const probe = new BrowserWindow({
+    show: false,
+    width: 800,
+    height: 600,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  try {
+    await Promise.race([
+      probe.loadURL("https://x.com/"),
+      delay(12000).then(() => { throw new Error("timeout"); })
+    ]);
+    await delay(1500);
+    if (probe.webContents.isDestroyed()) return "destroyed";
+    const early = await probe.webContents.executeJavaScript('!!document.getElementById("xvt-overlay")');
+    return early ? "extension" : "missing";
+  } catch (err) {
+    return "error:" + (err && err.message ? err.message : err);
+  } finally {
+    if (!probe.isDestroyed()) probe.destroy();
+  }
+}
+
+async function runSmoke(win) {
+  const wc = win.webContents;
+  await waitFor(async () => {
+    const url = wc.getURL();
+    if (!isContentScriptUrl(url)) return false;
+    return wc.executeJavaScript('!!document.getElementById("xvt-overlay") && document.getElementById("xvt-overlay").classList.contains("xvt-visible")');
+  }, 15000, "Video Mode overlay");
+
+  await waitFor(() => {
+    const mechanism = lastInjection(wc.getURL());
+    return mechanism === "extension" || mechanism === "fallback";
+  }, 5000, "content script mechanism");
+  const mechanism = lastInjection(wc.getURL());
+  console.log("fixture mechanism:", mechanism);
+
+  const shell = await wc.executeJavaScript(`(() => {
+    const text = (sel) => { const n = document.querySelector(sel); return n ? n.textContent : ""; };
+    return {
+      pinned: text(".xvt-pinned-bar"),
+      pinAdd: text(".xvt-pin-add"),
+      cards: document.querySelectorAll(".xvt-card").length,
+      help: !!document.getElementById("xvt-help-modal"),
+      comments: !!document.getElementById("xvt-comments-drawer"),
+      autoplay: text(".xvt-autoplay-btn"),
+      theater: !!document.getElementById("xvt-theater-bar"),
+      upNext: !!document.getElementById("xvt-upnext")
+    };
+  })()`);
+  assert(shell.pinned.includes("Channels:") && shell.pinned.includes("No pinned channels yet"), "pinned channels bar");
+  assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
+  assert(shell.cards >= 1, "video card");
+  assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
+  assert(shell.autoplay === "Autoplay: ON", "autoplay default, got " + shell.autoplay);
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-help-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === false && !!document.querySelector(".xvt-help-pill")`), 4000, "help modal");
+  await wc.executeJavaScript(`document.querySelector(".xvt-help-close").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === true`), 4000, "help close");
+  await wc.executeJavaScript(`document.querySelector(".xvt-help-btn").click()`);
+  await key(wc, { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === true`), 4000, "help escape");
+
+  await keyAltV(wc);
+  await waitFor(() => hiddenOverlay(wc), 4000, "Alt+V hides Video Mode");
+  await delay(700);
+  await keyAltV(wc);
+  await waitFor(() => visibleOverlay(wc), 4000, "Alt+V shows Video Mode");
+
+  const { Menu } = require("electron");
+  await delay(700);
+  Menu.getApplicationMenu().getMenuItemById("toggle-video-mode").click();
+  await waitFor(() => hiddenOverlay(wc), 4000, "menu Alt+V hides Video Mode");
+  await delay(700);
+  Menu.getApplicationMenu().getMenuItemById("toggle-video-mode").click();
+  await waitFor(() => visibleOverlay(wc), 4000, "menu Alt+V shows Video Mode");
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-card").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.documentElement.classList.contains("xvt-theater") && document.getElementById("xvt-theater-bar").classList.contains("xvt-visible") && !!document.querySelector("[data-xvt-stage-player]")`), 8000, "watch stage");
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").textContent === "Autoplay: OFF"`), 4000, "autoplay off");
+  await delay(600);
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-comments-btn").click()`);
+  await waitFor(async () => {
+    if (!wc.getURL().includes("/ada/status/111")) return false;
+    return wc.executeJavaScript(`document.getElementById("xvt-comments-drawer").classList.contains("xvt-open") && document.getElementById("xvt-comments-drawer").textContent.includes("Nice video")`);
+  }, 10000, "comments");
+
+  await wc.loadURL("https://x.com/home");
+  await waitFor(() => wc.executeJavaScript(`(document.querySelector(".xvt-autoplay-btn") || {}).textContent === "Autoplay: OFF"`), 10000, "autoplay persisted");
+
+  await delay(700);
+  await keyAltV(wc);
+  await waitFor(() => hiddenOverlay(wc), 4000, "toggle off before reload");
+  await delay(700);
+  await wc.reload();
+  await waitFor(() => hiddenOverlay(wc), 10000, "video mode stayed off after reload");
+  await delay(500);
+  await keyAltV(wc);
+  await waitFor(() => visibleOverlay(wc), 4000, "toggle back on");
+
+  const before = global.__xvtOpenedExternal.length;
+  await wc.executeJavaScript(`location.assign("https://github.com/stevel4857/x-video-tube")`);
+  await delay(400);
+  assert(wc.getURL().includes("x.com"), "github navigation stayed in the app, url " + wc.getURL());
+  assert(global.__xvtOpenedExternal.slice(before).some((url) => url.includes("github.com")), "github opened externally");
+
+  await wc.executeJavaScript(`(() => {
+    const a = document.createElement("a");
+    a.href = "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00";
+    a.target = "_blank";
+    document.body.append(a);
+    a.click();
+  })()`);
+  await delay(300);
+  assert(global.__xvtOpenedExternal.some((url) => url.includes("buy.stripe.com")), "stripe tip link opened externally");
+
+  Menu.getApplicationMenu().getMenuItemById("tip-jar").click();
+  await delay(200);
+  assert(global.__xvtOpenedExternal.filter((url) => url.includes("buy.stripe.com")).length >= 2, "tip jar menu");
+
+  const title = win.getTitle();
+  assert(title === "X Video Tube", "window title " + title);
+  const bg = await wc.executeJavaScript("getComputedStyle(document.documentElement).backgroundColor");
+  console.log("page background:", bg);
+}
+
+function lastInjection(url) {
+  const rows = (global.__xvtInjections || []).filter((row) => row.url === url && (row.result === "extension" || row.result === "fallback"));
+  return rows.length ? rows[rows.length - 1].result : "none";
+}
+
+function visibleOverlay(wc) {
+  return wc.executeJavaScript(`(() => {
+    const o = document.getElementById("xvt-overlay");
+    const f = document.getElementById("xvt-fab");
+    return !!(o && o.classList.contains("xvt-visible") && f && !f.classList.contains("xvt-visible"));
+  })()`);
+}
+
+function hiddenOverlay(wc) {
+  return wc.executeJavaScript(`(() => {
+    const o = document.getElementById("xvt-overlay");
+    const f = document.getElementById("xvt-fab");
+    return !!(o && !o.classList.contains("xvt-visible") && f && f.classList.contains("xvt-visible"));
+  })()`);
+}
+
+function keyAltV(wc) {
+  return key(wc, { key: "v", code: "KeyV", altKey: true, bubbles: true, cancelable: true });
+}
+
+function key(wc, init) {
+  return wc.executeJavaScript(`window.dispatchEvent(new KeyboardEvent("keydown", ${JSON.stringify(init)})); true`);
+}
+
+async function waitFor(fn, ms, label) {
+  const start = Date.now();
+  let last = false;
+  while (Date.now() - start < ms) {
+    try { last = await fn(); } catch (err) { last = false; }
+    if (last) return;
+    await delay(150);
+  }
+  throw new Error("Timed out waiting for " + label);
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function assert(value, label) {
+  if (!value) throw new Error("Assertion failed: " + label);
+}
+
+module.exports = { install };

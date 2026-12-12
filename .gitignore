@@ -13,6 +13,8 @@ desktop.ini
 *.crx
 *.pem
 node_modules/
+desktop/dist/
+desktop/build/
 
 # Logs
 *.log

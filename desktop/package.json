@@ -1,0 +1,144 @@
+{
+  "name": "x-video-tube",
+  "productName": "X Video Tube",
+  "version": "1.5.0",
+  "description": "Desktop app for X Video Tube. Turns x.com into a YouTube-style, video-only viewer.",
+  "main": "main.js",
+  "private": true,
+  "author": "Steve Luiting",
+  "license": "MIT",
+  "homepage": "https://github.com/stevel4857/x-video-tube",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stevel4857/x-video-tube.git"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "icons": "node scripts/generate-icons.js",
+    "sync-version": "node scripts/sync-version.js",
+    "prestart": "node scripts/generate-icons.js",
+    "start": "electron .",
+    "presmoke": "node scripts/generate-icons.js",
+    "smoke": "electron . --smoke --no-sandbox --disable-gpu --disable-dev-shm-usage",
+    "test": "node scripts/check.js",
+    "pack:linux": "node scripts/sync-version.js && node scripts/generate-icons.js && electron-builder --linux --dir",
+    "dist": "node scripts/sync-version.js && node scripts/generate-icons.js && electron-builder"
+  },
+  "build": {
+    "appId": "com.steveknowsweb.xvideotube",
+    "productName": "X Video Tube",
+    "executableName": "x-video-tube",
+    "copyright": "Copyright © 2026 Steve Luiting",
+    "asar": true,
+    "npmRebuild": false,
+    "publish": null,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "paths.js",
+      "lib/**/*.js",
+      "!lib/**/*.test.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../manifest.json",
+        "to": "extension/manifest.json"
+      },
+      {
+        "from": "../background.js",
+        "to": "extension/background.js"
+      },
+      {
+        "from": "../content.js",
+        "to": "extension/content.js"
+      },
+      {
+        "from": "../content.css",
+        "to": "extension/content.css"
+      },
+      {
+        "from": "../popup.html",
+        "to": "extension/popup.html"
+      },
+      {
+        "from": "../popup.js",
+        "to": "extension/popup.js"
+      },
+      {
+        "from": "../popup.css",
+        "to": "extension/popup.css"
+      },
+      {
+        "from": "../icons",
+        "to": "extension/icons"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "X-Video-Tube-Setup-${version}.${ext}",
+      "shortcutName": "X Video Tube",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "X-Video-Tube-${version}-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icons",
+      "category": "AudioVideo",
+      "synopsis": "YouTube-style video viewer for X",
+      "artifactName": "X-Video-Tube-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icon.icns",
+      "category": "public.app-category.entertainment",
+      "identity": null,
+      "gatekeeperAssess": false,
+      "artifactName": "X-Video-Tube-${version}.${ext}"
+    },
+    "dmg": {
+      "artifactName": "X-Video-Tube-${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "sharp": "^0.35.6"
+  }
+}

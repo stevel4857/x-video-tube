@@ -12,6 +12,30 @@ A small, free Manifest V3 browser extension for **Chrome** and **Edge** that tur
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
+The same files also run as a desktop app. See [Desktop App](#desktop-app).
+
+## Desktop App
+
+X Video Tube can run as a native window for Windows, Linux, and macOS. It loads the extension files in this repository (`content.js`, `content.css`, `manifest.json`, and `icons/`). A release build copies those files in, so the desktop app and the extension stay on the same version. Running from source reads them directly from the repo. Sign-in stays in a local Chromium profile. There is no analytics, telemetry, or remote code.
+
+### Download
+
+Installers are attached to [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases/latest) built from `v*` tags:
+
+- Windows: `X-Video-Tube-Setup-<version>.exe` and `X-Video-Tube-<version>-portable.exe`
+- Linux: `X-Video-Tube-<version>.AppImage`
+- macOS: `X-Video-Tube-<version>.dmg`
+
+These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open.
+
+### Run locally
+
+```bash
+cd desktop && npm install && npm start
+```
+
+The window opens [x.com/home](https://x.com/home). `Alt+V` toggles Video Mode. The menu also has Reload (`Ctrl/Cmd+R`), Back, Forward, Fullscreen (`F11`), Home, Help, and the tip jar. Links outside X (the tip jar, GitHub, and similar) open in your system browser. Google and Apple sign-in stay in the app.
+
 ## Features
 
 - **Pinned Channels (v1.5.0):** A **Channels:** bar under the topic chips lists your pinned creators. Click one to open that creator's video channel, or hover and click × to unpin. **+ Pin @handle** pins any account. When you're viewing a creator's channel, a **Pin @handle / Pinned ✓** button appears there, and Watch Stage has a **Pin / Pinned ✓** button next to the creator's name. Pinned channels are saved in your browser.
@@ -82,6 +106,7 @@ x-video-tube/
 ├── content.css       Styles for the overlay, cards and Theater view
 ├── popup.html/.css/.js  Toolbar popup
 ├── icons/            16, 48 and 128 px icons
+├── desktop/          Electron shell (loads the files above)
 ├── README.md
 └── README.txt        Plain-language install guide
 ```

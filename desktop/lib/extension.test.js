@@ -1,0 +1,29 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+const { manifestsToTry } = require("./extension");
+
+test("load attempts keep content scripts and do not mutate the original manifest", () => {
+  const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
+  const snapshot = JSON.stringify(original);
+  const attempts = manifestsToTry(original);
+
+  assert.equal(attempts[0].name, "manifest");
+  assert.equal(attempts[0].manifest.version, "1.5.0");
+  assert.equal(attempts[0].manifest.manifest_version, 3);
+  assert.deepEqual(attempts[0].manifest.content_scripts[0].js, ["content.js"]);
+  assert.deepEqual(attempts[0].manifest.content_scripts[0].css, ["content.css"]);
+  assert.ok(attempts[0].manifest.commands);
+  assert.ok(attempts[0].manifest.action);
+
+  assert.equal(attempts[1].manifest.commands, undefined);
+  assert.equal(attempts[1].manifest.action, undefined);
+  assert.ok(attempts[1].manifest.background);
+  assert.deepEqual(attempts[1].manifest.content_scripts, original.content_scripts);
+
+  assert.equal(attempts[2].manifest.background, undefined);
+  assert.deepEqual(attempts[2].manifest.content_scripts[0].js, ["content.js"]);
+
+  assert.equal(JSON.stringify(original), snapshot);
+});
