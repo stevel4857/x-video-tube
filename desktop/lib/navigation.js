@@ -1,6 +1,12 @@
 // URL policy for the desktop shell.
 // X, Twitter, and the Google/Apple sign-in hosts stay inside the app.
 // Everything else http(s) opens in the system browser. Non-http URLs are ignored.
+//
+// The video grid is injected only on an ordinary https x.com or twitter.com
+// page that has a logged-in session. auth_token is the HttpOnly session
+// cookie. twid set to u= and a user id counts too. ct0, guest_id, and gt are
+// set for guests and do not count. Login, signup, and account-access URLs
+// stay uncovered even when a session cookie is still present.
 
 const HOME_URL = "https://x.com/home";
 const TIP_URL = "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00";
@@ -39,6 +45,79 @@ function isContentScriptUrl(url) {
   } catch {
     return false;
   }
+}
+
+const LOGIN_EXACT = new Set(["/login", "/logout", "/signup"]);
+const LOGIN_TREE = ["/i/flow", "/oauth", "/account/access", "/i/oauth"];
+const LOGIN_PREFIX = ["/account/login", "/account/verify"];
+const TWID_USER = /^u=\d+$/;
+
+function normalizePath(path) {
+  if (!path) return "";
+  let value = String(path).split("?")[0].split("#")[0].toLowerCase();
+  if (!value.startsWith("/")) return "";
+  if (value.length > 1 && value.endsWith("/")) value = value.slice(0, -1);
+  return value;
+}
+
+function isLoginPath(path) {
+  const normalized = normalizePath(path);
+  if (!normalized) return false;
+  if (LOGIN_EXACT.has(normalized)) return true;
+  if (LOGIN_TREE.some((base) => normalized === base || normalized.startsWith(base + "/"))) return true;
+  if (LOGIN_PREFIX.some((prefix) => normalized.startsWith(prefix))) return true;
+  return false;
+}
+
+function shouldInjectContent(url) {
+  if (!isContentScriptUrl(url)) return false;
+  try {
+    return !isLoginPath(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+function cookieValue(cookies, name) {
+  const want = String(name || "").toLowerCase();
+  if (!want) return null;
+  if (Array.isArray(cookies)) {
+    for (const cookie of cookies) {
+      if (!cookie || String(cookie.name || "").toLowerCase() !== want) continue;
+      const value = String(cookie.value ?? "").trim().replace(/^"|"$/g, "");
+      return value || null;
+    }
+    return null;
+  }
+  if (typeof cookies !== "string" || !cookies.trim()) return null;
+  for (const part of cookies.split(";")) {
+    const piece = part.trim();
+    const eq = piece.indexOf("=");
+    if (eq <= 0) continue;
+    if (piece.slice(0, eq).trim().toLowerCase() !== want) continue;
+    const value = piece.slice(eq + 1).trim().replace(/^"|"$/g, "");
+    return value || null;
+  }
+  return null;
+}
+
+function decodeCookie(value) {
+  if (!value) return "";
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function hasXSession(cookies) {
+  if (cookieValue(cookies, "auth_token")) return true;
+  const twid = decodeCookie(cookieValue(cookies, "twid"));
+  return TWID_USER.test(twid);
+}
+
+function shouldShowGrid(url, cookies) {
+  return shouldInjectContent(url) && hasXSession(cookies);
 }
 
 function isAuthHost(hostname) {
@@ -111,6 +190,11 @@ module.exports = {
   hostnameOf,
   isXHost,
   isContentScriptUrl,
+  isLoginPath,
+  shouldInjectContent,
+  cookieValue,
+  hasXSession,
+  shouldShowGrid,
   isAuthHost,
   isAuthUrl,
   isBlankUrl,

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const { manifestsToTry } = require("./extension");
+const { manifestsToTry, shellManifest } = require("./extension");
 
 test("load attempts keep content scripts and do not mutate the original manifest", () => {
   const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
@@ -25,5 +25,15 @@ test("load attempts keep content scripts and do not mutate the original manifest
   assert.equal(attempts[2].manifest.background, undefined);
   assert.deepEqual(attempts[2].manifest.content_scripts[0].js, ["content.js"]);
 
+  assert.equal(JSON.stringify(original), snapshot);
+});
+
+test("the shell copy drops content scripts and leaves the repo manifest alone", () => {
+  const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
+  const snapshot = JSON.stringify(original);
+  const shell = shellManifest(original);
+  assert.equal(shell.content_scripts, undefined);
+  assert.equal(shell.version, "1.5.0");
+  assert.deepEqual(original.content_scripts[0].js, ["content.js"]);
   assert.equal(JSON.stringify(original), snapshot);
 });

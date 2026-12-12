@@ -46,7 +46,7 @@ const perms = manifest.permissions || [];
 if (perms.length !== 1 || perms[0] !== "storage") fail("manifest permissions changed");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
-if (pkg.version !== "1.5.1") fail("desktop/package.json version changed: " + pkg.version);
+if (pkg.version !== "1.5.2") fail("desktop/package.json version changed: " + pkg.version);
 
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");

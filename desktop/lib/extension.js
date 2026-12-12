@@ -7,6 +7,15 @@ function cloneManifest(manifest) {
   return JSON.parse(JSON.stringify(manifest));
 }
 
+// The shell injects content.js itself, and only after X has a session.
+// The copy Electron loads therefore has no content script, so a logged-out
+// login page cannot be covered by the grid. The repo manifest is not written.
+function shellManifest(original) {
+  const manifest = cloneManifest(original);
+  delete manifest.content_scripts;
+  return manifest;
+}
+
 function manifestsToTry(original) {
   const full = cloneManifest(original);
   const withoutUi = cloneManifest(original);
@@ -21,4 +30,4 @@ function manifestsToTry(original) {
   ];
 }
 
-module.exports = { manifestsToTry };
+module.exports = { manifestsToTry, shellManifest };

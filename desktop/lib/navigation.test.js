@@ -72,6 +72,69 @@ test("content scripts match only https x.com and twitter.com, like the manifest"
   assert.equal(nav.isContentScriptUrl("https://www.x.com/"), false);
 });
 
+test("logged-out pages and login URLs do not get the grid", () => {
+  const guest = "guest_id=v1%3A170000; ct0=csrf; gt=111; personalization_id=abc";
+  const guestCookies = [
+    { name: "guest_id", value: "v1:170000" },
+    { name: "ct0", value: "csrf" },
+    { name: "gt", value: "111" }
+  ];
+  for (const url of ["https://x.com", "https://x.com/", "https://x.com/home", "https://twitter.com/home", "https://x.com/explore"]) {
+    assert.equal(nav.shouldInjectContent(url), true, url);
+    assert.equal(nav.shouldShowGrid(url, null), false, url);
+    assert.equal(nav.shouldShowGrid(url, ""), false, url);
+    assert.equal(nav.shouldShowGrid(url, guest), false, url);
+    assert.equal(nav.shouldShowGrid(url, guestCookies), false, url);
+    assert.equal(nav.hasXSession(guest), false);
+    assert.equal(nav.hasXSession(guestCookies), false);
+  }
+  const session = "ct0=csrf; auth_token=abc123; twid=u%3D44196397";
+  for (const url of [
+    "https://x.com/i/flow/login",
+    "https://x.com/i/flow/signup",
+    "https://x.com/login",
+    "https://x.com/signup",
+    "https://x.com/account/access",
+    "https://twitter.com/i/flow/login"
+  ]) {
+    assert.equal(nav.shouldInjectContent(url), false, url);
+    assert.equal(nav.shouldShowGrid(url, session), false, url);
+  }
+});
+
+test("a signed-in session is auth_token or twid, then the grid can show", () => {
+  assert.equal(nav.hasXSession("auth_token=abc123"), true);
+  assert.equal(nav.hasXSession("ct0=csrf; auth_token=abc123; guest_id=v1%3A1"), true);
+  assert.equal(nav.hasXSession("twid=u%3D44196397"), true);
+  assert.equal(nav.hasXSession('twid="u%3D42"'), true);
+  assert.equal(nav.hasXSession("twid=u=42"), true);
+  assert.equal(nav.hasXSession([{ name: "auth_token", value: "abc123" }]), true);
+  assert.equal(nav.hasXSession([{ name: "twid", value: "u%3D99" }]), true);
+  assert.equal(nav.hasXSession([{ name: "twid", value: "u=99" }]), true);
+  assert.equal(nav.hasXSession(null), false);
+  assert.equal(nav.hasXSession("auth_token="), false);
+  assert.equal(nav.hasXSession("auth_token=; twid="), false);
+  assert.equal(nav.hasXSession("ct0=only-a-guest"), false);
+  assert.equal(nav.hasXSession("not_auth_token=abc123"), false);
+  assert.equal(nav.hasXSession("twid=u%3D"), false);
+  assert.equal(nav.hasXSession("twid=guest"), false);
+  assert.equal(nav.hasXSession([{ name: "ct0", value: "only" }]), false);
+  assert.equal(nav.cookieValue("auth_token=abc123; twid=u%3D1", "auth_token"), "abc123");
+  assert.equal(nav.isLoginPath("/account/accessibility"), false);
+  assert.equal(nav.isLoginPath("/i/flow/login"), true);
+  assert.equal(nav.isLoginPath("/account/access"), true);
+  assert.equal(nav.isLoginPath("/account/login_challenge"), true);
+  assert.equal(nav.isLoginPath("/account/verify_password"), true);
+
+  for (const cookies of ["auth_token=abc123", [{ name: "guest_id", value: "v1:1" }, { name: "twid", value: "u%3D99" }]]) {
+    assert.equal(nav.shouldShowGrid("https://x.com/home", cookies), true);
+    assert.equal(nav.shouldShowGrid("https://x.com/", cookies), true);
+    assert.equal(nav.shouldShowGrid("https://twitter.com/explore", cookies), true);
+    assert.equal(nav.shouldShowGrid("https://x.com/i/flow/login", cookies), false);
+    assert.equal(nav.shouldShowGrid("https://example.com/", cookies), false);
+  }
+});
+
 test("OAuth popups return to the main window only after they reach X", () => {
   assert.equal(nav.shouldReturnAuthToMain("https://x.com/home"), true);
   assert.equal(nav.shouldReturnAuthToMain("https://twitter.com/"), true);

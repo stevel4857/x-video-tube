@@ -56,6 +56,14 @@ function install() {
   global.__xvtInjections = injections;
 
   global.__xvtSmokeBeforeLoad = async (ses) => {
+    await ses.cookies.set({
+      url: "https://x.com/",
+      name: "auth_token",
+      value: "smoke-session",
+      path: "/",
+      secure: true,
+      httpOnly: true
+    });
     const probe = await probeRealX();
     console.log("real x.com content script before fallback:", probe);
     global.__xvtRealProbe = probe;
