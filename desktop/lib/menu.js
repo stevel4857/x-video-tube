@@ -17,6 +17,11 @@ function buildMenu(actions) {
       label: "X Video Tube",
       submenu: [
         { role: "about" },
+        {
+          id: "check-for-updates",
+          label: "Check for Updates...",
+          click: () => actions.checkForUpdates && actions.checkForUpdates()
+        },
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -66,7 +71,15 @@ function buildMenu(actions) {
         { id: "help", label: "X Video Tube Help", click: () => actions.help() },
         { id: "tip-jar", label: "Tip Jar", click: () => actions.tip() },
         { id: "github", label: "GitHub", click: () => actions.github() },
-        ...(process.platform === "darwin" ? [] : [{ type: "separator" }, { role: "about" }])
+        ...(process.platform === "darwin" ? [] : [
+          { type: "separator" },
+          {
+            id: "check-for-updates",
+            label: "Check for Updates...",
+            click: () => actions.checkForUpdates && actions.checkForUpdates()
+          },
+          { role: "about" }
+        ])
       ]
     }
   );

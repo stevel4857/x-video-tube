@@ -62,6 +62,19 @@
                 android:layout_weight="1"
                 android:contentDescription="@string/toggle_grid_desc"
                 android:text="@string/toggle_grid" />
+
+            <ImageButton
+                android:id="@+id/check_updates"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center_vertical"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/check_updates"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_update"
+                android:tint="@color/xvt_text"
+                android:tooltipText="@string/check_updates" />
         </LinearLayout>
     </LinearLayout>
 

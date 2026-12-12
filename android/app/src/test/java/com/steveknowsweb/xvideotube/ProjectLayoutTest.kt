@@ -24,13 +24,23 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.js"))
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
-        assertTrue(gradle.contains("versionName = \"1.5.4\""))
-        assertTrue(gradle.contains("versionCode = 154"))
+        assertTrue(gradle.contains("versionName = \"1.5.5\""))
+        assertTrue(gradle.contains("versionCode = 155"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
         val manifest = File(repoRoot, "manifest.json").readText()
         assertTrue(manifest.contains("\"version\": \"1.5.0\""))
+    }
+
+    @Test
+    fun updateInstallUsesTheCacheFileProvider() {
+        val manifest = File(moduleDir, "src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android.permission.REQUEST_INSTALL_PACKAGES"))
+        assertTrue(manifest.contains("\${applicationId}.fileprovider"))
+        assertTrue(manifest.contains("@xml/file_paths"))
+        val paths = File(moduleDir, "src/main/res/xml/file_paths.xml").readText()
+        assertTrue(paths.contains("<cache-path name=\"updates\" path=\"updates/\" />"))
     }
 
     @Test

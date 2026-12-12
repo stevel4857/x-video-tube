@@ -14,6 +14,7 @@ const { attachGuards, registerMain } = require("./lib/guards");
 const { loadXvtExtension } = require("./lib/extension-loader");
 const { ensureContentScript, cancelEnsure } = require("./lib/inject");
 const { buildMenu } = require("./lib/menu");
+const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
 const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl } = require("./lib/navigation");
 const { XvtStore } = require("./lib/storage");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
@@ -149,7 +150,10 @@ async function start() {
     fullscreen: () => toggleFullscreen(),
     help: () => openHelp(),
     tip: () => openExternal(TIP_URL),
-    github: () => openExternal(GITHUB_URL)
+    github: () => openExternal(GITHUB_URL),
+    checkForUpdates: () => {
+      runUpdateCheck({ interactive: true, parent: ensureMain() }).catch(() => {});
+    }
   });
 
   const win = createMainWindow();
@@ -201,6 +205,7 @@ function createMainWindow() {
   });
   mainWindow = win;
   registerMain(win.webContents);
+  win.webContents.once("did-finish-load", () => scheduleSilentUpdateCheck(win));
   win.on("page-title-updated", (event) => {
     event.preventDefault();
     win.setTitle(APP_TITLE);
@@ -416,6 +421,152 @@ function saveWindowState(win) {
   } catch (err) {
     console.error("X Video Tube: could not save window state:", err && err.message ? err.message : err);
   }
+}
+
+let updateBusy = false;
+let updateInteractive = false;
+let didScheduleUpdateCheck = false;
+
+function scheduleSilentUpdateCheck(win) {
+  if (isSmoke || didScheduleUpdateCheck) return;
+  didScheduleUpdateCheck = true;
+  const timer = setTimeout(() => {
+    runUpdateCheck({ interactive: false, parent: win }).catch(() => {});
+  }, 1500);
+  if (typeof timer.unref === "function") timer.unref();
+}
+
+async function runUpdateCheck({ interactive, parent }) {
+  if (updateBusy) {
+    if (interactive) updateInteractive = true;
+    return;
+  }
+  updateBusy = true;
+  updateInteractive = interactive;
+  try {
+    const result = await checkForUpdate({
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      portable: Boolean(process.env.PORTABLE_EXECUTABLE_FILE),
+      userAgent: "X-Video-Tube/" + app.getVersion()
+    });
+    const asInteractive = updateInteractive;
+    if (!asInteractive && result.status !== "update") return;
+    await presentUpdateResult(result, asInteractive, parent);
+  } catch {
+    if (updateInteractive) await presentOffline(parent);
+  } finally {
+    updateBusy = false;
+  }
+}
+
+async function presentUpdateResult(result, interactive, parent) {
+  if (result.status === "failed") {
+    if (interactive) await presentOffline(parent);
+    return;
+  }
+  if (result.status === "current") {
+    if (interactive) {
+      await messageBox(parent, {
+        type: "info",
+        title: "Check for Updates",
+        message: "You're up to date (v" + app.getVersion() + ")."
+      });
+    }
+    return;
+  }
+  const update = result.update;
+  const { response } = await messageBox(parent, {
+    type: "info",
+    buttons: ["Download & Open", "Open Release Page", "Later"],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+    title: "Update available",
+    message: "X Video Tube " + update.versionName + " is available.",
+    detail: "You have " + app.getVersion() + "."
+  });
+  if (response === 1) openExternal(update.releasePageUrl);
+  if (response === 0) await downloadAndOpenUpdate(update, parent);
+}
+
+function presentOffline(parent) {
+  return messageBox(parent, {
+    type: "error",
+    title: "Check for Updates",
+    message: "Couldn't check for updates.",
+    detail: "You appear to be offline, or GitHub did not respond."
+  });
+}
+
+async function downloadAndOpenUpdate(update, parent) {
+  const filename = safeDownloadName(update.assetName);
+  if (!filename) {
+    await downloadFailed(parent);
+    return;
+  }
+  const dest = path.join(installerDirectory(), filename);
+  const win = parent && !parent.isDestroyed() ? parent : null;
+  if (win) win.setProgressBar(0);
+  try {
+    await downloadToFile(update.downloadUrl, dest, {
+      userAgent: "X-Video-Tube/" + app.getVersion(),
+      onProgress: (received, total) => {
+        if (!win || win.isDestroyed()) return;
+        win.setProgressBar(total > 0 ? Math.min(received / total, 1) : 0);
+      }
+    });
+    await revealOrOpen(dest);
+  } catch {
+    await downloadFailed(parent);
+  } finally {
+    if (win && !win.isDestroyed()) win.setProgressBar(-1);
+  }
+}
+
+function downloadFailed(parent) {
+  return messageBox(parent, {
+    type: "error",
+    title: "Update available",
+    message: "The download did not finish.",
+    detail: "You can install it from the release page."
+  });
+}
+
+function installerDirectory() {
+  try {
+    const downloads = app.getPath("downloads");
+    fs.mkdirSync(downloads, { recursive: true });
+    return downloads;
+  } catch {
+    const temp = app.getPath("temp");
+    fs.mkdirSync(temp, { recursive: true });
+    return temp;
+  }
+}
+
+async function revealOrOpen(file) {
+  const base = path.basename(file);
+  if (base.endsWith(".AppImage")) {
+    try {
+      fs.chmodSync(file, 0o755);
+    } catch {
+      // The file manager can still show it if the mode cannot be changed.
+    }
+    shell.showItemInFolder(file);
+    return;
+  }
+  if (/-portable\.exe$/i.test(base)) {
+    shell.showItemInFolder(file);
+    return;
+  }
+  const error = await shell.openPath(file);
+  if (error) shell.showItemInFolder(file);
+}
+
+function messageBox(win, options) {
+  if (win && !win.isDestroyed()) return dialog.showMessageBox(win, options);
+  return dialog.showMessageBox(options);
 }
 
 function debounce(fn, ms) {

@@ -45,11 +45,13 @@ cd desktop && npm install && npm start
 
 The window opens [x.com/home](https://x.com/home). `Alt+V` toggles Video Mode. The menu also has Reload (`Ctrl/Cmd+R`), Back, Forward, Fullscreen (`F11`), Home, Help, and the tip jar. Links outside X (the tip jar, GitHub, and similar) open in your system browser. Google and Apple sign-in stay in the app.
 
+After install, the app looks for a newer desktop release on GitHub when the window opens. **Check for Updates…** in the Help menu (the X Video Tube menu on Mac) does the same thing. The request is only GitHub's public releases list and sends no account data. **Download & Open** saves the installer to your Downloads folder and opens it. See [desktop/README.md](desktop/README.md).
+
 ## Android App
 
 X Video Tube can run as a phone app. A small WebView loads [x.com](https://x.com) and injects the same `content.js` and `content.css` as the extension. The Gradle build copies those files in, so there is no second copy to keep in sync. Sign-in stays in the app. There is no analytics, telemetry, or remote code.
 
-Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases/latest). Install steps and how to build it are in [android/README.md](android/README.md).
+Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases/latest). The app checks that list for a newer APK when it opens, and a small update icon on the bottom bar checks again. The request sends no account data. Install steps and how to build it are in [android/README.md](android/README.md).
 
 ## Features
 

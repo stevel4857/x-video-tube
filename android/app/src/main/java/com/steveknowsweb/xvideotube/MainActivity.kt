@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private var shellReady = false
     private var gridLive = false
     private var gridGeneration = 0
+    private var updates: UpdatePrompt? = null
 
     private class Popup(val webView: WebView, val dialog: Dialog) {
         var role: NavigationPolicy.PopupRole? = null
@@ -91,6 +92,10 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() = handleBack()
         })
         shellReady = true
+        updates = UpdatePrompt(this).also { prompt ->
+            prompt.attach(findViewById(R.id.check_updates))
+            prompt.checkSilently()
+        }
         val restored = savedInstanceState?.let { webView.restoreState(it) } != null
         if (!restored) webView.loadUrl(NavigationPolicy.START_URL)
     }
@@ -111,9 +116,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (shellReady) webView.onResume()
+        updates?.onHostResume()
     }
 
     override fun onDestroy() {
+        updates?.onDestroy()
         if (shellReady) {
             popups.toList().forEach { it.dialog.dismiss() }
             hideFullscreen()
