@@ -78,6 +78,7 @@
   const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
   const iconFolder = () => svg(["M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"]);
   const iconBookmark = () => svg(["M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"]);
+  const iconMoon = () => svg(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"]);
 
   function svgNode(tag, attrs, kids) {
     const node = document.createElementNS(SVG_NS, tag);
@@ -423,6 +424,141 @@
     if (!plan.available) return bookmarkButtonView(false, false);
     return bookmarkButtonView(!plan.bookmarked, true);
   }
+
+  // Play All is its own pass through a list. Advance stays on even when the
+  // saved Autoplay preference is off, until that toggle is turned off mid-list.
+  function shuffleList(list, seed) {
+    const out = list.slice();
+    let s = (Number(seed) >>> 0) || 1;
+    const rnd = () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      const tmp = out[i];
+      out[i] = out[j];
+      out[j] = tmp;
+    }
+    return out;
+  }
+
+  function playAllPlan(videos, opts) {
+    const clean = [];
+    const seen = new Set();
+    for (const video of videos || []) {
+      if (!video || video.id == null || video.unavailable) continue;
+      const id = String(video.id).trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      clean.push({
+        id,
+        url: String(video.url || ""),
+        handle: String(video.handle || ""),
+        name: String(video.name || ""),
+        caption: String(video.caption || video.text || "")
+      });
+    }
+    const shuffled = !!(opts && opts.shuffle);
+    const queue = shuffled ? shuffleList(clean, opts && opts.seed) : clean;
+    return { queue, index: queue.length ? 0 : -1, playAll: queue.length > 0, shuffle: shuffled };
+  }
+
+  function advanceEnabled(state) {
+    if (state && state.playAll) return state.advance !== false;
+    return !!(state && state.autoplay);
+  }
+
+  function queueStepPlan(state) {
+    const ids = Array.isArray(state && state.ids) ? state.ids.map(String) : [];
+    const bad = new Set(((state && state.unavailable) || []).map(String));
+    const delta = state && state.delta === -1 ? -1 : 1;
+    const index = state && typeof state.index === "number" ? state.index : -1;
+    const manual = !!(state && state.manual);
+    if (!manual && !advanceEnabled(state)) return { action: "stay", index };
+    let i = index + delta;
+    while (i >= 0 && i < ids.length) {
+      if (!bad.has(ids[i])) return { action: "go", index: i };
+      i += delta;
+    }
+    return { action: "stop", index };
+  }
+
+  function positionLabel(index, length) {
+    if (!(length > 1) || typeof index !== "number" || index < 0 || index >= length) return "";
+    return (index + 1) + " of " + length;
+  }
+
+  function postLooksUnavailable(text) {
+    const t = String(text || "").toLowerCase().replace(/[’‘]/g, "'");
+    if (!t) return false;
+    return t.includes("this post is unavailable")
+      || t.includes("this post was deleted")
+      || t.includes("doesn't exist")
+      || t.includes("does not exist")
+      || t.includes("account is suspended")
+      || t.includes("this page doesn't exist");
+  }
+
+  const SLEEP_CHOICES = ["off", "15", "30", "45", "60", "end"];
+
+  function sleepChoicePlan(choice) {
+    const value = String(choice == null ? "off" : choice);
+    return SLEEP_CHOICES.indexOf(value) === -1 ? "off" : value;
+  }
+
+  function formatSleepClock(ms) {
+    const total = Math.max(0, Math.ceil(Number(ms) / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  function sleepButtonView(state) {
+    const active = !!(state && state.active);
+    const choice = sleepChoicePlan(state && state.running);
+    if (!active || choice === "off") {
+      return { active: false, label: "", title: "Sleep timer", pressed: false, fired: false };
+    }
+    if (choice === "end") {
+      return { active: true, label: "End", title: "Sleep timer, end of this video", pressed: true, fired: false };
+    }
+    const left = Math.max(0, (state.deadline || 0) - (state.now || 0));
+    const clock = formatSleepClock(left);
+    return {
+      active: true,
+      label: clock,
+      title: "Sleep timer, " + clock + " left",
+      pressed: true,
+      fired: left <= 0
+    };
+  }
+
+  function sleepShouldStartFade(state) {
+    if (!state || !state.active || state.fading) return false;
+    if (state.choice === "end") {
+      if (state.ended) return true;
+      const d = state.duration;
+      const t = state.currentTime;
+      return Number.isFinite(d) && d > 0 && Number.isFinite(t) && d - t <= 10;
+    }
+    return typeof state.remainingMs === "number" && state.remainingMs <= 0;
+  }
+
+  function sleepFadePlan(state) {
+    const from = state && typeof state.fromVolume === "number" ? state.fromVolume : 1;
+    const span = state && state.durationMs > 0 ? state.durationMs : 10000;
+    const elapsed = Math.max(0, ((state && state.now) || 0) - ((state && state.startedAt) || 0));
+    const t = Math.min(1, elapsed / span);
+    return { volume: Math.max(0, from * (1 - t)), done: t >= 1, pause: t >= 1, stopPlayback: t >= 1 };
+  }
+
+  function sleepHandoffPlan(saved) {
+    if (saved && saved.handoff && saved.active) {
+      return { resume: true, choice: sleepChoicePlan(saved.choice), deadline: saved.deadline || 0 };
+    }
+    return { resume: false, choice: null, deadline: 0 };
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -484,11 +620,23 @@
   let watchQueue = [];
   let watchIndex = -1;
   let autoplay = true;
+  let playAll = false;
+  let playAllAdvance = true;
+  const unavailableIds = new Set();
+  let playAllBtn, shuffleBtn, queuePos;
+  let sleepBtn, sleepTime, sleepMenu, sleepMenuOpen = false;
+  let sleepChoice = "off";
+  let sleepActive = false;
+  let sleepRunning = "off";
+  let sleepDeadline = 0;
+  let sleepFade = null;
+  let sleepTick = null;
   let prevBtn, nextBtn, autoplayBtn, watchPinBtn;
   let upNextCard, upNextText, upNextTimer = null, upNextLeft = 0, upNextForId = null;
   const autoplayHandled = new Set();
   let autoplayWatchVideo = null;
   const SS_QUEUE = "xvtWatchQueue";
+  const SS_SLEEP = "xvtSleep";
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
   const RESUME_MAX_AGE_MS = 30000;
@@ -638,6 +786,7 @@
   function onDocumentDismiss() {
     if (appMenuOpen) closeAppMenu();
     if (savedOpen) closeSavedPanel();
+    if (sleepMenuOpen) closeSleepMenu();
   }
 
   function updateSavedToggle() {
@@ -738,6 +887,16 @@
     ]);
 
     savedList = el("div", { class: "xvt-saved-list" });
+    playAllBtn = el("button", {
+      class: "xvt-btn xvt-playall-btn", type: "button", text: "Play All",
+      title: "Play this list from the start"
+    });
+    playAllBtn.addEventListener("click", () => startPlayAll(false));
+    shuffleBtn = el("button", {
+      class: "xvt-btn xvt-shuffle-btn", type: "button", text: "Shuffle",
+      title: "Play this list in a random order"
+    });
+    shuffleBtn.addEventListener("click", () => startPlayAll(true));
     const savedAdd = el("button", { class: "xvt-pin-add", type: "button", text: "+ Category", title: "Create a saved category" });
     savedAdd.addEventListener("click", () => addCategoryFromPrompt());
     savedNote = el("span", { class: "xvt-saved-note", text: "" });
@@ -745,6 +904,8 @@
       el("span", { class: "xvt-pinned-label", text: "Saved:" }),
       savedList,
       savedAdd,
+      playAllBtn,
+      shuffleBtn,
       savedNote
     ]);
 
@@ -817,11 +978,27 @@
     });
     autoplayBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (playAll) {
+        playAllAdvance = !playAllAdvance;
+        if (!playAllAdvance) cancelUpNext();
+        saveQueue();
+        updateAutoplayBtn();
+        return;
+      }
       autoplay = !autoplay;
       chrome.storage.local.set({ xvtAutoplay: autoplay });
       updateAutoplayBtn();
       if (!autoplay) cancelUpNext();
     });
+    queuePos = el("span", { class: "xvt-queue-pos", hidden: "" });
+    sleepTime = el("span", { class: "xvt-sleep-time" });
+    sleepBtn = el("button", {
+      class: "xvt-btn xvt-sleep-btn", type: "button",
+      title: "Sleep timer", "aria-label": "Sleep timer",
+      "aria-haspopup": "menu", "aria-expanded": "false", "aria-pressed": "false"
+    }, [iconMoon(), sleepTime]);
+    sleepBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleSleepMenu(); });
+    sleepMenu = buildSleepMenu();
 
     watchMenuBtn = menuButton();
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
@@ -831,7 +1008,9 @@
       el("span", { class: "xvt-bar-spacer" }),
       prevBtn,
       nextBtn,
+      queuePos,
       autoplayBtn,
+      sleepBtn,
       theaterFull,
       commentsBtn,
       watchMenuBtn
@@ -931,7 +1110,7 @@
 
     helpModal = buildHelpModal(searchInput, searchForm);
     appMenu = buildAppMenu();
-    document.documentElement.append(helpModal, appMenu);
+    document.documentElement.append(helpModal, appMenu, sleepMenu);
 
     document.documentElement.append(upNextCard);
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
@@ -939,6 +1118,7 @@
     window.addEventListener("resize", () => {
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
+      if (sleepMenuOpen && sleepBtn) placeFloating(sleepMenu, sleepBtn);
     });
     renderSavedBar();
   }
@@ -1165,6 +1345,7 @@
   }
 
   function updateCount() {
+    syncPlayButtons();
     if (savedFilter) {
       const n = videosForFilter(library, savedFilter).length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 saved" : `${n} saved`;
@@ -1554,7 +1735,13 @@
   }
 
   function saveQueue() {
-    ssSet(SS_QUEUE, { queue: watchQueue, index: watchIndex });
+    ssSet(SS_QUEUE, {
+      queue: watchQueue,
+      index: watchIndex,
+      playAll,
+      advance: playAllAdvance,
+      unavailable: Array.from(unavailableIds)
+    });
   }
 
   function buildQueueFromGrid(currentId) {
@@ -1582,6 +1769,10 @@
       watchQueue = saved.queue;
       const idx = watchQueue.findIndex((q) => q.id === String(id));
       watchIndex = idx >= 0 ? idx : (typeof saved.index === "number" ? saved.index : -1);
+      playAll = !!saved.playAll;
+      playAllAdvance = saved.advance !== false;
+      unavailableIds.clear();
+      for (const bad of saved.unavailable || []) unavailableIds.add(String(bad));
     } else if (!watchQueue.length) {
       watchIndex = -1;
     }
@@ -1599,28 +1790,73 @@
   function updateNavButtons() {
     if (!prevBtn || !nextBtn) return;
     const has = watchQueue.length > 0 && watchIndex >= 0;
-    prevBtn.disabled = !(has && watchIndex > 0);
-    nextBtn.disabled = !(has && watchIndex < watchQueue.length - 1);
+    const back = queueStepPlan(queueStepState(-1, true));
+    const forward = queueStepPlan(queueStepState(1, true));
+    prevBtn.disabled = !(has && back.action === "go");
+    nextBtn.disabled = !(has && forward.action === "go");
     prevBtn.title = prevBtn.disabled ? "No previous video" : "Previous video (Shift+P)";
     nextBtn.title = nextBtn.disabled ? "No next video" : "Next video (Shift+N)";
+    updatePosition();
+  }
+
+  function updatePosition() {
+    if (!queuePos) return;
+    const label = playAll ? positionLabel(watchIndex, watchQueue.length) : "";
+    queuePos.textContent = label;
+    queuePos.hidden = !label;
+  }
+
+  function willAdvance() {
+    return advanceEnabled({ playAll, advance: playAllAdvance, autoplay });
+  }
+
+  function queueStepState(delta, manual) {
+    return {
+      index: watchIndex,
+      ids: watchQueue.map((q) => q.id),
+      unavailable: Array.from(unavailableIds),
+      delta,
+      manual,
+      playAll,
+      advance: playAllAdvance,
+      autoplay
+    };
   }
 
   function updateAutoplayBtn() {
     if (!autoplayBtn) return;
-    autoplayBtn.textContent = autoplay ? "Autoplay: ON" : "Autoplay: OFF";
-    autoplayBtn.classList.toggle("xvt-active", autoplay);
-    autoplayBtn.setAttribute("aria-pressed", autoplay ? "true" : "false");
-    autoplayBtn.title = autoplay ? "Autoplay on" : "Autoplay off";
+    const on = willAdvance();
+    autoplayBtn.textContent = on ? "Autoplay: ON" : "Autoplay: OFF";
+    autoplayBtn.classList.toggle("xvt-active", on);
+    autoplayBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    autoplayBtn.title = on ? "Autoplay on" : "Autoplay off";
+  }
+
+  function endPlayAll() {
+    playAll = false;
+    playAllAdvance = false;
+    saveQueue();
+    updateAutoplayBtn();
+    updatePosition();
   }
 
   function goQueue(delta) {
     if (mode !== "theater" || !watchQueue.length || watchIndex < 0) return;
-    const target = watchIndex + delta;
-    if (target < 0 || target >= watchQueue.length) return;
+    const plan = queueStepPlan(queueStepState(delta, true));
+    if (plan.action !== "go") {
+      if (plan.action === "stop" && playAll) endPlayAll();
+      updateNavButtons();
+      return;
+    }
+    moveToQueueIndex(plan.index);
+  }
+
+  function moveToQueueIndex(index) {
+    if (mode !== "theater" || !watchQueue[index]) return;
     cancelUpNext();
     closeComments();
-    const entry = watchQueue[target];
-    watchIndex = target;
+    const entry = watchQueue[index];
+    watchIndex = index;
     saveQueue();
 
     const article = findArticleById(entry.id);
@@ -1646,6 +1882,7 @@
     if (opts.comments) ssSet(SS_COMMENTS, true);
     if (plan.saveGrid) saveGridForReturn();
     if (opts.resume) savePlaybackForResume();
+    saveSleepHandoff();
     if (plan.method === "replace") location.replace(plan.url);
     else location.assign(plan.url);
   }
@@ -1677,7 +1914,12 @@
     const t = setInterval(() => {
       tries++;
       const a = findArticleById(entry.id);
-      if (!a) { if (tries > 20) clearInterval(t); return; }
+      if (!a) {
+        if (noteIfUnavailable(null, tries)) clearInterval(t);
+        else if (tries > 20) clearInterval(t);
+        return;
+      }
+      if (noteIfUnavailable(a, tries)) { clearInterval(t); return; }
       markTheaterTarget(a);
       if ($("video", a)) {
         clearInterval(t);
@@ -1695,7 +1937,8 @@
     autoplayWatchVideo = v;
     v.addEventListener("ended", () => onVideoFinished(v));
     v.addEventListener("timeupdate", () => {
-      if (!autoplay || mode !== "theater") return;
+      maybeStartSleepFade();
+      if (!willAdvance() || mode !== "theater") return;
       const d = v.duration;
       if (!Number.isFinite(d) || d <= 3) return;
       if (v.loop) v.loop = false;
@@ -1708,9 +1951,15 @@
   }
 
   function onVideoFinished(v) {
-    if (!autoplay || mode !== "theater" || helpOpen) return;
+    if (mode !== "theater" || helpOpen) return;
     if (v !== stageVideo()) return;
-    if (!hasNextInQueue()) return;
+    if (sleepActive && sleepRunning === "end") { beginSleepFade(); return; }
+    if (!willAdvance()) return;
+    const plan = queueStepPlan(queueStepState(1, false));
+    if (plan.action !== "go") {
+      if (playAll) endPlayAll();
+      return;
+    }
     const key = String(theaterId);
     if (autoplayHandled.has(key) || upNextForId === key) return;
     autoplayHandled.add(key);
@@ -1744,6 +1993,293 @@
     if (upNextTimer) { clearInterval(upNextTimer); upNextTimer = null; }
     upNextForId = null;
     if (upNextCard) upNextCard.hidden = true;
+  }
+
+  function currentPlayList() {
+    if (savedFilter) return videosForFilter(library, savedFilter);
+    const ids = [];
+    const out = [];
+    for (const card of $$(".xvt-card")) {
+      const id = card.dataset.xvtId;
+      if (id && items.has(id) && !ids.includes(id)) {
+        ids.push(id);
+        out.push(items.get(id));
+      }
+    }
+    for (const [id, item] of items) {
+      if (!ids.includes(id)) out.push(item);
+    }
+    return out;
+  }
+
+  function syncPlayButtons() {
+    const empty = currentPlayList().length === 0;
+    for (const btn of [playAllBtn, shuffleBtn]) {
+      if (!btn) continue;
+      btn.disabled = empty;
+      btn.title = empty
+        ? "No videos in this list"
+        : (btn === shuffleBtn ? "Play this list in a random order" : "Play this list from the start");
+    }
+  }
+
+  function startPlayAll(shuffle) {
+    const plan = playAllPlan(currentPlayList(), { shuffle, seed: Date.now() });
+    if (!plan.playAll) return;
+    playAll = true;
+    playAllAdvance = true;
+    unavailableIds.clear();
+    autoplayHandled.clear();
+    watchQueue = plan.queue.map((row) => ({
+      id: row.id,
+      url: row.url,
+      handle: row.handle,
+      name: row.name,
+      text: row.caption
+    }));
+    watchIndex = 0;
+    saveQueue();
+    updateAutoplayBtn();
+    updatePosition();
+    const entry = watchQueue[0];
+    if (!items.has(entry.id)) {
+      items.set(entry.id, { id: entry.id, url: entry.url, handle: entry.handle, name: entry.name, caption: entry.text });
+    }
+    stopHarvest();
+    theaterId = entry.id;
+    const article = findArticleById(entry.id);
+    if (article) {
+      theaterFrom = null;
+      const live = enterTheaterHere(article);
+      if (live) {
+        soundPillWanted = false;
+        playWithSound(live, true);
+        scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
+        return;
+      }
+    }
+    openWatchPermalink(entry.url, { id: entry.id, queueHop: false });
+  }
+
+  function skipUnavailable(id) {
+    const key = String(id || theaterId || "");
+    if (!key || unavailableIds.has(key) || !willAdvance()) return;
+    unavailableIds.add(key);
+    const plan = queueStepPlan(queueStepState(1, true));
+    saveQueue();
+    if (plan.action !== "go") {
+      if (playAll) endPlayAll();
+      updateNavButtons();
+      return;
+    }
+    moveToQueueIndex(plan.index);
+  }
+
+  function noteIfUnavailable(article, tries) {
+    if (!willAdvance()) return false;
+    if (article && $("video", article)) return false;
+    const text = article && article.innerText ? article.innerText : "";
+    const page = !article && document.body ? document.body.innerText.slice(0, 2500) : "";
+    const flagged = postLooksUnavailable(text) || postLooksUnavailable(page) || !!(article && article.querySelector && article.querySelector('[data-testid="error-detail"]'));
+    if (!flagged) return false;
+    if (!article && tries < 8) return false;
+    skipUnavailable(theaterId);
+    return true;
+  }
+
+  function buildSleepMenu() {
+    const menu = el("div", {
+      id: "xvt-sleep-menu", class: "xvt-float-panel xvt-sleep-menu", hidden: "",
+      role: "menu", "aria-label": "Sleep timer"
+    });
+    const choices = [
+      ["off", "Off"],
+      ["15", "15 minutes"],
+      ["30", "30 minutes"],
+      ["45", "45 minutes"],
+      ["60", "60 minutes"],
+      ["end", "End of current video"]
+    ];
+    for (const [value, label] of choices) {
+      const btn = el("button", {
+        class: "xvt-menu-item", type: "button", role: "menuitemradio",
+        text: label, "data-xvt-sleep": value
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeSleepMenu();
+        startSleep(value);
+      });
+      menu.append(btn);
+    }
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    return menu;
+  }
+
+  function updateSleepBtn() {
+    if (!sleepBtn) return;
+    const view = sleepButtonView({
+      active: sleepActive || !!sleepFade,
+      running: sleepFade ? sleepRunning : sleepRunning,
+      deadline: sleepDeadline,
+      now: Date.now()
+    });
+    if (sleepFade) {
+      sleepTime.textContent = view.label || "0:00";
+      sleepBtn.title = "Sleep timer, turning down";
+      sleepBtn.setAttribute("aria-pressed", "true");
+      sleepBtn.classList.add("xvt-on");
+    } else {
+      sleepTime.textContent = view.label;
+      sleepBtn.title = view.title;
+      sleepBtn.setAttribute("aria-label", view.title);
+      sleepBtn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
+      sleepBtn.classList.toggle("xvt-on", view.active);
+    }
+    if (sleepMenu) {
+      const mark = sleepActive ? sleepRunning : sleepChoice;
+      for (const btn of $$("[data-xvt-sleep]", sleepMenu)) {
+        btn.classList.toggle("xvt-on", btn.getAttribute("data-xvt-sleep") === mark);
+        btn.setAttribute("aria-checked", btn.getAttribute("data-xvt-sleep") === mark ? "true" : "false");
+      }
+    }
+  }
+
+  function closeSleepMenu() {
+    sleepMenuOpen = false;
+    if (sleepMenu) sleepMenu.hidden = true;
+    if (sleepBtn) sleepBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleSleepMenu() {
+    if (sleepMenuOpen) { closeSleepMenu(); return; }
+    closeAppMenu();
+    closeSavedPanel();
+    closeSaveMenu();
+    sleepMenuOpen = true;
+    if (sleepMenu) sleepMenu.hidden = false;
+    if (sleepBtn) sleepBtn.setAttribute("aria-expanded", "true");
+    placeFloating(sleepMenu, sleepBtn);
+    updateSleepBtn();
+  }
+
+  function saveSleepHandoff() {
+    if (!sleepActive && !sleepFade) { ssDel(SS_SLEEP); return; }
+    ssSet(SS_SLEEP, {
+      choice: sleepRunning,
+      deadline: sleepDeadline,
+      handoff: true,
+      active: !!sleepActive
+    });
+  }
+
+  function takeSleepHandoff() {
+    const plan = sleepHandoffPlan(ssGet(SS_SLEEP));
+    const saved = ssGet(SS_SLEEP);
+    if (saved) ssSet(SS_SLEEP, Object.assign({}, saved, { handoff: false, active: plan.resume }));
+    return plan;
+  }
+
+  function ensureSleepTick() {
+    if (sleepTick) return;
+    sleepTick = setInterval(onSleepTick, 250);
+  }
+
+  function startSleep(choice) {
+    const clean = sleepChoicePlan(choice);
+    sleepChoice = clean;
+    chrome.storage.local.set({ xvtSleepChoice: clean });
+    sleepFade = null;
+    if (clean === "off") {
+      sleepActive = false;
+      sleepRunning = "off";
+      sleepDeadline = 0;
+      ssDel(SS_SLEEP);
+      updateSleepBtn();
+      return;
+    }
+    sleepActive = true;
+    sleepRunning = clean;
+    sleepDeadline = clean === "end" ? 0 : Date.now() + Number(clean) * 60 * 1000;
+    updateSleepBtn();
+    ensureSleepTick();
+    maybeStartSleepFade();
+  }
+
+  function maybeStartSleepFade() {
+    if (!sleepActive || sleepFade) return;
+    const video = stageVideo();
+    const remainingMs = sleepRunning === "end" ? null : sleepDeadline - Date.now();
+    const fire = sleepShouldStartFade({
+      active: true,
+      fading: false,
+      choice: sleepRunning,
+      ended: !!(video && video.ended),
+      duration: video ? video.duration : NaN,
+      currentTime: video ? video.currentTime : NaN,
+      remainingMs
+    });
+    if (fire) beginSleepFade();
+  }
+
+  function beginSleepFade() {
+    if (sleepFade) return;
+    const video = stageVideo();
+    let from = 1;
+    try { if (video && typeof video.volume === "number") from = video.volume; } catch { from = 1; }
+    sleepFade = { startedAt: Date.now(), fromVolume: from };
+    sleepActive = false;
+    updateSleepBtn();
+    ensureSleepTick();
+  }
+
+  function finishSleep() {
+    const video = stageVideo();
+    const from = sleepFade ? sleepFade.fromVolume : 1;
+    if (video) {
+      try {
+        video.pause();
+        video.volume = from;
+      } catch { /* ignore */ }
+    }
+    sleepFade = null;
+    sleepActive = false;
+    sleepRunning = "off";
+    sleepDeadline = 0;
+    ssDel(SS_SLEEP);
+    playAllAdvance = false;
+    playAll = false;
+    autoplay = false;
+    chrome.storage.local.set({ xvtAutoplay: false });
+    cancelUpNext();
+    saveQueue();
+    updateAutoplayBtn();
+    updateSleepBtn();
+    updateNavButtons();
+  }
+
+  function onSleepTick() {
+    maybeStartSleepFade();
+    if (sleepFade) {
+      const plan = sleepFadePlan({
+        now: Date.now(),
+        startedAt: sleepFade.startedAt,
+        fromVolume: sleepFade.fromVolume,
+        durationMs: 10000
+      });
+      const video = stageVideo();
+      if (video) {
+        try { video.volume = plan.volume; } catch { /* ignore */ }
+      }
+      updateSleepBtn();
+      if (plan.done) finishSleep();
+      return;
+    }
+    if (!sleepActive) {
+      if (sleepTick) { clearInterval(sleepTick); sleepTick = null; }
+      return;
+    }
+    updateSleepBtn();
   }
 
   // ---------------------------------------------------------------- help (v1.4.3)
@@ -3439,8 +3975,11 @@
       const article = findArticleById(theaterId) || $('article[data-testid="tweet"]');
       if (article) {
         clearInterval(timer);
+        if (noteIfUnavailable(article, tries)) return;
         // Wait for the player itself, then enter the watch stage and play.
         waitForPlayerThenPlay(article, 0);
+      } else if (noteIfUnavailable(null, tries)) {
+        clearInterval(timer);
       } else if (tries > 30) {
         clearInterval(timer);
       }
@@ -3451,9 +3990,11 @@
     if (mode !== "theater") return;
     const a = (article && article.isConnected) ? article : currentTheaterArticle();
     if (!a) {
+      if (noteIfUnavailable(null, tries)) return;
       if (tries <= 40) setTimeout(() => waitForPlayerThenPlay(article, tries + 1), 250);
       return;
     }
+    if (noteIfUnavailable(a, tries)) return;
     // Stage the poster immediately so X keeps the post intersecting, then
     // click Play if <video> has not mounted yet.
     markTheaterTarget(a);
@@ -3726,12 +4267,21 @@
     loadSavedLibrary();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
-    chrome.storage.local.get({ ...STORE_DEFAULTS, xvtPinnedChannels: [], xvtAutoplay: true }, (s) => {
+    chrome.storage.local.get({ ...STORE_DEFAULTS, xvtPinnedChannels: [], xvtAutoplay: true, xvtSleepChoice: "off" }, (s) => {
       enabled = s.xvtEnabled !== false;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
+      sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
+      const handed = takeSleepHandoff();
+      if (handed.resume && handed.choice !== "off") {
+        sleepActive = true;
+        sleepRunning = handed.choice;
+        sleepDeadline = handed.deadline || 0;
+        ensureSleepTick();
+      }
       renderPinnedBar();
       updateAutoplayBtn();
+      updateSleepBtn();
 
       // Arrived on a permalink from a grid card?
       const pending = ssGet(SS_PENDING);
@@ -3763,10 +4313,14 @@
         renderPinnedBar();
         updateWatchPinBtn();
       }
-      if (area === "local" && changes.xvtAutoplay) {
+      if (area === "local" && changes.xvtAutoplay && !playAll) {
         autoplay = changes.xvtAutoplay.newValue !== false;
         updateAutoplayBtn();
         if (!autoplay) cancelUpNext();
+      }
+      if (area === "local" && changes.xvtSleepChoice && !sleepActive && !sleepFade) {
+        sleepChoice = sleepChoicePlan(changes.xvtSleepChoice.newValue);
+        updateSleepBtn();
       }
       if ((area === "local" || area === "sync") && changes.xvtLibrary && changes.xvtLibrary.newValue) {
         const next = normalizeLibrary(changes.xvtLibrary.newValue);
@@ -3807,11 +4361,12 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && (appMenuOpen || savedOpen)) {
+      if (e.key === "Escape" && (appMenuOpen || savedOpen || sleepMenuOpen)) {
         e.preventDefault();
         e.stopPropagation();
         closeAppMenu();
         closeSavedPanel();
+        closeSleepMenu();
         return;
       }
       if (e.key === "Escape" && saveMenu && !saveMenu.hidden) {

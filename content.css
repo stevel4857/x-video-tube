@@ -225,7 +225,9 @@
   align-items: center; gap: 12px; padding: 0 16px;
   background: rgba(15, 15, 15, 0.96); color: #f1f1f1; border-bottom: 1px solid #303030;
   font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+  overflow-x: auto; scrollbar-width: none;
 }
+#xvt-theater-bar::-webkit-scrollbar { display: none; }
 #xvt-theater-bar.xvt-visible { display: flex; }
 .xvt-theater-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; margin-right: auto; background: transparent; border: 0; color: #f1f1f1; padding: 4px 6px; border-radius: 6px; font-size: 14px; font-family: inherit; }
 .xvt-theater-title:hover { background: rgba(255, 255, 255, 0.08); text-decoration: underline; }
@@ -275,7 +277,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
   #xvt-theater-bar .xvt-comments-btn-label { display: none; }
   #xvt-theater-bar { gap: 4px; padding: 0 6px; overflow-x: auto; }
   #xvt-theater-bar .xvt-full-btn,
-  #xvt-theater-bar .xvt-autoplay-btn { padding: 8px 10px; }
+  #xvt-theater-bar .xvt-autoplay-btn,
+  #xvt-theater-bar .xvt-sleep-btn { padding: 8px 10px; }
   #xvt-theater-bar .xvt-nav-btn,
   #xvt-theater-bar .xvt-back-btn { padding: 8px 10px; }
 }
@@ -864,7 +867,18 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 #xvt-theater-bar .xvt-theater-title { margin-right: 0; }
 .xvt-nav-btn:disabled { opacity: 0.4; cursor: default; }
 .xvt-nav-btn:disabled:hover { background: var(--xvt-surface-2); }
-#xvt-theater-bar .xvt-autoplay-btn { flex: 0 0 auto; }
+#xvt-theater-bar .xvt-autoplay-btn,
+#xvt-theater-bar .xvt-sleep-btn,
+#xvt-theater-bar .xvt-queue-pos { flex: 0 0 auto; }
+#xvt-theater-bar .xvt-sleep-btn { gap: 6px; padding: 8px 10px; }
+#xvt-theater-bar .xvt-sleep-btn svg { width: 18px; height: 18px; fill: currentColor; }
+.xvt-sleep-time:empty { display: none; }
+.xvt-sleep-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#xvt-theater-bar .xvt-sleep-btn.xvt-on { box-shadow: inset 0 0 0 1px #888; }
+.xvt-queue-pos { color: #aaa; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xvt-queue-pos[hidden] { display: none; }
+.xvt-sleep-menu .xvt-menu-item.xvt-on { background: #333; }
+.xvt-playall-btn, .xvt-shuffle-btn { flex: 0 0 auto; }
 #xvt-theater-bar .xvt-autoplay-btn.xvt-active,
 .xvt-autoplay-btn.xvt-active {
   background: var(--xvt-accent);
