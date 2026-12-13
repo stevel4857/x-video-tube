@@ -555,8 +555,8 @@
       loadMoreBtn,
       countBadge,
       el("div", { class: "xvt-menu-sep", "aria-hidden": "true" }),
-      menuAction("Export saved categories", () => downloadLibrary()),
-      menuAction("Import saved categories", () => importInput.click()),
+      menuAction("Export Saved", () => downloadLibrary()),
+      menuAction("Import Saved", () => importInput.click()),
       importInput,
       watchMenuSection
     ]);
@@ -681,7 +681,7 @@
     loadMoreBtn.addEventListener("click", () => loadMore());
 
     const normalBtn = el("button", {
-      class: "xvt-btn xvt-btn-primary xvt-normal-x", type: "button", text: "Normal X",
+      class: "xvt-btn xvt-btn-primary xvt-normal-x", type: "button", text: "Back to Normal X",
       "aria-label": "Back to Normal X", title: "Turn Video Mode off (Alt+V)"
     });
     normalBtn.addEventListener("click", () => setEnabled(false));
@@ -695,17 +695,11 @@
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
 
-    savedToggle = el("button", {
-      class: "xvt-btn xvt-saved-toggle", type: "button", text: "Saved",
-      "aria-label": "Saved categories", "aria-haspopup": "true", "aria-expanded": "false",
-      "aria-controls": "xvt-saved-panel", title: "Saved categories"
-    });
-    savedToggle.addEventListener("click", (e) => { e.stopPropagation(); toggleSavedPanel(); });
     gridMenuBtn = menuButton();
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       searchForm,
-      el("div", { class: "xvt-topbar-actions" }, [savedToggle, normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-topbar-actions" }, [normalBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -740,12 +734,14 @@
 
     savedList = el("div", { class: "xvt-saved-list" });
     const savedAdd = el("button", { class: "xvt-pin-add", type: "button", text: "+ Category", title: "Create a saved category" });
-    savedAdd.addEventListener("click", (e) => { e.stopPropagation(); addCategoryFromPrompt(); });
-    savedNote = el("div", { class: "xvt-saved-note", text: "" });
-    savedPanel = el("div", {
-      id: "xvt-saved-panel", class: "xvt-float-panel", hidden: "", role: "menu", "aria-label": "Saved categories"
-    }, [savedList, savedAdd, savedNote]);
-    savedPanel.addEventListener("click", (e) => e.stopPropagation());
+    savedAdd.addEventListener("click", () => addCategoryFromPrompt());
+    savedNote = el("span", { class: "xvt-saved-note", text: "" });
+    const savedBar = el("div", { class: "xvt-saved-bar", "aria-label": "Saved categories" }, [
+      el("span", { class: "xvt-pinned-label", text: "Saved:" }),
+      savedList,
+      savedAdd,
+      savedNote
+    ]);
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
@@ -757,7 +753,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, savedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)", "aria-label": "X Video Tube" }, [
@@ -927,7 +923,7 @@
 
     helpModal = buildHelpModal(searchInput, searchForm);
     appMenu = buildAppMenu(theaterFull);
-    document.documentElement.append(helpModal, appMenu, savedPanel);
+    document.documentElement.append(helpModal, appMenu);
 
     document.documentElement.append(upNextCard);
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
@@ -2896,7 +2892,10 @@
     if (state && state.inFullscreen) {
       return { action: state.hasExitControl ? "click-exit" : "exit-api", resume: resume, leaveWatch: false };
     }
-    return { action: state && state.hasEnterControl ? "click-enter" : "enter-api", resume: resume, leaveWatch: false };
+    // Never call requestFullscreen() on a box X did not choose. Only X's own
+    // bottom-right control keeps its exit button wired to document.exitFullscreen().
+    if (state && state.hasEnterControl) return { action: "click-enter", resume: resume, leaveWatch: false };
+    return { action: "none", resume: resume, leaveWatch: false };
   }
 
   // Esc leaves fullscreen first. It must not also close Watch Stage.
@@ -2911,6 +2910,18 @@
     if (!state || !state.wasPlaying || !state.paused) return { play: false, restoreTime: false };
     const restarted = typeof state.currentTime === "number" && typeof state.savedTime === "number" && state.savedTime > 1 && state.currentTime < 0.5;
     return { play: true, restoreTime: restarted };
+  }
+
+  // The bottom-right Exit Fullscreen control can sit under the stretched video.
+  // A hit on that control, or on a button in that corner, must leave fullscreen
+  // and must not be handled again by X (that second handler re-enters it).
+  function exitFullscreenClickPlan(state) {
+    if (!state || !state.inFullscreen) return { exit: false, stopEvent: false };
+    // The real exit button handles itself. Only a click that lands on a cover
+    // above that button needs us to call exitFullscreen().
+    if (state.targetIsExit) return { exit: false, stopEvent: false };
+    if (state.hitExitControl || state.hitCornerButton) return { exit: true, stopEvent: true };
+    return { exit: false, stopEvent: false };
   }
   /* WATCH_STAGE_POLICY_END */
 
@@ -3215,16 +3226,62 @@
     return document.fullscreenElement || document.webkitFullscreenElement || null;
   }
 
+  function fullscreenKindOf(node) {
+    if (!node || !node.getAttribute) return "";
+    return fullscreenLabelKind(node.getAttribute("aria-label") || node.getAttribute("title") || "");
+  }
+
   function fullscreenButtons(root) {
     const buttons = $$("button, [role='button']", root || document);
     let enter = null;
     let exit = null;
     for (const button of buttons) {
-      const kind = fullscreenLabelKind(button.getAttribute("aria-label"));
+      const kind = fullscreenKindOf(button);
       if (kind === "exit" && !exit) exit = button;
       else if (kind === "enter" && !enter) enter = button;
     }
     return { enter, exit };
+  }
+
+  function exitFullscreenClickState(e) {
+    if (!documentFullscreenElement()) return { inFullscreen: false, hitExitControl: false, hitCornerButton: false };
+    const fs = documentFullscreenElement();
+    const rect = fs.getBoundingClientRect();
+    const inCorner = e.clientX >= rect.right - 64 && e.clientY >= rect.bottom - 56;
+    const stack = document.elementsFromPoint ? document.elementsFromPoint(e.clientX, e.clientY) : [];
+    let hitExit = false;
+    let hitCornerButton = false;
+    const seen = new Set();
+    for (const el of stack) {
+      const button = el.closest ? el.closest("button, [role='button']") : null;
+      if (!button || seen.has(button)) continue;
+      seen.add(button);
+      if (fullscreenKindOf(button) === "exit") hitExit = true;
+      if (inCorner) hitCornerButton = true;
+    }
+    const targetButton = e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
+    return {
+      inFullscreen: true,
+      hitExitControl: hitExit,
+      hitCornerButton: hitCornerButton,
+      targetIsExit: !!(targetButton && fullscreenKindOf(targetButton) === "exit")
+    };
+  }
+
+  function leaveFullscreenFromClick(e) {
+    const plan = exitFullscreenClickPlan(exitFullscreenClickState(e));
+    if (!plan.exit) return false;
+    if (plan.stopEvent) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    holdFullscreenPlayback();
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (exit) {
+      const pending = exit.call(document);
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    }
+    return true;
   }
 
   let fullscreenResume = null;
@@ -3274,30 +3331,72 @@
     if (article) markTheaterTarget(article);
   }
 
+  function buttonBox(button) {
+    try { return button.getBoundingClientRect(); } catch { return null; }
+  }
+
+  function buttonShown(button) {
+    const rect = buttonBox(button);
+    return !!(rect && rect.width >= 8 && rect.height >= 8);
+  }
+
+  // X's fullscreen control is the bottom-right button on the player. Click that
+  // same node the viewer clicks. requestFullscreen() on the stage container
+  // leaves X's exit button pointed at a different element, so it does nothing.
+  function xFullscreenButton(article, want) {
+    const roots = [];
+    const player = article && findPlayer(article);
+    if (player) roots.push(player);
+    const stage = $("[data-xvt-stage-player='1']");
+    if (stage) roots.push(stage);
+    if (article) roots.push(article);
+    const seen = new Set();
+    const labeled = [];
+    const visible = [];
+    for (const root of roots) {
+      for (const button of $$("button, [role='button']", root)) {
+        if (seen.has(button)) continue;
+        seen.add(button);
+        const rect = buttonBox(button);
+        const shown = buttonShown(button);
+        const kind = fullscreenKindOf(button);
+        if (shown && rect) visible.push({ button, rect });
+        if (kind === want && rect) labeled.push({ button, rect, shown });
+      }
+    }
+    const pool = labeled.filter((item) => item.shown);
+    const choices = pool.length ? pool : labeled;
+    if (choices.length) {
+      choices.sort((a, b) => (a.rect.right + a.rect.bottom) - (b.rect.right + b.rect.bottom));
+      return choices[choices.length - 1].button;
+    }
+    if (!visible.length) return null;
+    visible.sort((a, b) => (a.rect.right + a.rect.bottom) - (b.rect.right + b.rect.bottom));
+    return visible[visible.length - 1].button;
+  }
+
   function toggleTheaterFullscreen() {
     try {
       const article = currentTheaterArticle();
-      const player = (article && findPlayer(article)) || article;
-      const controls = fullscreenButtons(player || article);
+      const inFullscreen = !!documentFullscreenElement();
+      const button = xFullscreenButton(article, inFullscreen ? "exit" : "enter");
       const video = article ? $("video", article) : stageVideo();
       const wasPlaying = !!(video && !video.paused && !video.ended);
       const plan = fullscreenControlPlan({
-        inFullscreen: !!documentFullscreenElement(),
-        hasExitControl: !!controls.exit,
-        hasEnterControl: !!controls.enter,
+        inFullscreen,
+        hasExitControl: inFullscreen && !!button,
+        hasEnterControl: !inFullscreen && !!button,
         wasPlaying
       });
       holdFullscreenPlayback();
-      if (plan.action === "click-exit" && controls.exit) { controls.exit.click(); return; }
-      if (plan.action === "click-enter" && controls.enter) { controls.enter.click(); return; }
+      if ((plan.action === "click-enter" || plan.action === "click-exit") && button) {
+        button.click();
+        return;
+      }
       if (plan.action === "exit-api") {
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
         if (exit) { const pending = exit.call(document); if (pending && pending.catch) pending.catch(() => {}); }
-        return;
       }
-      const target = player || video;
-      const request = target && (target.requestFullscreen || target.webkitRequestFullscreen);
-      if (request) { const pending = request.call(target); if (pending && pending.catch) pending.catch(() => {}); }
     } catch { /* ignore */ }
   }
 
@@ -3720,7 +3819,8 @@
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
     document.addEventListener("click", (e) => {
       const node = e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
-      if (node && fullscreenLabelKind(node.getAttribute("aria-label"))) holdFullscreenPlayback();
+      if (node && fullscreenKindOf(node)) holdFullscreenPlayback();
+      leaveFullscreenFromClick(e);
     }, true);
 
     window.addEventListener("popstate", () => setTimeout(onRouteChange, 50));

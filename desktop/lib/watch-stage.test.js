@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, exitFullscreenClickPlan };"
   )();
 }
 
@@ -405,7 +405,7 @@ test("fullscreen uses X's own control and keeps a playing video playing", () => 
   const fallback = policy.fullscreenControlPlan({
     inFullscreen: false, hasEnterControl: false, hasExitControl: false, wasPlaying: false
   });
-  assert.equal(fallback.action, "enter-api");
+  assert.equal(fallback.action, "none");
   assert.equal(fallback.resume, false);
   assert.equal(policy.fullscreenControlPlan({ inFullscreen: true, hasExitControl: false, wasPlaying: true }).action, "exit-api");
 });
@@ -433,9 +433,24 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.equal(userPaused.play, false);
 
   assert.match(fnBody(content, "toggleTheaterFullscreen"), /fullscreenControlPlan\s*\(/);
+  assert.match(fnBody(content, "toggleTheaterFullscreen"), /xFullscreenButton\s*\(/);
+  assert.match(fnBody(content, "toggleTheaterFullscreen"), /\.click\(\)/);
+  assert.doesNotMatch(fnBody(content, "toggleTheaterFullscreen"), /requestFullscreen/);
   assert.match(fnBody(content, "refreshTheaterTarget"), /documentFullscreenElement\s*\(/);
   assert.match(content, /fullscreenchange/);
   assert.match(content, /escapeWhileWatchingPlan\s*\(/);
   assert.match(css, /:fullscreen[\s\S]{0,700}overflow:\s*visible\s*!important/);
   assert.match(css, /:fullscreen video[\s\S]{0,500}position:\s*static\s*!important/);
+
+  const covered = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: true, hitCornerButton: false, targetIsExit: false });
+  assert.deepEqual(covered, { exit: true, stopEvent: true });
+  const ownButton = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: true, hitCornerButton: true, targetIsExit: true });
+  assert.deepEqual(ownButton, { exit: false, stopEvent: false });
+  const corner = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: false, hitCornerButton: true });
+  assert.equal(corner.exit, true);
+  const videoClick = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: false, hitCornerButton: false });
+  assert.equal(videoClick.exit, false);
+  assert.equal(policy.exitFullscreenClickPlan({ inFullscreen: false, hitExitControl: true }).exit, false);
+  assert.match(content, /leaveFullscreenFromClick\s*\(/);
+  assert.match(content, /exitFullscreen\s*\|\|\s*document\.webkitExitFullscreen/);
 });
