@@ -23,6 +23,7 @@
 
   // ---------------------------------------------------------------- state
   const STORE_DEFAULTS = { xvtEnabled: true };
+  const TIP_URL = "https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01";
   const SS_PENDING = "xvt:pendingTheater";   // { id, url, from }
   const SS_RETURN = "xvt:theaterReturn";     // { id, url, from }
   const SS_RESTORE = "xvt:restoreGrid";      // JSON array of items
@@ -75,6 +76,354 @@
   const iconReply = () => svg(["M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067C5.275 17.94 1.751 14.37 1.751 10zm8.005-6c-3.317 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.3l5.087-2.81c1.951-1.08 3.163-3.13 3.163-5.36 0-3.39-2.744-6.13-6.129-6.13H9.756z"]);
   const iconComment = () => svg(["M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18z"]);
   const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
+  const iconFolder = () => svg(["M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"]);
+  const iconBookmark = () => svg(["M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"]);
+
+  function svgNode(tag, attrs, kids) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+    for (const child of kids || []) if (child) node.append(child);
+    return node;
+  }
+
+  let logoSeq = 0;
+  function logoMark() {
+    const id = "xvt-logo-cut-" + (++logoSeq);
+    const xPath = "M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z";
+    return svgNode("svg", { viewBox: "0 0 512 512", class: "xvt-logo-mark", "aria-hidden": "true" }, [
+      svgNode("defs", {}, [
+        svgNode("mask", { id, maskUnits: "userSpaceOnUse", x: "0", y: "0", width: "512", height: "512" }, [
+          svgNode("rect", { width: "512", height: "512", fill: "#fff" }),
+          svgNode("circle", { cx: "392", cy: "392", r: "80", fill: "#000" })
+        ])
+      ]),
+      svgNode("rect", { width: "512", height: "512", rx: "112", fill: "#000" }),
+      svgNode("g", { mask: "url(#" + id + ")" }, [
+        svgNode("g", { transform: "translate(87.20 87.20) scale(13.4000)" }, [
+          svgNode("path", { fill: "#fff", d: xPath })
+        ])
+      ]),
+      svgNode("circle", { cx: "392", cy: "392", r: "62", fill: "#fff" }),
+      svgNode("path", { d: "M372 362 L372 422 L424 392 Z", fill: "#000", stroke: "#000", "stroke-width": "4", "stroke-linejoin": "round" })
+    ]);
+  }
+
+  // Pure helpers shared with unit tests. Browser sync storage is optional.
+  // Desktop and Android only provide local storage, so this block never calls it.
+  /* XVT_FEATURES_START */
+  function normalizeCategoryName(name) {
+    return String(name == null ? "" : name).replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+
+  function snapshotVideo(video) {
+    if (!video || typeof video !== "object") return null;
+    const id = String(video.id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const clip = (value, max) => String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+    return {
+      id,
+      url: clip(video.url, 300),
+      handle: clip(video.handle, 40),
+      name: clip(video.name, 80),
+      caption: clip(video.caption, 280),
+      poster: String(video.poster || "").trim().slice(0, 500),
+      avatar: String(video.avatar || "").trim().slice(0, 500),
+      duration: clip(video.duration, 16),
+      timeText: clip(video.timeText, 40)
+    };
+  }
+
+  function mergeSnapshot(prev, next) {
+    const fresh = snapshotVideo(next);
+    if (!fresh) return snapshotVideo(prev);
+    const old = snapshotVideo(prev) || {};
+    const out = Object.assign({}, fresh);
+    for (const key of Object.keys(out)) {
+      if (!out[key] && old[key]) out[key] = old[key];
+    }
+    return out;
+  }
+
+  function emptyLibrary() {
+    return { categories: [], items: {}, updatedAt: 0 };
+  }
+
+  function normalizeLibrary(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const categories = [];
+    const seen = new Set();
+    const list = Array.isArray(src.categories) ? src.categories : [];
+    for (const c of list) {
+      if (!c || typeof c !== "object") continue;
+      const id = String(c.id || "").trim();
+      const name = normalizeCategoryName(c.name);
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !name || seen.has(id)) continue;
+      if (categories.length >= 50) break;
+      seen.add(id);
+      categories.push({ id, name, createdAt: Number(c.createdAt) || 0 });
+    }
+    const ids = new Set(categories.map((c) => c.id));
+    const items = {};
+    const srcItems = src.items && typeof src.items === "object" && !Array.isArray(src.items) ? src.items : {};
+    for (const key of Object.keys(srcItems).slice(0, 400)) {
+      const row = srcItems[key];
+      if (!row || typeof row !== "object") continue;
+      const video = snapshotVideo(row.video || row);
+      if (!video) continue;
+      const categoryIds = [];
+      const rawIds = Array.isArray(row.categoryIds) ? row.categoryIds : [];
+      for (const cid of rawIds) {
+        const id = String(cid || "");
+        if (ids.has(id) && categoryIds.indexOf(id) === -1) categoryIds.push(id);
+      }
+      if (!categoryIds.length) continue;
+      items[video.id] = { video, categoryIds };
+    }
+    return { categories, items, updatedAt: Number(src.updatedAt) || 0 };
+  }
+
+  function createCategory(lib, name, id, now) {
+    const base = normalizeLibrary(lib);
+    const clean = normalizeCategoryName(name);
+    if (!clean) return { library: base, category: null, error: "Enter a category name." };
+    if (base.categories.some((c) => c.name.toLowerCase() === clean.toLowerCase())) {
+      return { library: base, category: null, error: "A category with that name already exists." };
+    }
+    if (base.categories.length >= 50) return { library: base, category: null, error: "You can save up to 50 categories." };
+    const catId = String(id || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(catId)) return { library: base, category: null, error: "Missing category id." };
+    const category = { id: catId, name: clean, createdAt: now || 0 };
+    return {
+      library: { categories: base.categories.concat(category), items: base.items, updatedAt: now || 0 },
+      category,
+      error: null
+    };
+  }
+
+  function renameCategory(lib, id, name, now) {
+    const base = normalizeLibrary(lib);
+    const clean = normalizeCategoryName(name);
+    if (!clean) return { library: base, error: "Enter a category name." };
+    if (!base.categories.some((c) => c.id === id)) return { library: base, error: "That category is gone." };
+    if (base.categories.some((c) => c.id !== id && c.name.toLowerCase() === clean.toLowerCase())) {
+      return { library: base, error: "A category with that name already exists." };
+    }
+    const categories = base.categories.map((c) => c.id === id ? { id: c.id, name: clean, createdAt: c.createdAt } : c);
+    return { library: { categories, items: base.items, updatedAt: now || 0 }, error: null };
+  }
+
+  function deleteCategory(lib, id, now) {
+    const base = normalizeLibrary(lib);
+    const categories = base.categories.filter((c) => c.id !== id);
+    const items = {};
+    for (const vid of Object.keys(base.items)) {
+      const row = base.items[vid];
+      const categoryIds = row.categoryIds.filter((cid) => cid !== id);
+      if (categoryIds.length) items[vid] = { video: row.video, categoryIds };
+    }
+    return { library: { categories, items, updatedAt: now || 0 }, error: null };
+  }
+
+  function categoryIdsForVideo(lib, videoId) {
+    const base = normalizeLibrary(lib);
+    const row = base.items[String(videoId || "")];
+    return row ? row.categoryIds.slice() : [];
+  }
+
+  function toggleVideoInCategory(lib, video, categoryId, now) {
+    const base = normalizeLibrary(lib);
+    if (!base.categories.some((c) => c.id === categoryId)) {
+      return { library: base, saved: false, error: "That category is gone." };
+    }
+    const snap = snapshotVideo(video);
+    if (!snap) return { library: base, saved: false, error: "This video can't be saved yet." };
+    const current = base.items[snap.id];
+    const has = !!(current && current.categoryIds.indexOf(categoryId) !== -1);
+    const categoryIds = current ? current.categoryIds.filter((cid) => cid !== categoryId) : [];
+    if (!has) categoryIds.push(categoryId);
+    const items = Object.assign({}, base.items);
+    if (!categoryIds.length) delete items[snap.id];
+    else items[snap.id] = { video: mergeSnapshot(current && current.video, snap), categoryIds };
+    return {
+      library: { categories: base.categories, items, updatedAt: now || 0 },
+      saved: !has,
+      error: null
+    };
+  }
+
+  function videosForFilter(lib, categoryId) {
+    const base = normalizeLibrary(lib);
+    const rows = Object.keys(base.items).map((key) => base.items[key]);
+    if (categoryId === "*") return rows.map((row) => row.video);
+    return rows.filter((row) => row.categoryIds.indexOf(categoryId) !== -1).map((row) => row.video);
+  }
+
+  function exportLibrary(lib, exportedAt) {
+    const base = normalizeLibrary(lib);
+    return JSON.stringify({
+      kind: "xvt-saved-categories",
+      version: 1,
+      exportedAt: exportedAt || "",
+      categories: base.categories,
+      items: base.items
+    }, null, 2);
+  }
+
+  function allocCategoryId(categories, preferred) {
+    if (!categories.some((c) => c.id === preferred)) return preferred;
+    let n = 2;
+    while (categories.some((c) => c.id === preferred + "-" + n)) n++;
+    return preferred + "-" + n;
+  }
+
+  function importLibrary(current, raw, now) {
+    const base = normalizeLibrary(current);
+    let parsed = raw;
+    if (typeof raw === "string") {
+      try { parsed = JSON.parse(raw); }
+      catch { return { library: base, error: "That file isn't valid JSON.", addedCategories: 0, addedVideos: 0 }; }
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { library: base, error: "That file isn't a saved-categories backup.", addedCategories: 0, addedVideos: 0 };
+    }
+    const looksLike = parsed.kind === "xvt-saved-categories" || Array.isArray(parsed.categories);
+    if (!looksLike || (parsed.kind && parsed.kind !== "xvt-saved-categories")) {
+      return { library: base, error: "That file isn't a saved-categories backup.", addedCategories: 0, addedVideos: 0 };
+    }
+    const incoming = normalizeLibrary(parsed);
+    const categories = base.categories.slice();
+    const nameToId = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
+    const idMap = new Map();
+    let addedCategories = 0;
+    for (const cat of incoming.categories) {
+      const existing = nameToId.get(cat.name.toLowerCase());
+      if (existing) { idMap.set(cat.id, existing); continue; }
+      if (categories.length >= 50) break;
+      const id = allocCategoryId(categories, cat.id);
+      categories.push({ id, name: cat.name, createdAt: cat.createdAt });
+      nameToId.set(cat.name.toLowerCase(), id);
+      idMap.set(cat.id, id);
+      addedCategories++;
+    }
+    const items = Object.assign({}, base.items);
+    let addedVideos = 0;
+    for (const key of Object.keys(incoming.items)) {
+      const row = incoming.items[key];
+      const categoryIds = [];
+      for (const cid of row.categoryIds) {
+        const mapped = idMap.get(cid);
+        if (mapped && categoryIds.indexOf(mapped) === -1) categoryIds.push(mapped);
+      }
+      if (!categoryIds.length) continue;
+      const prev = items[row.video.id];
+      if (!prev) addedVideos++;
+      const union = prev ? prev.categoryIds.slice() : [];
+      for (const cid of categoryIds) if (union.indexOf(cid) === -1) union.push(cid);
+      items[row.video.id] = { video: mergeSnapshot(prev && prev.video, row.video), categoryIds: union };
+    }
+    return {
+      library: normalizeLibrary({ categories, items, updatedAt: now || 0 }),
+      error: null,
+      addedCategories,
+      addedVideos
+    };
+  }
+
+  function jsonBytes(value) {
+    const json = JSON.stringify(value);
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(json).length;
+    return json.length;
+  }
+
+  function storageWritePlan(lib, env) {
+    const bytes = jsonBytes(normalizeLibrary(lib));
+    const syncAvailable = !!(env && env.syncAvailable);
+    if (!syncAvailable) return { area: "local", mirrorLocal: true, bytes, reason: "sync-unavailable" };
+    if (bytes > 7500) return { area: "local", mirrorLocal: true, bytes, reason: "quota" };
+    return { area: "sync", mirrorLocal: true, bytes, reason: "ok" };
+  }
+
+  function storageFailurePlan(plan, errorMessage) {
+    if (plan && plan.area === "sync" && errorMessage) return { area: "local", reason: "quota", error: String(errorMessage) };
+    return { area: plan ? plan.area : "local", reason: plan ? plan.reason : "sync-unavailable", error: "" };
+  }
+
+  function libraryScore(lib) {
+    return lib.categories.length + Object.keys(lib.items).length;
+  }
+
+  function pickNewerLibrary(a, b) {
+    const left = normalizeLibrary(a);
+    const right = normalizeLibrary(b);
+    if ((right.updatedAt || 0) !== (left.updatedAt || 0)) {
+      return (right.updatedAt || 0) > (left.updatedAt || 0) ? right : left;
+    }
+    return libraryScore(right) > libraryScore(left) ? right : left;
+  }
+
+  function homeClickPlan(state) {
+    let pathname = "/";
+    try {
+      pathname = new URL(String(state && state.path ? state.path : "/"), "https://x.com").pathname;
+    } catch { pathname = "/"; }
+    if (pathname.length > 1 && pathname.endsWith("/")) pathname = pathname.slice(0, -1);
+    const onHome = pathname === "/home" || pathname === "/";
+    const onStatus = /\/status(?:es)?\/\d+/.test(pathname);
+    return {
+      exitTheater: !!(state && state.mode === "theater"),
+      clearSearch: true,
+      clearCategory: true,
+      navigateHome: !onHome || onStatus,
+      url: "https://x.com/home"
+    };
+  }
+
+  function likeControlPlan(state) {
+    if (state && state.hasUnlike) return { action: "click", testid: "unlike", liked: true, available: true };
+    if (state && state.hasLike) return { action: "click", testid: "like", liked: false, available: true };
+    return { action: "missing", testid: null, liked: false, available: false };
+  }
+
+  function likeButtonView(liked, available) {
+    const on = !!liked && !!available;
+    return {
+      liked: on,
+      available: !!available,
+      pressed: on,
+      label: on ? "Liked" : "Like",
+      ariaLabel: on ? "Unlike" : "Like",
+      heart: on ? "#f91880" : "currentColor"
+    };
+  }
+
+  function toggleLikeView(state) {
+    const plan = likeControlPlan(state);
+    if (!plan.available) return likeButtonView(false, false);
+    return likeButtonView(!plan.liked, true);
+  }
+
+  function bookmarkControlPlan(state) {
+    if (state && state.hasRemove) return { action: "click", testid: "removeBookmark", bookmarked: true, available: true };
+    if (state && state.hasBookmark) return { action: "click", testid: "bookmark", bookmarked: false, available: true };
+    return { action: "missing", testid: null, bookmarked: false, available: false };
+  }
+
+  function bookmarkButtonView(bookmarked, available) {
+    const on = !!bookmarked && !!available;
+    return {
+      bookmarked: on,
+      available: !!available,
+      pressed: on,
+      label: on ? "Bookmarked on X" : "Bookmark on X"
+    };
+  }
+
+  function toggleBookmarkView(state) {
+    const plan = bookmarkControlPlan(state);
+    if (!plan.available) return bookmarkButtonView(false, false);
+    return bookmarkButtonView(!plan.bookmarked, true);
+  }
+  /* XVT_FEATURES_END */
 
   function ssGet(key) {
     try { const v = sessionStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; }
@@ -143,15 +492,18 @@
   let resumeGuard = null;                   // { video, t, until } keeps the restored position if X resets it
   let soundTimers = [];
   let lastPosterClick = 0;
+  let searchField = null;
+  let library = emptyLibrary();
+  let savedFilter = null;
+  let savedSig = "";
+  let savedList, savedNote, saveMenu, saveMenuItem = null;
+  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
 
   function buildUI() {
     if (overlay) return;
 
-    // Top bar
-    const logo = el("div", { class: "xvt-logo", title: "X Video Tube" }, [
-      el("span", { class: "xvt-logo-badge" }, [iconPlay()]),
-      el("span", { class: "xvt-logo-text", text: "X Video Tube" })
-    ]);
+    // Top bar. The mark is the #3 corner play badge, and it goes home.
+    const logo = homeLogo(false);
 
     const searchInput = el("input", {
       class: "xvt-search-input", type: "search", placeholder: "Search X videos",
@@ -161,8 +513,10 @@
       searchInput,
       el("button", { class: "xvt-search-btn", type: "submit", title: "Search", "aria-label": "Search" }, [iconSearch()])
     ]);
+    searchField = searchInput;
     searchForm.addEventListener("submit", (e) => {
       e.preventDefault();
+      dismissSavedFilter();
       const q = searchInput.value.trim();
       const query = q ? `${q} filter:native_video` : "filter:native_video";
       location.assign(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`);
@@ -191,8 +545,8 @@
     const pills = el("div", { class: "xvt-pills" }, [
       pill("Following", () => goHomeTab("Following")),
       pill("For You", () => goHomeTab("For you")),
-      pill("Explore Videos", () => location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live")),
-      pill("Bookmarks", () => location.assign("https://x.com/i/bookmarks")),
+      pill("Explore Videos", () => { dismissSavedFilter(); location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live"); }),
+      pill("Bookmarks", () => { dismissSavedFilter(); location.assign("https://x.com/i/bookmarks"); }),
       pill("My Channel", () => openMyChannel()),
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
@@ -205,7 +559,7 @@
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
     for (const t of TOPICS) {
       const c = el("button", { class: "xvt-chip", type: "button", text: t.label, "data-xvt-topic": t.label });
-      c.addEventListener("click", () => location.assign(topicUrl(t)));
+      c.addEventListener("click", () => { dismissSavedFilter(); location.assign(topicUrl(t)); });
       topics.append(c);
       topicChips.push({ def: t, node: c });
     }
@@ -232,6 +586,26 @@
       channelPinBtn
     ]);
 
+    savedList = el("div", { class: "xvt-saved-list" });
+    const savedAdd = el("button", { class: "xvt-pin-add", type: "button", text: "+ Category", title: "Create a saved category" });
+    savedAdd.addEventListener("click", () => addCategoryFromPrompt());
+    const exportBtn = el("button", { class: "xvt-btn xvt-saved-io", type: "button", text: "Export", title: "Download saved categories as JSON" });
+    exportBtn.addEventListener("click", () => downloadLibrary());
+    const importBtn = el("button", { class: "xvt-btn xvt-saved-io", type: "button", text: "Import", title: "Restore saved categories from a JSON backup" });
+    const importInput = el("input", { class: "xvt-saved-file", type: "file", accept: "application/json,.json", hidden: "", "aria-label": "Import saved categories JSON" });
+    importBtn.addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", () => importLibraryFile(importInput));
+    savedNote = el("span", { class: "xvt-saved-note", text: "" });
+    const savedBar = el("div", { class: "xvt-saved-bar", "aria-label": "Saved categories" }, [
+      el("span", { class: "xvt-pinned-label", text: "Saved:" }),
+      savedList,
+      savedAdd,
+      exportBtn,
+      importBtn,
+      importInput,
+      savedNote
+    ]);
+
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
@@ -242,7 +616,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, pinnedBar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, pinnedBar, savedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)" }, [
@@ -293,6 +667,7 @@
     });
 
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
+      homeLogo(true),
       theaterBack,
       theaterTitleBtn,
       watchPinBtn,
@@ -319,10 +694,31 @@
     };
     watchAvatar.addEventListener("click", onWatchChannelClick);
     watchAuthorBox.addEventListener("click", onWatchChannelClick);
+    watchLikeBtn = el("button", {
+      id: "xvt-watch-like", class: "xvt-watch-action xvt-watch-like", type: "button",
+      "aria-pressed": "false", "aria-label": "Like", title: "Like"
+    }, [iconHeart(), el("span", { class: "xvt-watch-action-label", text: "Like" })]);
+    watchLikeBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchLike(); });
+    watchSaveBtn = el("button", {
+      id: "xvt-watch-save", class: "xvt-watch-action xvt-watch-save", type: "button",
+      "aria-label": "Save to a category", title: "Save to a category"
+    }, [iconFolder(), el("span", { class: "xvt-watch-action-label", text: "Save" })]);
+    watchSaveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = currentWatchItem();
+      if (item) openSaveMenu(watchSaveBtn, item);
+    });
+    watchBookmarkBtn = el("button", {
+      id: "xvt-watch-bookmark", class: "xvt-watch-action xvt-watch-bookmark", type: "button",
+      "aria-pressed": "false", "aria-label": "Bookmark on X", title: "Bookmark on X"
+    }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Bookmark on X" })]);
+    watchBookmarkBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchBookmark(); });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
-      watchCaption
+      watchCaption,
+      watchActions
     ]);
     soundPill = el("button", { id: "xvt-sound-pill", type: "button", text: "🔊 Click for Sound" });
     soundPill.hidden = true;
@@ -382,6 +778,7 @@
 
     document.documentElement.append(upNextCard);
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
+    renderSavedBar();
   }
 
   // Topic chips: one-click video-only searches on X.
@@ -421,6 +818,7 @@
 
   // Switch between X home tabs. If we're not on /home, go there and finish after load.
   function goHomeTab(name) {
+    dismissSavedFilter();
     const tabs = $$('[role="tablist"] [role="tab"]');
     const tab = tabs.find((t) => t.textContent.trim().toLowerCase() === name.toLowerCase());
     if (location.pathname === "/home" && tab) {
@@ -573,7 +971,11 @@
       }
     }
     if (added || featuredDirty) scheduleRender();
-    if (mode === "theater") refreshTheaterTarget();
+    if (mode === "theater") {
+      refreshTheaterTarget();
+      syncWatchActions();
+    }
+    syncCardActions();
   }
 
   function scheduleScan() {
@@ -601,6 +1003,13 @@
   }
 
   function updateCount() {
+    if (savedFilter) {
+      const n = videosForFilter(library, savedFilter).length;
+      if (countBadge) countBadge.textContent = n === 1 ? "1 saved" : `${n} saved`;
+      if (emptyMsg) emptyMsg.hidden = n > 0;
+      setEmptyCopy("saved");
+      return;
+    }
     if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
     if (emptyMsg) emptyMsg.hidden = items.size > 0;
   }
@@ -655,6 +1064,8 @@
 
   function renderGrid() {
     if (!grid) return;
+    if (savedFilter) { renderSavedView(); return; }
+    setEmptyCopy("live");
     for (const item of items.values()) {
       if (renderedIds.has(item.id)) continue;
       grid.append(buildCard(item));
@@ -738,6 +1149,7 @@
   }
 
   function openCreatorChannel(handle) {
+    dismissSavedFilter();
     const clean = String(handle || "").replace(/^@+/, "").trim();
     if (!clean) return;
     // If the Watch Stage is open, close it without going back in history,
@@ -785,6 +1197,18 @@
       el("div", { class: "xvt-card-sub", text: [item.handle, item.timeText].filter(Boolean).join(" · ") })
     ]);
 
+    const saveBtn = el("button", {
+      class: "xvt-card-action xvt-card-save", type: "button",
+      title: "Save to a category", "aria-label": "Save to a category"
+    }, [iconFolder()]);
+    saveBtn.addEventListener("click", (e) => { e.stopPropagation(); openSaveMenu(saveBtn, item); });
+    const markBtn = el("button", {
+      class: "xvt-card-action xvt-card-xbookmark", type: "button",
+      title: "Bookmark on X", "aria-label": "Bookmark on X", "aria-pressed": "false"
+    }, [iconBookmark()]);
+    markBtn.addEventListener("click", (e) => { e.stopPropagation(); bookmarkItem(item); });
+    thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn]));
+
     const card = el("div", {
       class: "xvt-card" + (badge ? " xvt-card-featured" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
       title: "Watch in Theater"
@@ -792,8 +1216,10 @@
 
     card.addEventListener("click", () => openTheater(item));
     card.addEventListener("keydown", (e) => {
+      if (e.target !== card) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTheater(item); }
     });
+    paintCardSave(card, item.id);
     return card;
   }
 
@@ -1196,7 +1622,11 @@
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Share Channel" }), el("span", { class: "xvt-help-desc", text: "Copies a direct link to your own video channel" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Pinned Channels" }), el("span", { class: "xvt-help-desc", text: "Pin creators with Pin Channel, the Pin button in Watch Stage, or + Pin @handle. Click a pinned pill to open that channel; × unpins" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Shift+N"), el("span", { text: " / " }), kbd("Shift+P")]), el("span", { class: "xvt-help-desc", text: "Next / Previous video in Watch Stage (or the ‹ Prev and Next › buttons)" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Autoplay" }), el("span", { class: "xvt-help-desc", text: "When Autoplay is ON, an Up Next card appears at the end of a video and plays the next one after 3 seconds" })])
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Autoplay" }), el("span", { class: "xvt-help-desc", text: "When Autoplay is ON, an Up Next card appears at the end of a video and plays the next one after 3 seconds" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Home" }), el("span", { class: "xvt-help-desc", text: "The top-left logo returns to the Home video grid and clears Watch Stage, search, and a saved category" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Like" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Like uses X's own like button. The heart turns red while the post is liked" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Saved" }), el("span", { class: "xvt-help-desc", text: "Create categories, save a video into one or more of them, and filter the grid. Export and Import keep a JSON backup" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Bookmark on X" }), el("span", { class: "xvt-help-desc", text: "Presses X's own bookmark control, including X Premium bookmark folders" })])
     ]);
 
     const dialog = el("div", { class: "xvt-help-dialog", role: "dialog", "aria-modal": "true", "aria-label": "X Video Tube Help" }, [
@@ -1210,7 +1640,7 @@
       ]),
       el("div", { class: "xvt-help-footer" }, [
         el("span", { text: "Built by Steve Luiting · Enjoying X Video Tube?" }),
-        el("a", { class: "xvt-tip-link", href: "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00", target: "_blank", rel: "noopener noreferrer", text: "Leave a tip" })
+        el("a", { class: "xvt-tip-link", href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip" })
       ])
     ]);
     dialog.addEventListener("click", (e) => e.stopPropagation());
@@ -1678,6 +2108,507 @@
     if (!alreadyThere && url) location.assign(url);
   }
 
+  // ---------------------------------------------------------------- home, likes, saved categories
+  let saveAnchor = null;
+
+  function homeLogo(compact) {
+    const btn = el("button", {
+      class: "xvt-logo" + (compact ? " xvt-logo-compact" : ""),
+      type: "button",
+      title: "X Video Tube home",
+      "aria-label": "X Video Tube home"
+    }, [
+      logoMark(),
+      compact ? null : el("span", { class: "xvt-logo-text", text: "X Video Tube" })
+    ]);
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      goHome();
+    });
+    return btn;
+  }
+
+  function goHome() {
+    closeSaveMenu();
+    closeHelp();
+    const plan = homeClickPlan({ path: location.pathname + location.search, mode });
+    if (searchField) searchField.value = "";
+    if (plan.exitTheater && mode === "theater") {
+      leaveTheaterUI();
+      theaterFrom = null;
+    }
+    if (savedFilter) setSavedFilter(null);
+    else renderSavedBar();
+    if (plan.navigateHome) {
+      location.assign(plan.url);
+      return;
+    }
+    if (!enabled) setEnabled(true);
+    else {
+      mode = "grid";
+      applyVisibility();
+      scan();
+      scheduleRender();
+    }
+  }
+
+  function setEmptyCopy(kind) {
+    if (!emptyMsg) return;
+    const title = emptyMsg.querySelector(".xvt-empty-title");
+    const sub = emptyMsg.querySelector(".xvt-empty-sub");
+    if (!title || !sub) return;
+    if (kind === "saved") {
+      title.textContent = "Nothing saved here yet";
+      sub.textContent = "Use Save on a video card or in Watch Stage to file videos into this category.";
+    } else {
+      title.textContent = "Looking for videos…";
+      sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
+    }
+  }
+
+  function dismissSavedFilter() {
+    if (!savedFilter) return;
+    savedFilter = null;
+    savedSig = "";
+    featuredDirty = true;
+    if (grid) {
+      grid.replaceChildren();
+      renderedIds = new Set();
+    }
+    renderSavedBar();
+  }
+
+  function setSavedFilter(id) {
+    savedFilter = id || null;
+    savedSig = "";
+    featuredDirty = true;
+    closeSaveMenu();
+    if (grid) {
+      grid.replaceChildren();
+      renderedIds = new Set();
+    }
+    if (featured) featuredKey = "";
+    renderSavedBar();
+    if (savedFilter) renderSavedView();
+    else {
+      setEmptyCopy("live");
+      scheduleRender();
+    }
+  }
+
+  function renderSavedView() {
+    if (!grid || !savedFilter) return;
+    const videos = videosForFilter(library, savedFilter);
+    const sig = savedFilter + "\n" + videos.map((v) => [v.id, v.poster, v.caption, v.duration, categoryIdsForVideo(library, v.id).join(".")].join("|")).join("\n");
+    updateCount();
+    if (sig === savedSig && grid.childElementCount === videos.length) return;
+    savedSig = sig;
+    grid.replaceChildren();
+    renderedIds = new Set();
+    if (featured) {
+      featured.hidden = true;
+      featured.replaceChildren();
+      featuredKey = "";
+    }
+    setEmptyCopy("saved");
+    if (emptyMsg) emptyMsg.hidden = videos.length > 0;
+    for (const video of videos) grid.append(buildCard(video));
+    syncCardActions();
+  }
+
+  function renderSavedBar() {
+    if (!savedList) return;
+    savedList.replaceChildren();
+    const all = el("button", { class: "xvt-chip" + (savedFilter ? "" : " xvt-chip-active"), type: "button", text: "All videos" });
+    all.addEventListener("click", () => { if (savedFilter) setSavedFilter(null); });
+    const every = el("button", { class: "xvt-chip" + (savedFilter === "*" ? " xvt-chip-active" : ""), type: "button", text: "Saved" });
+    every.addEventListener("click", () => { if (savedFilter !== "*") setSavedFilter("*"); });
+    savedList.append(all, every);
+    for (const cat of library.categories) {
+      const open = el("button", { class: "xvt-saved-open", type: "button", text: cat.name, title: "Show videos in " + cat.name });
+      open.addEventListener("click", () => { if (savedFilter !== cat.id) setSavedFilter(cat.id); });
+      const rename = el("button", {
+        class: "xvt-saved-rename", type: "button", text: "✎",
+        title: "Rename " + cat.name, "aria-label": "Rename " + cat.name
+      });
+      rename.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const name = window.prompt("Rename category:", cat.name);
+        if (name == null) return;
+        const res = renameCategory(library, cat.id, name, Date.now());
+        if (res.error) { window.alert(res.error); return; }
+        persistLibrary(res.library);
+      });
+      const remove = el("button", {
+        class: "xvt-saved-x", type: "button", text: "×",
+        title: "Delete " + cat.name, "aria-label": "Delete " + cat.name
+      });
+      remove.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!window.confirm('Delete category "' + cat.name + '"? Videos stay on X. They are only removed from this folder.')) return;
+        const viewing = savedFilter === cat.id;
+        const res = deleteCategory(library, cat.id, Date.now());
+        if (viewing) savedFilter = null;
+        persistLibrary(res.library);
+        if (viewing) setSavedFilter(null);
+      });
+      const pill = el("span", { class: "xvt-saved-pill" + (savedFilter === cat.id ? " xvt-saved-current" : "") }, [open, rename, remove]);
+      savedList.append(pill);
+    }
+  }
+
+  function setSavedNote(text) {
+    if (!savedNote) return;
+    savedNote.textContent = text || "";
+    if (savedNote._xvtTimer) clearTimeout(savedNote._xvtTimer);
+    if (text) savedNote._xvtTimer = setTimeout(() => { if (savedNote) savedNote.textContent = ""; }, 4000);
+  }
+
+  function makeCategoryId() {
+    return "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function addCategoryFromPrompt() {
+    const entered = window.prompt("New category name:", "");
+    if (entered == null) return null;
+    const res = createCategory(library, entered, makeCategoryId(), Date.now());
+    if (res.error) { window.alert(res.error); return null; }
+    persistLibrary(res.library);
+    return res.category;
+  }
+
+  function optionalChrome() {
+    try {
+      if (typeof globalThis !== "undefined" && globalThis["chrome"]) return globalThis["chrome"];
+    } catch { /* ignore */ }
+    return null;
+  }
+
+  function storageSyncApi() {
+    const root = optionalChrome();
+    const sync = root && root["storage"] && root["storage"]["sync"];
+    if (!sync || typeof sync.get !== "function" || typeof sync.set !== "function") return null;
+    return sync;
+  }
+
+  function readLastError() {
+    const root = optionalChrome();
+    const runtime = root && root["runtime"];
+    const err = runtime && runtime["lastError"];
+    return err && err.message ? String(err.message) : "";
+  }
+
+  function writeLibrary(payload) {
+    const plan = storageWritePlan(payload, { syncAvailable: !!storageSyncApi() });
+    chrome.storage.local.set({ xvtLibrary: payload, xvtLibraryArea: plan.area });
+    if (plan.area !== "sync") return;
+    const sync = storageSyncApi();
+    try {
+      sync.set({ xvtLibrary: payload }, () => {
+        const fallback = storageFailurePlan(plan, readLastError());
+        if (fallback.area !== "sync") chrome.storage.local.set({ xvtLibraryArea: "local" });
+      });
+    } catch { chrome.storage.local.set({ xvtLibraryArea: "local" }); }
+  }
+
+  function persistLibrary(next) {
+    library = normalizeLibrary(next);
+    renderSavedBar();
+    if (savedFilter) renderSavedView();
+    refreshSaveAffordances();
+    writeLibrary(library);
+  }
+
+  function loadSavedLibrary() {
+    chrome.storage.local.get({ xvtLibrary: null }, (local) => {
+      const localValue = local && local.xvtLibrary;
+      const apply = (value) => {
+        library = normalizeLibrary(value);
+        if (savedFilter && savedFilter !== "*" && !library.categories.some((c) => c.id === savedFilter)) {
+          savedFilter = null;
+        }
+        renderSavedBar();
+        refreshSaveAffordances();
+        if (savedFilter) renderSavedView();
+      };
+      const sync = storageSyncApi();
+      if (!sync) { apply(localValue); return; }
+      try {
+        sync.get({ xvtLibrary: null }, (remote) => {
+          const remoteValue = readLastError() ? null : remote && remote.xvtLibrary;
+          apply(pickNewerLibrary(localValue, remoteValue));
+        });
+      } catch { apply(localValue); }
+    });
+  }
+
+  function downloadLibrary() {
+    const json = exportLibrary(library, new Date().toISOString());
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: "x-video-tube-saved-categories.json" });
+    document.documentElement.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setSavedNote("Exported saved categories.");
+  }
+
+  function importLibraryFile(input) {
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = importLibrary(library, String(reader.result || ""), Date.now());
+      if (res.error) { setSavedNote(res.error); return; }
+      persistLibrary(res.library);
+      setSavedNote("Imported " + res.addedCategories + " categories and " + res.addedVideos + " videos.");
+    };
+    reader.onerror = () => setSavedNote("Couldn't read that file.");
+    reader.readAsText(file);
+  }
+
+  function ensureSaveMenu() {
+    if (saveMenu) return saveMenu;
+    saveMenu = el("div", { id: "xvt-save-menu", hidden: "", role: "menu", "aria-label": "Save to category" });
+    saveMenu.addEventListener("click", (e) => e.stopPropagation());
+    document.addEventListener("click", () => closeSaveMenu());
+    document.documentElement.append(saveMenu);
+    return saveMenu;
+  }
+
+  function closeSaveMenu() {
+    if (!saveMenu) return;
+    saveMenu.hidden = true;
+    saveMenuItem = null;
+    saveAnchor = null;
+  }
+
+  function placeSaveMenu(anchor) {
+    if (!saveMenu || !anchor) return;
+    saveMenu.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const width = 260;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    const height = saveMenu.offsetHeight || 220;
+    let top = rect.bottom + 6;
+    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+    saveMenu.style.left = left + "px";
+    saveMenu.style.top = top + "px";
+  }
+
+  function drawSaveMenu() {
+    if (!saveMenu || !saveMenuItem) return;
+    const item = saveMenuItem;
+    saveMenu.replaceChildren();
+    if (!library.categories.length) {
+      saveMenu.append(el("p", { class: "xvt-save-empty", text: "Create a category, then check it to save this video." }));
+    }
+    for (const cat of library.categories) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.className = "xvt-save-check";
+      box.checked = categoryIdsForVideo(library, item.id).indexOf(cat.id) !== -1;
+      box.setAttribute("aria-label", cat.name);
+      box.addEventListener("click", (e) => e.stopPropagation());
+      box.addEventListener("change", (e) => {
+        e.stopPropagation();
+        const res = toggleVideoInCategory(library, item, cat.id, Date.now());
+        if (res.error) { setSavedNote(res.error); box.checked = !box.checked; return; }
+        persistLibrary(res.library);
+      });
+      saveMenu.append(el("label", { class: "xvt-save-row" }, [box, el("span", { text: cat.name })]));
+    }
+    const create = el("button", { class: "xvt-btn xvt-save-new", type: "button", text: "New category…" });
+    create.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const created = addCategoryFromPrompt();
+      if (!created || !saveMenuItem) return;
+      const res = toggleVideoInCategory(library, saveMenuItem, created.id, Date.now());
+      if (!res.error) persistLibrary(res.library);
+      drawSaveMenu();
+      placeSaveMenu(saveAnchor);
+    });
+    saveMenu.append(create);
+  }
+
+  function openSaveMenu(anchor, item) {
+    if (!item || !snapshotVideo(item)) {
+      setSavedNote("This video can't be saved yet.");
+      return;
+    }
+    saveMenuItem = item;
+    saveAnchor = anchor;
+    ensureSaveMenu();
+    drawSaveMenu();
+    placeSaveMenu(anchor);
+  }
+
+  function paintCardSave(card, videoId) {
+    const btn = card && card.querySelector(".xvt-card-save");
+    if (!btn) return;
+    const on = categoryIdsForVideo(library, videoId).length > 0;
+    btn.classList.toggle("xvt-on", on);
+    btn.title = on ? "Saved in a category" : "Save to a category";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  function articleByIdMap() {
+    const map = new Map();
+    for (const article of $$('article[data-testid="tweet"]')) {
+      const link = permalinkOf(article);
+      if (link && link.id && !map.has(link.id)) map.set(link.id, article);
+    }
+    return map;
+  }
+
+  function readBookmarkFlags(article) {
+    if (!article) return { hasBookmark: false, hasRemove: false };
+    const remove = $('[data-testid="removeBookmark"]', article);
+    if (remove) return { hasRemove: true, hasBookmark: false, node: remove };
+    const add = $('[data-testid="bookmark"]', article);
+    if (add) return { hasBookmark: true, hasRemove: false, node: add };
+    const buttons = $$("button, [role='button']", article);
+    for (const button of buttons) {
+      const label = button.getAttribute("aria-label") || "";
+      if (/remove bookmark|bookmarked/i.test(label)) return { hasRemove: true, hasBookmark: false, node: button };
+    }
+    for (const button of buttons) {
+      const label = button.getAttribute("aria-label") || "";
+      if (/^bookmark\b/i.test(label)) return { hasBookmark: true, hasRemove: false, node: button };
+    }
+    return { hasBookmark: false, hasRemove: false };
+  }
+
+  function clickNativeControl(article, testid, node) {
+    const target = (testid && article && $(`[data-testid="${testid}"]`, article)) || node || null;
+    if (!target) return false;
+    try { target.click(); return true; } catch { return false; }
+  }
+
+  function activateBookmark(article) {
+    const flags = readBookmarkFlags(article);
+    const plan = bookmarkControlPlan(flags);
+    if (plan.action !== "click") return false;
+    return clickNativeControl(article, plan.testid, flags.node);
+  }
+
+  function bookmarkItem(item) {
+    const article = item && findArticleById(String(item.id));
+    const ok = activateBookmark(article);
+    setTimeout(syncCardActions, 250);
+    setTimeout(syncCardActions, 900);
+    if (mode === "theater") {
+      setTimeout(syncWatchActions, 250);
+      setTimeout(syncWatchActions, 900);
+    }
+    if (!ok) setSavedNote("Bookmark on X isn't available for this video on the current page.");
+    return ok;
+  }
+
+  function syncCardActions() {
+    const map = articleByIdMap();
+    const cards = [];
+    if (grid) cards.push(...grid.querySelectorAll(".xvt-card"));
+    if (featured) cards.push(...featured.querySelectorAll(".xvt-card"));
+    for (const card of cards) {
+      const id = card.dataset.xvtId;
+      paintCardSave(card, id);
+      const plan = bookmarkControlPlan(readBookmarkFlags(map.get(id) || null));
+      const view = bookmarkButtonView(plan.bookmarked, plan.available);
+      const btn = card.querySelector(".xvt-card-xbookmark");
+      if (!btn) continue;
+      btn.classList.toggle("xvt-on", view.bookmarked);
+      btn.classList.toggle("xvt-unavailable", !view.available);
+      btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
+      btn.setAttribute("aria-label", view.label);
+      btn.title = view.available ? view.label : "Bookmark on X isn't on this post yet";
+    }
+  }
+
+  function refreshSaveAffordances() {
+    syncCardActions();
+    if (mode === "theater") syncWatchActions();
+  }
+
+  function paintLikeButton(btn, view) {
+    if (!btn || !view) return;
+    btn.classList.toggle("xvt-liked", !!view.liked);
+    btn.classList.toggle("xvt-unavailable", !view.available);
+    btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
+    btn.setAttribute("aria-label", view.ariaLabel || view.label);
+    btn.title = view.available ? (view.ariaLabel || view.label) : "Like isn't available on this post yet";
+    const label = btn.querySelector(".xvt-watch-action-label");
+    if (label) label.textContent = view.label;
+  }
+
+  function paintBookmarkButton(btn, view) {
+    if (!btn || !view) return;
+    btn.classList.toggle("xvt-on", !!view.bookmarked);
+    btn.classList.toggle("xvt-unavailable", !view.available);
+    btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
+    btn.setAttribute("aria-label", view.label);
+    btn.title = view.available ? view.label : "Bookmark on X isn't available on this post yet";
+    const label = btn.querySelector(".xvt-watch-action-label");
+    if (label) label.textContent = view.label;
+  }
+
+  function currentWatchItem() {
+    if (theaterId && items.has(theaterId)) return items.get(theaterId);
+    const article = typeof currentTheaterArticle === "function" ? currentTheaterArticle() : null;
+    if (!article) return null;
+    try {
+      const data = extract(article);
+      if (data && data.id) return data;
+    } catch { /* ignore */ }
+    const link = permalinkOf(article);
+    if (!link) return null;
+    let extra = {};
+    try { extra = extractAny(article) || {}; } catch { extra = {}; }
+    return {
+      id: link.id, url: link.url, handle: extra.handle || "", name: extra.name || "",
+      caption: extra.caption || "", avatar: extra.avatar || "", poster: "", duration: "", timeText: extra.timeText || ""
+    };
+  }
+
+  function syncWatchActions() {
+    if (mode !== "theater") return;
+    const article = currentTheaterArticle();
+    const info = article ? likeInfo(article) : null;
+    const likePlan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
+    paintLikeButton(watchLikeBtn, likeButtonView(likePlan.liked, likePlan.available));
+    const bookmarkPlan = bookmarkControlPlan(readBookmarkFlags(article));
+    paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
+    if (watchSaveBtn) {
+      const on = !!(theaterId && categoryIdsForVideo(library, theaterId).length);
+      watchSaveBtn.classList.toggle("xvt-on", on);
+      watchSaveBtn.title = on ? "Saved in a category" : "Save to a category";
+      watchSaveBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function toggleWatchLike() {
+    const article = currentTheaterArticle();
+    const info = article ? likeInfo(article) : null;
+    const plan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
+    if (plan.action !== "click" || !info) {
+      paintLikeButton(watchLikeBtn, likeButtonView(false, false));
+      return;
+    }
+    try { info.button.click(); } catch { /* ignore */ }
+    setTimeout(syncWatchActions, 250);
+    setTimeout(syncWatchActions, 900);
+  }
+
+  function toggleWatchBookmark() {
+    const ok = activateBookmark(currentTheaterArticle());
+    setTimeout(syncWatchActions, 250);
+    setTimeout(syncWatchActions, 900);
+    if (!ok) paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(false, false));
+  }
+
   // ---------------------------------------------------------------- theater
   function findArticleById(id) {
     for (const article of $$('article[data-testid="tweet"]')) {
@@ -1920,6 +2851,7 @@
     updateWatchPinBtn();
     syncQueueIndex();
     attachAutoplayWatcher();
+    syncWatchActions();
   }
 
   // Minimal metadata for a post whose video hasn't rendered a player yet.
@@ -2104,6 +3036,7 @@
   }
 
   function openTheater(item) {
+    if (item && item.id && !items.has(item.id)) items.set(item.id, item);
     stopHarvest();
     buildQueueFromGrid(item.id);
     theaterId = item.id;
@@ -2448,6 +3381,7 @@
   // ---------------------------------------------------------------- init
   function init() {
     buildUI();
+    loadSavedLibrary();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
     chrome.storage.local.get({ ...STORE_DEFAULTS, xvtPinnedChannels: [], xvtAutoplay: true }, (s) => {
@@ -2492,6 +3426,15 @@
         updateAutoplayBtn();
         if (!autoplay) cancelUpNext();
       }
+      if ((area === "local" || area === "sync") && changes.xvtLibrary && changes.xvtLibrary.newValue) {
+        const next = normalizeLibrary(changes.xvtLibrary.newValue);
+        if (next.updatedAt !== library.updatedAt || libraryScore(next) !== libraryScore(library)) {
+          library = pickNewerLibrary(library, next);
+          renderSavedBar();
+          refreshSaveAffordances();
+          if (savedFilter) renderSavedView();
+        }
+      }
     });
 
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -2514,6 +3457,12 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && saveMenu && !saveMenu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSaveMenu();
+        return;
+      }
       if (e.key === "Escape" && helpOpen) {
         e.preventDefault();
         e.stopPropagation();

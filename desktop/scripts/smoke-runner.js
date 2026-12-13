@@ -216,7 +216,7 @@ async function runSmoke(win) {
 
   await wc.executeJavaScript(`(() => {
     const a = document.createElement("a");
-    a.href = "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00";
+    a.href = "https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01";
     a.target = "_blank";
     document.body.append(a);
     a.click();

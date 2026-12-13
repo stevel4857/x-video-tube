@@ -57,6 +57,10 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 
 - **Pinned Channels (v1.5.0):** A **Channels:** bar under the topic chips lists your pinned creators. Click one to open that creator's video channel, or hover and click × to unpin. **+ Pin @handle** pins any account. When you're viewing a creator's channel, a **Pin @handle / Pinned ✓** button appears there, and Watch Stage has a **Pin / Pinned ✓** button next to the creator's name. Pinned channels are saved in your browser.
 - **Next / Previous + Autoplay (v1.5.0):** Watch Stage has **‹ Prev** and **Next ›** buttons that move through the videos from the grid you were browsing, plus an **Autoplay: ON / OFF** switch (on by default, remembered). **Shift+N** plays the next video and **Shift+P** the previous one. With Autoplay on, an **Up Next** card appears when a video ends and plays the next one after 3 seconds, with **Play Now** and **Cancel** buttons.
+- **Home logo:** The top-left mark is the X Video Tube logo. Click it to return to the Home video grid. That leaves Watch Stage, clears the search box, and clears a saved-category filter. On a search, a profile, or a post page it opens Home.
+- **Like:** Watch Stage's bottom bar has a **Like** button. It presses X's own like control on that post. The heart stays red while the post is liked, including after you switch videos.
+- **Saved categories:** Create folders with **+ Category**, save a video into one or more of them from its card or from Watch Stage, and click a folder to filter the grid. **Export** and **Import** keep a JSON backup. The library is stored in `chrome.storage.sync` when it fits, and in `chrome.storage.local` otherwise.
+- **Bookmark on X:** **Bookmark on X** on a card and in Watch Stage presses X's own bookmark control, so X Premium bookmark folders stay in X's bookmark flow.
 - **? Help button (v1.4.3):** A **? Help** button in the top bar opens a help window with clickable search examples (each one runs that video search) and a list of shortcuts and tips.
 - **Like and reply from Comments (v1.4.2):** Each comment has a working heart button that likes or unlikes it on X, and a reply button that starts a reply to that person. A reply box at the top of the Comments panel posts your reply through X's own reply box, without leaving Watch Stage.
 - **Comments keep your place (v1.4.1):** If opening Comments has to open the post's own page, the video now resumes at the same spot instead of replaying from the start.
@@ -105,6 +109,10 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 | Toggle Video Mode | `Alt+V`, the floating "Video Tube" button, "Back to Normal X", or the popup switch |
 | Watch a video | Click its card to open Theater view |
 | Back to the grid | "← Back to Video Grid" or `Esc` |
+| Home | Click the X Video Tube logo in the top-left |
+| Like the video | "Like" in the Watch Stage bottom bar |
+| Save into a category | "Save" on a card or in Watch Stage, then check a category |
+| Bookmark on X | "Bookmark on X" on a card or in Watch Stage |
 | Find more videos | "Load More Videos", or scroll to the bottom of the grid |
 | Stop auto-loading | "Stop" in the status pill in the top bar |
 | Browse a topic | Topic chips under the top bar |
@@ -146,4 +154,4 @@ x-video-tube/
 
 ## Support
 
-If you enjoy X Video Tube, you can [leave a tip](https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00) to support its development. Thank you!
+If you enjoy X Video Tube, you can [leave a tip](https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01) to support its development. Thank you!

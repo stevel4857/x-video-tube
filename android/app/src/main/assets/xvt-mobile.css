@@ -27,9 +27,21 @@ html {
 .xvt-chip,
 .xvt-pill,
 .xvt-pin-add,
-.xvt-pin-toggle {
+.xvt-pin-toggle,
+.xvt-logo,
+.xvt-watch-action,
+.xvt-card-action {
   -webkit-tap-highlight-color: transparent;
 }
+.xvt-logo,
+.xvt-watch-action,
+.xvt-card-action,
+.xvt-saved-rename,
+.xvt-saved-x {
+  min-height: 44px;
+  min-width: 44px;
+}
+.xvt-card-actions { opacity: 1; }
 
 video,
 [data-testid="videoPlayer"],

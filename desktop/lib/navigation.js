@@ -9,7 +9,7 @@
 // stay uncovered even when a session cookie is still present.
 
 const HOME_URL = "https://x.com/home";
-const TIP_URL = "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00";
+const TIP_URL = "https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01";
 const GITHUB_URL = "https://github.com/stevel4857/x-video-tube";
 
 // Exact hosts the extension content script is allowed to run on (manifest matches).

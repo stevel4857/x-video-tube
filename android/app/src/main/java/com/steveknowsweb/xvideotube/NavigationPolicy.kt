@@ -34,7 +34,7 @@ import java.net.URLDecoder
 object NavigationPolicy {
     const val START_URL = "https://x.com"
     const val HOME_URL = "https://x.com/home"
-    const val TIP_URL = "https://buy.stripe.com/eVq3cw2gr7jVcQ1d1xaIM00"
+    const val TIP_URL = "https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01"
     const val GITHUB_URL = "https://github.com/stevel4857/x-video-tube"
 
     private val CONTENT_HOSTS = setOf("x.com", "twitter.com")
