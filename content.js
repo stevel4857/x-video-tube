@@ -527,6 +527,12 @@
       href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
     });
     tip.addEventListener("click", () => closeAppMenu());
+    const feedback = el("a", {
+      class: "xvt-menu-item", role: "menuitem",
+      href: "https://github.com/stevel4857/x-video-tube/issues/new/choose",
+      target: "_blank", rel: "noopener", text: "Suggestions & bugs"
+    });
+    feedback.addEventListener("click", () => closeAppMenu());
     const importInput = el("input", {
       class: "xvt-saved-file", type: "file", accept: "application/json,.json",
       hidden: "", "aria-label": "Import saved categories JSON"
@@ -550,6 +556,7 @@
         tip
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
+      feedback,
       loadMoreBtn,
       countBadge,
       el("div", { class: "xvt-menu-sep", "aria-hidden": "true" }),

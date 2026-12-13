@@ -224,6 +224,12 @@ test("the extension UI wires the home logo, like button, saved categories, and b
   assert.match(content, /text: "Saved"/);
   assert.match(content, /class: "xvt-menu-item xvt-menu-tip"/);
   assert.match(content, /Help \/ Shortcuts/);
+  assert.match(content, /text: "Suggestions & bugs"/);
+  assert.match(content, /href: "https:\/\/github\.com\/stevel4857\/x-video-tube\/issues\/new\/choose"/);
+  assert.match(content, /target: "_blank", rel: "noopener", text: "Suggestions & bugs"/);
+  assert.match(fs.readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/config.yml"), "utf8"), /blank_issues_enabled:\s*true/);
+  assert.match(fs.readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/bug_report.yml"), "utf8"), /What happened/);
+  assert.match(fs.readFileSync(path.join(root, ".github/ISSUE_TEMPLATE/feature_request.yml"), "utf8"), /name: Feature suggestion/);
   assert.match(content, /Export Saved/);
   assert.match(content, /Import Saved/);
   assert.match(content, /function onDocumentDismiss\(/);

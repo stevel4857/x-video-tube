@@ -1,0 +1,19 @@
+name: Feature suggestion
+description: An idea for X Video Tube
+title: "[Suggestion]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggestion
+      description: What would you like X Video Tube to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it would help
+      description: What are you trying to do today, and how would this make it easier?
+    validations:
+      required: false
