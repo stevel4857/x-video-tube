@@ -539,7 +539,6 @@
     watchMenuSection = el("div", { class: "xvt-menu-section", hidden: "" }, [
       el("div", { class: "xvt-menu-label", text: "This video" }),
       theaterOpenLink,
-      autoplayBtn,
       watchPinBtn
     ]);
     const menu = el("div", {
@@ -806,8 +805,8 @@
     nextBtn = el("button", { class: "xvt-btn xvt-nav-btn", type: "button", text: "Next ›", title: "Next video (Shift+N)" });
     nextBtn.addEventListener("click", (e) => { e.stopPropagation(); goQueue(1); });
     autoplayBtn = el("button", {
-      class: "xvt-menu-item xvt-autoplay-btn", type: "button", role: "menuitemcheckbox",
-      text: "Autoplay: ON", title: "Autoplay the next video when this one ends", "aria-pressed": "true"
+      class: "xvt-btn xvt-autoplay-btn", type: "button",
+      text: "Autoplay: ON", title: "Autoplay on", "aria-pressed": "true"
     });
     autoplayBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -825,6 +824,7 @@
       el("span", { class: "xvt-bar-spacer" }),
       prevBtn,
       nextBtn,
+      autoplayBtn,
       theaterFull,
       commentsBtn,
       watchMenuBtn
@@ -1603,6 +1603,7 @@
     autoplayBtn.textContent = autoplay ? "Autoplay: ON" : "Autoplay: OFF";
     autoplayBtn.classList.toggle("xvt-active", autoplay);
     autoplayBtn.setAttribute("aria-pressed", autoplay ? "true" : "false");
+    autoplayBtn.title = autoplay ? "Autoplay on" : "Autoplay off";
   }
 
   function goQueue(delta) {

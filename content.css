@@ -274,7 +274,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
   #xvt-theater-bar .xvt-logo-text,
   #xvt-theater-bar .xvt-comments-btn-label { display: none; }
   #xvt-theater-bar { gap: 4px; padding: 0 6px; overflow-x: auto; }
-  #xvt-theater-bar .xvt-full-btn { padding: 8px 10px; }
+  #xvt-theater-bar .xvt-full-btn,
+  #xvt-theater-bar .xvt-autoplay-btn { padding: 8px 10px; }
   #xvt-theater-bar .xvt-nav-btn,
   #xvt-theater-bar .xvt-back-btn { padding: 8px 10px; }
 }
@@ -863,7 +864,17 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 #xvt-theater-bar .xvt-theater-title { margin-right: 0; }
 .xvt-nav-btn:disabled { opacity: 0.4; cursor: default; }
 .xvt-nav-btn:disabled:hover { background: var(--xvt-surface-2); }
-.xvt-autoplay-btn.xvt-active { background: rgba(62, 166, 255, 0.22); color: #cfe8ff; }
+#xvt-theater-bar .xvt-autoplay-btn { flex: 0 0 auto; }
+#xvt-theater-bar .xvt-autoplay-btn.xvt-active,
+.xvt-autoplay-btn.xvt-active {
+  background: var(--xvt-accent);
+  color: #fff;
+}
+#xvt-theater-bar .xvt-autoplay-btn.xvt-active:hover,
+.xvt-autoplay-btn.xvt-active:hover {
+  background: #c42520;
+  color: #fff;
+}
 
 #xvt-upnext {
   position: fixed; right: 18px; bottom: 92px; z-index: 2147483009;
@@ -918,7 +929,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-menu-sep { height: 1px; margin: 8px 4px; background: #3a3a3a; }
 .xvt-menu-label { color: #888; font-size: 12px; font-weight: 600; padding: 8px 12px 2px; }
 .xvt-menu-count { color: #aaa; font-size: 12px; padding: 4px 12px 8px; }
-.xvt-app-menu .xvt-autoplay-btn.xvt-active { background: rgba(62, 166, 255, 0.22); color: #cfe8ff; }
 .xvt-app-menu .xvt-pin-toggle {
   background: transparent; color: inherit; border: 0; border-radius: 8px;
   width: 100%; justify-content: flex-start; font: inherit; font-weight: 500;

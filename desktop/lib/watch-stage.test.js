@@ -427,6 +427,15 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.match(fnBody(content, "requestStageFullscreen"), /requestFullscreen/);
   assert.match(content, /class: "xvt-btn xvt-full-btn"/);
   assert.match(content, /text: "Fullscreen"/);
+  assert.match(content, /prevBtn,\s*nextBtn,\s*autoplayBtn,\s*theaterFull/);
+  assert.match(content, /class: "xvt-btn xvt-autoplay-btn"/);
+  assert.doesNotMatch(fnBody(content, "buildAppMenu"), /autoplayBtn/);
+  assert.match(fnBody(content, "updateAutoplayBtn"), /"Autoplay on"/);
+  assert.match(fnBody(content, "updateAutoplayBtn"), /"Autoplay off"/);
+  assert.match(fnBody(content, "updateAutoplayBtn"), /aria-pressed/);
+  assert.match(fnBody(content, "updateAutoplayBtn"), /xvt-active/);
+  assert.match(content, /xvtAutoplay/);
+  assert.match(css, /\.xvt-autoplay-btn\.xvt-active\s*\{[^}]*background:\s*var\(--xvt-accent\)/);
   assert.match(fnBody(content, "refreshTheaterTarget"), /documentFullscreenElement\s*\(/);
   assert.match(content, /fullscreenchange/);
   assert.match(content, /escapeWhileWatchingPlan\s*\(/);
