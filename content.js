@@ -3331,8 +3331,17 @@
 
   function fullscreenTarget(article) {
     const player = (article && findPlayer(article)) || $("[data-xvt-stage-player='1']");
-    const video = article ? $("video", article) : stageVideo();
-    return player || video || null;
+    const video = (article && $("video", article)) || stageVideo();
+    // The fixed stage shell is the fullscreen element only when it actually
+    // holds the <video>. An empty sibling (X's aspect-ratio spacer) fullscreens
+    // as a black frame.
+    if (player && (!video || player.contains(video))) return player;
+    let node = video ? video.parentElement : null;
+    while (node && node !== document.body && node !== document.documentElement) {
+      if (node.querySelector("button, [role='button']")) return node;
+      node = node.parentElement;
+    }
+    return (video && video.parentElement) || video || null;
   }
 
   function requestStageFullscreen(target) {

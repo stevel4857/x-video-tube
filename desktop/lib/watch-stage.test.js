@@ -430,8 +430,13 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.match(fnBody(content, "refreshTheaterTarget"), /documentFullscreenElement\s*\(/);
   assert.match(content, /fullscreenchange/);
   assert.match(content, /escapeWhileWatchingPlan\s*\(/);
-  assert.match(css, /:fullscreen[\s\S]{0,700}overflow:\s*visible\s*!important/);
-  assert.match(css, /:fullscreen video[\s\S]{0,500}position:\s*static\s*!important/);
+  assert.match(fnBody(content, "fullscreenTarget"), /player\.contains\(video\)/);
+  assert.match(css, /:fullscreen[\s\S]{0,900}display:\s*block\s*!important/);
+  assert.match(css, /:fullscreen video[\s\S]{0,800}position:\s*absolute\s*!important/);
+  assert.match(css, /:fullscreen video[\s\S]{0,900}object-fit:\s*contain\s*!important/);
+  assert.match(css, /:fullscreen video[\s\S]{0,900}opacity:\s*1\s*!important/);
+  assert.match(css, /video:fullscreen[\s\S]{0,240}position:\s*fixed\s*!important/);
+  assert.doesNotMatch(css, /:fullscreen video[\s\S]{0,400}position:\s*static/);
 
   const covered = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: true, hitCornerButton: false, targetIsExit: false });
   assert.deepEqual(covered, { exit: true, stopEvent: true });

@@ -493,60 +493,119 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   background: #000 !important;
 }
 
-/* Fullscreen stays on X's player, controls included. The windowed stage pins
-   the <video> over the whole player; that cover would swallow the exit button
-   and X would pause when the fixed box leaves its intersection root. */
+/* Fullscreen stays on the player that holds the <video> and X's controls.
+   position:static on the video lets that flex stage shrink-wrap to the
+   file's intrinsic size (or to nothing), so the player's black background
+   is all that remains. Keep the picture stretched over the fullscreen box. */
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen,
 html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen,
 html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen,
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen {
-  position: relative !important;
-  inset: auto !important;
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen {
+  position: fixed !important;
+  inset: 0 !important;
   top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
   left: 0 !important;
-  right: auto !important;
-  bottom: auto !important;
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
   max-height: none !important;
-  overflow: visible !important;
+  margin: 0 !important;
+  display: block !important;
+  overflow: hidden !important;
   transform: none !important;
-  z-index: auto !important;
+  background: #000 !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen [data-xvt-stage-inner="1"],
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen [data-xvt-stage-inner="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen [data-xvt-stage-inner="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen [data-xvt-stage-inner="1"] {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video,
 html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen video,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen video,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen video,
 html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen video,
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen video {
-  position: static !important;
-  inset: auto !important;
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen video,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen video,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen video,
+html.xvt-theater video:fullscreen,
+html.xvt-theater video:-webkit-full-screen,
+html.xvt-theater-active video:fullscreen,
+html.xvt-theater-active video:-webkit-full-screen {
+  position: absolute !important;
+  inset: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
   max-height: none !important;
-  z-index: auto !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  display: block !important;
+  object-fit: contain !important;
+  z-index: 1 !important;
+  background: transparent !important;
 }
-html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has(button),
-html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has([role="button"]),
-html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has(button),
-html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has([role="button"]),
-html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has(button),
-html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has([role="button"]),
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has(button),
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has([role="button"]) {
-  position: relative !important;
+html.xvt-theater video:fullscreen,
+html.xvt-theater video:-webkit-full-screen,
+html.xvt-theater-active video:fullscreen,
+html.xvt-theater-active video:-webkit-full-screen {
+  position: fixed !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has(> button),
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen div:has(> button),
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> [role="button"]) {
   z-index: 4 !important;
-  pointer-events: auto !important;
+  pointer-events: none !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen button,
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen [role="button"],
 html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen button,
 html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen [role="button"],
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen button,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen [role="button"],
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen button,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen [role="button"],
 html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen button,
 html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen [role="button"],
 html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen button,
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen [role="button"] {
-  position: relative !important;
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen [role="button"],
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen button,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen [role="button"],
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen button,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen [role="button"] {
   pointer-events: auto !important;
   z-index: 5 !important;
 }
@@ -574,11 +633,13 @@ html.xvt-theater-active [data-xvt-stage-player="1"] {
   min-height: 0 !important;
 }
 html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen,
-html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen {
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen {
   width: 100% !important;
   height: 100% !important;
   max-height: none !important;
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 /* Keep X's playback controls clickable and above the video */
 html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto; }
