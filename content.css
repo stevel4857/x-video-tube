@@ -53,11 +53,6 @@
 .xvt-logo-compact { padding: 2px; }
 .xvt-logo-compact .xvt-logo-mark { width: 28px; height: 28px; }
 #xvt-theater-bar .xvt-logo { flex: 0 0 auto; }
-.xvt-logo-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 22px; border-radius: 6px; background: var(--xvt-accent);
-}
-.xvt-logo-badge svg { width: 16px; height: 16px; fill: #fff; }
 .xvt-logo-text { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; }
 
 .xvt-search {
@@ -187,7 +182,7 @@
 }
 #xvt-fab.xvt-visible { display: inline-flex; }
 #xvt-fab:hover { background: #272727; border-color: #555; }
-#xvt-fab svg { width: 24px; height: 24px; fill: var(--xvt-accent); flex: 0 0 auto; }
+#xvt-fab .xvt-logo-mark { width: 28px; height: 28px; }
 
 /* ---------- Theater Mode ---------- */
 #xvt-theater-bar {

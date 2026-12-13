@@ -619,8 +619,8 @@
     overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, pinnedBar, savedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
-    fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)" }, [
-      iconPlay(), el("span", { text: "Video Tube" })
+    fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)", "aria-label": "X Video Tube" }, [
+      logoMark(), el("span", { text: "Video Tube" })
     ]);
     fab.addEventListener("click", () => setEnabled(true));
 
@@ -632,7 +632,6 @@
     theaterFull.addEventListener("click", () => toggleTheaterFullscreen());
     theaterTitleText = el("span", { class: "xvt-theater-title-text", text: "Theater" });
     const theaterTitleBtn = el("button", { class: "xvt-theater-title xvt-channel-link", type: "button", title: "Open creator's video channel" }, [
-      el("span", { class: "xvt-logo-badge" }, [iconPlay()]),
       theaterTitleText
     ]);
     theaterTitleBtn.addEventListener("click", () => {
@@ -2119,7 +2118,7 @@
       "aria-label": "X Video Tube home"
     }, [
       logoMark(),
-      compact ? null : el("span", { class: "xvt-logo-text", text: "X Video Tube" })
+      el("span", { class: "xvt-logo-text", text: "Video Tube" })
     ]);
     btn.addEventListener("click", (e) => {
       e.preventDefault();
