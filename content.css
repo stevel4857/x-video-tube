@@ -253,7 +253,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 @media (max-width: 520px) {
   #xvt-theater-bar .xvt-logo-text,
   #xvt-theater-bar .xvt-comments-btn-label { display: none; }
-  #xvt-theater-bar { gap: 4px; padding: 0 6px; overflow-x: hidden; }
+  #xvt-theater-bar { gap: 4px; padding: 0 6px; overflow-x: auto; }
+  #xvt-theater-bar .xvt-full-btn { padding: 8px 10px; }
   #xvt-theater-bar .xvt-nav-btn,
   #xvt-theater-bar .xvt-back-btn { padding: 8px 10px; }
 }

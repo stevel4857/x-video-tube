@@ -521,7 +521,7 @@
     return btn;
   }
 
-  function buildAppMenu(theaterFull) {
+  function buildAppMenu() {
     const tip = el("a", {
       class: "xvt-menu-item xvt-menu-tip", role: "menuitem",
       href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
@@ -538,7 +538,6 @@
     countBadge.className = "xvt-menu-count";
     watchMenuSection = el("div", { class: "xvt-menu-section", hidden: "" }, [
       el("div", { class: "xvt-menu-label", text: "This video" }),
-      theaterFull,
       theaterOpenLink,
       autoplayBtn,
       watchPinBtn
@@ -772,10 +771,10 @@
       text: "Open post on X"
     });
     const theaterFull = el("button", {
-      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Fullscreen",
-      title: "Play the video fullscreen"
+      class: "xvt-btn xvt-full-btn", type: "button", text: "Fullscreen",
+      "aria-label": "Fullscreen", title: "Play the video fullscreen"
     });
-    theaterFull.addEventListener("click", () => { closeAppMenu(); toggleTheaterFullscreen(); });
+    theaterFull.addEventListener("click", (e) => { e.stopPropagation(); toggleTheaterFullscreen(); });
     theaterTitleText = el("span", { class: "xvt-theater-title-text", text: "Theater" });
     const theaterTitleBtn = el("button", { class: "xvt-theater-title xvt-channel-link", type: "button", title: "Open creator's video channel" }, [
       theaterTitleText
@@ -825,6 +824,7 @@
       el("span", { class: "xvt-bar-spacer" }),
       prevBtn,
       nextBtn,
+      theaterFull,
       commentsBtn,
       watchMenuBtn
     ]);
@@ -922,7 +922,7 @@
     ]);
 
     helpModal = buildHelpModal(searchInput, searchForm);
-    appMenu = buildAppMenu(theaterFull);
+    appMenu = buildAppMenu();
     document.documentElement.append(helpModal, appMenu);
 
     document.documentElement.append(upNextCard);
@@ -2889,13 +2889,11 @@
 
   function fullscreenControlPlan(state) {
     const resume = !!(state && state.wasPlaying);
-    if (state && state.inFullscreen) {
-      return { action: state.hasExitControl ? "click-exit" : "exit-api", resume: resume, leaveWatch: false };
-    }
-    // Never call requestFullscreen() on a box X did not choose. Only X's own
-    // bottom-right control keeps its exit button wired to document.exitFullscreen().
-    if (state && state.hasEnterControl) return { action: "click-enter", resume: resume, leaveWatch: false };
-    return { action: "none", resume: resume, leaveWatch: false };
+    // Enter with the Fullscreen API on the player that holds the controls.
+    // X's bottom-right button is often absent until hover, and a synthetic
+    // click does not start fullscreen. Exit goes through the API as well.
+    if (state && state.inFullscreen) return { action: "exit-api", resume: resume, leaveWatch: false };
+    return { action: "enter-api", resume: resume, leaveWatch: false };
   }
 
   // Esc leaves fullscreen first. It must not also close Watch Stage.
@@ -2917,10 +2915,9 @@
   // and must not be handled again by X (that second handler re-enters it).
   function exitFullscreenClickPlan(state) {
     if (!state || !state.inFullscreen) return { exit: false, stopEvent: false };
-    // The real exit button handles itself. Only a click that lands on a cover
-    // above that button needs us to call exitFullscreen().
-    if (state.targetIsExit) return { exit: false, stopEvent: false };
-    if (state.hitExitControl || state.hitCornerButton) return { exit: true, stopEvent: true };
+    // X's exit control does not leave a fullscreen session Watch Stage opened.
+    // Any click on that button, or on the bottom-right control corner, exits.
+    if (state.targetIsExit || state.hitExitControl || state.hitCornerButton) return { exit: true, stopEvent: true };
     return { exit: false, stopEvent: false };
   }
   /* WATCH_STAGE_POLICY_END */
@@ -3331,72 +3328,36 @@
     if (article) markTheaterTarget(article);
   }
 
-  function buttonBox(button) {
-    try { return button.getBoundingClientRect(); } catch { return null; }
+  function fullscreenTarget(article) {
+    const player = (article && findPlayer(article)) || $("[data-xvt-stage-player='1']");
+    const video = article ? $("video", article) : stageVideo();
+    return player || video || null;
   }
 
-  function buttonShown(button) {
-    const rect = buttonBox(button);
-    return !!(rect && rect.width >= 8 && rect.height >= 8);
+  function requestStageFullscreen(target) {
+    if (!target) return;
+    const request = target.requestFullscreen || target.webkitRequestFullscreen;
+    if (!request) return;
+    const pending = request.call(target);
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
   }
 
-  // X's fullscreen control is the bottom-right button on the player. Click that
-  // same node the viewer clicks. requestFullscreen() on the stage container
-  // leaves X's exit button pointed at a different element, so it does nothing.
-  function xFullscreenButton(article, want) {
-    const roots = [];
-    const player = article && findPlayer(article);
-    if (player) roots.push(player);
-    const stage = $("[data-xvt-stage-player='1']");
-    if (stage) roots.push(stage);
-    if (article) roots.push(article);
-    const seen = new Set();
-    const labeled = [];
-    const visible = [];
-    for (const root of roots) {
-      for (const button of $$("button, [role='button']", root)) {
-        if (seen.has(button)) continue;
-        seen.add(button);
-        const rect = buttonBox(button);
-        const shown = buttonShown(button);
-        const kind = fullscreenKindOf(button);
-        if (shown && rect) visible.push({ button, rect });
-        if (kind === want && rect) labeled.push({ button, rect, shown });
-      }
-    }
-    const pool = labeled.filter((item) => item.shown);
-    const choices = pool.length ? pool : labeled;
-    if (choices.length) {
-      choices.sort((a, b) => (a.rect.right + a.rect.bottom) - (b.rect.right + b.rect.bottom));
-      return choices[choices.length - 1].button;
-    }
-    if (!visible.length) return null;
-    visible.sort((a, b) => (a.rect.right + a.rect.bottom) - (b.rect.right + b.rect.bottom));
-    return visible[visible.length - 1].button;
+  function exitStageFullscreen() {
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!exit) return;
+    const pending = exit.call(document);
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
   }
 
   function toggleTheaterFullscreen() {
     try {
       const article = currentTheaterArticle();
-      const inFullscreen = !!documentFullscreenElement();
-      const button = xFullscreenButton(article, inFullscreen ? "exit" : "enter");
       const video = article ? $("video", article) : stageVideo();
       const wasPlaying = !!(video && !video.paused && !video.ended);
-      const plan = fullscreenControlPlan({
-        inFullscreen,
-        hasExitControl: inFullscreen && !!button,
-        hasEnterControl: !inFullscreen && !!button,
-        wasPlaying
-      });
+      const plan = fullscreenControlPlan({ inFullscreen: !!documentFullscreenElement(), wasPlaying });
       holdFullscreenPlayback();
-      if ((plan.action === "click-enter" || plan.action === "click-exit") && button) {
-        button.click();
-        return;
-      }
-      if (plan.action === "exit-api") {
-        const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        if (exit) { const pending = exit.call(document); if (pending && pending.catch) pending.catch(() => {}); }
-      }
+      if (plan.action === "exit-api") { exitStageFullscreen(); return; }
+      if (plan.action === "enter-api") requestStageFullscreen(fullscreenTarget(article));
     } catch { /* ignore */ }
   }
 

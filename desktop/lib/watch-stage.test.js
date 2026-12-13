@@ -389,25 +389,15 @@ test("fullscreen uses X's own control and keeps a playing video playing", () => 
   assert.equal(policy.fullscreenLabelKind("Exit full screen"), "exit");
   assert.equal(policy.fullscreenLabelKind("Pause"), "");
 
-  const enter = policy.fullscreenControlPlan({
-    inFullscreen: false, hasEnterControl: true, hasExitControl: false, wasPlaying: true
-  });
-  assert.equal(enter.action, "click-enter");
+  const enter = policy.fullscreenControlPlan({ inFullscreen: false, wasPlaying: true });
+  assert.equal(enter.action, "enter-api");
   assert.equal(enter.resume, true);
   assert.equal(enter.leaveWatch, false);
 
-  const exit = policy.fullscreenControlPlan({
-    inFullscreen: true, hasEnterControl: true, hasExitControl: true, wasPlaying: true
-  });
-  assert.equal(exit.action, "click-exit");
+  const exit = policy.fullscreenControlPlan({ inFullscreen: true, wasPlaying: true });
+  assert.equal(exit.action, "exit-api");
   assert.equal(exit.leaveWatch, false);
-
-  const fallback = policy.fullscreenControlPlan({
-    inFullscreen: false, hasEnterControl: false, hasExitControl: false, wasPlaying: false
-  });
-  assert.equal(fallback.action, "none");
-  assert.equal(fallback.resume, false);
-  assert.equal(policy.fullscreenControlPlan({ inFullscreen: true, hasExitControl: false, wasPlaying: true }).action, "exit-api");
+  assert.equal(policy.fullscreenControlPlan({ inFullscreen: false, wasPlaying: false }).resume, false);
 });
 
 test("escape leaves fullscreen without leaving Watch Stage, and playback resumes in place", () => {
@@ -433,9 +423,10 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.equal(userPaused.play, false);
 
   assert.match(fnBody(content, "toggleTheaterFullscreen"), /fullscreenControlPlan\s*\(/);
-  assert.match(fnBody(content, "toggleTheaterFullscreen"), /xFullscreenButton\s*\(/);
-  assert.match(fnBody(content, "toggleTheaterFullscreen"), /\.click\(\)/);
-  assert.doesNotMatch(fnBody(content, "toggleTheaterFullscreen"), /requestFullscreen/);
+  assert.match(fnBody(content, "toggleTheaterFullscreen"), /requestStageFullscreen\s*\(/);
+  assert.match(fnBody(content, "requestStageFullscreen"), /requestFullscreen/);
+  assert.match(content, /class: "xvt-btn xvt-full-btn"/);
+  assert.match(content, /text: "Fullscreen"/);
   assert.match(fnBody(content, "refreshTheaterTarget"), /documentFullscreenElement\s*\(/);
   assert.match(content, /fullscreenchange/);
   assert.match(content, /escapeWhileWatchingPlan\s*\(/);
@@ -445,7 +436,7 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   const covered = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: true, hitCornerButton: false, targetIsExit: false });
   assert.deepEqual(covered, { exit: true, stopEvent: true });
   const ownButton = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: true, hitCornerButton: true, targetIsExit: true });
-  assert.deepEqual(ownButton, { exit: false, stopEvent: false });
+  assert.deepEqual(ownButton, { exit: true, stopEvent: true });
   const corner = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: false, hitCornerButton: true });
   assert.equal(corner.exit, true);
   const videoClick = policy.exitFullscreenClickPlan({ inFullscreen: true, hitExitControl: false, hitCornerButton: false });
