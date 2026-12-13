@@ -186,17 +186,37 @@
 #xvt-fab {
   display: none;
   position: fixed; right: 18px; bottom: 180px; z-index: 2147483000;
-  width: 68px; height: 68px;
-  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 56px; height: 56px; padding: 4px;
+  align-items: center; justify-content: center;
   background: rgba(15, 15, 15, 0.94); color: #fff; border: 1px solid #3a3a3a;
-  border-radius: 10px; padding: 6px; cursor: pointer;
-  font: 600 11px/1.15 "Segoe UI", Roboto, Arial, sans-serif;
-  text-align: center;
+  border-radius: 16px; cursor: pointer;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 #xvt-fab.xvt-visible { display: inline-flex; }
-#xvt-fab:hover { background: #272727; border-color: #555; }
-#xvt-fab .xvt-logo-mark { width: 28px; height: 28px; }
+#xvt-fab .xvt-logo-mark { width: 48px; height: 48px; flex: 0 0 auto; }
+#xvt-fab:hover,
+#xvt-fab:focus-visible { background: #272727; border-color: #555; }
+#xvt-fab:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#xvt-fab::after {
+  content: "Back to Video Tube";
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 15, 15, 0.96);
+  border: 1px solid #3a3a3a;
+  color: #fff;
+  font: 600 13px/1 "Segoe UI", Roboto, Arial, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+#xvt-fab:hover::after,
+#xvt-fab:focus-visible::after { opacity: 1; }
 
 /* ---------- Theater Mode ---------- */
 #xvt-theater-bar {

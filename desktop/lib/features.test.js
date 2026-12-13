@@ -193,8 +193,14 @@ test("Bookmark on X clicks X's bookmark control and reflects the bookmarked stat
 test("the extension UI wires the home logo, like button, saved categories, and bookmark control", () => {
   assert.match(content, /aria-label": "X Video Tube home"/);
   assert.match(content, /class: "xvt-logo-text", text: "Video Tube"/);
-  assert.match(content, /id: "xvt-fab"[\s\S]{0,220}logoMark\(\)/);
-  assert.match(content, /id: "xvt-fab"[\s\S]{0,280}text: "Video Tube"/);
+  assert.match(content, /id: "xvt-fab"[\s\S]{0,280}logoMark\(\)/);
+  assert.match(content, /title: "Back to Video Tube"/);
+  assert.match(content, /aria-label": "Back to Video Tube"/);
+  assert.doesNotMatch(content, /xvt-fab-label/);
+  assert.match(css, /#xvt-fab::after\s*\{[^}]*content:\s*"Back to Video Tube"/);
+  assert.match(css, /#xvt-fab:hover::after/);
+  assert.match(css, /#xvt-fab:focus-visible::after/);
+  assert.match(css, /#xvt-fab \.xvt-logo-mark\s*\{[^}]*width:\s*48px/);
   assert.equal((content.match(/iconPlay\(\)/g) || []).length, 1);
   assert.match(content, /xvt-thumb-play[\s\S]{0,120}iconPlay\(\)/);
   assert.doesNotMatch(content, /xvt-logo-badge/);

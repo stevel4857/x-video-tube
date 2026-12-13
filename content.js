@@ -755,9 +755,10 @@
     overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, savedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
-    fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)", "aria-label": "X Video Tube" }, [
-      logoMark(), el("span", { text: "Video Tube" })
-    ]);
+    fab = el("button", {
+      id: "xvt-fab", type: "button",
+      title: "Back to Video Tube", "aria-label": "Back to Video Tube"
+    }, [logoMark()]);
     fab.addEventListener("click", () => setEnabled(true));
 
     // Theater bar

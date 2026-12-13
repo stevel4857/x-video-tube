@@ -249,8 +249,8 @@ html.xvt-theater #xvt-theater-bar {
   #xvt-fab {
     right: 12px;
     bottom: 132px;
-    width: 72px;
-    height: 72px;
+    width: 56px;
+    height: 56px;
   }
 
   #xvt-watch-meta {
@@ -321,5 +321,5 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-watch-avatar { width: 32px; height: 32px; }
 
   #xvt-comments-drawer { height: min(78vh, 320px); }
-  #xvt-fab { width: 56px; height: 56px; bottom: 72px; right: 12px; }
+  #xvt-fab { width: 52px; height: 52px; bottom: 72px; right: 12px; }
 }
