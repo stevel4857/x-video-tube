@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan };"
   )();
 }
 
@@ -380,4 +380,62 @@ test("stage target is a data attribute so X replacing className cannot drop it",
   assert.doesNotMatch(css, /\.xvt-theater-target\b/);
   assert.doesNotMatch(css, /\.xvt-theater-cell\b/);
   assert.match(css, /position:\s*fixed\s*!important/);
+});
+
+test("fullscreen uses X's own control and keeps a playing video playing", () => {
+  assert.equal(policy.fullscreenLabelKind("Fullscreen"), "enter");
+  assert.equal(policy.fullscreenLabelKind("Full screen"), "enter");
+  assert.equal(policy.fullscreenLabelKind("Exit fullscreen"), "exit");
+  assert.equal(policy.fullscreenLabelKind("Exit full screen"), "exit");
+  assert.equal(policy.fullscreenLabelKind("Pause"), "");
+
+  const enter = policy.fullscreenControlPlan({
+    inFullscreen: false, hasEnterControl: true, hasExitControl: false, wasPlaying: true
+  });
+  assert.equal(enter.action, "click-enter");
+  assert.equal(enter.resume, true);
+  assert.equal(enter.leaveWatch, false);
+
+  const exit = policy.fullscreenControlPlan({
+    inFullscreen: true, hasEnterControl: true, hasExitControl: true, wasPlaying: true
+  });
+  assert.equal(exit.action, "click-exit");
+  assert.equal(exit.leaveWatch, false);
+
+  const fallback = policy.fullscreenControlPlan({
+    inFullscreen: false, hasEnterControl: false, hasExitControl: false, wasPlaying: false
+  });
+  assert.equal(fallback.action, "enter-api");
+  assert.equal(fallback.resume, false);
+  assert.equal(policy.fullscreenControlPlan({ inFullscreen: true, hasExitControl: false, wasPlaying: true }).action, "exit-api");
+});
+
+test("escape leaves fullscreen without leaving Watch Stage, and playback resumes in place", () => {
+  const watching = policy.escapeWhileWatchingPlan({ inFullscreen: true, commentsOpen: false });
+  assert.equal(watching.exitFullscreen, true);
+  assert.equal(watching.leaveWatch, false);
+
+  const comments = policy.escapeWhileWatchingPlan({ inFullscreen: false, commentsOpen: true });
+  assert.equal(comments.closeComments, true);
+  assert.equal(comments.leaveWatch, false);
+
+  const grid = policy.escapeWhileWatchingPlan({ inFullscreen: false, commentsOpen: false });
+  assert.equal(grid.leaveWatch, true);
+  assert.equal(grid.exitFullscreen, false);
+
+  const held = policy.fullscreenResumePlan({ wasPlaying: true, paused: true, currentTime: 12, savedTime: 12.4 });
+  assert.deepEqual(held, { play: true, restoreTime: false });
+  const restarted = policy.fullscreenResumePlan({ wasPlaying: true, paused: true, currentTime: 0, savedTime: 12.4 });
+  assert.deepEqual(restarted, { play: true, restoreTime: true });
+  const stillPlaying = policy.fullscreenResumePlan({ wasPlaying: true, paused: false, currentTime: 4, savedTime: 4 });
+  assert.deepEqual(stillPlaying, { play: false, restoreTime: false });
+  const userPaused = policy.fullscreenResumePlan({ wasPlaying: false, paused: true, currentTime: 4, savedTime: 4 });
+  assert.equal(userPaused.play, false);
+
+  assert.match(fnBody(content, "toggleTheaterFullscreen"), /fullscreenControlPlan\s*\(/);
+  assert.match(fnBody(content, "refreshTheaterTarget"), /documentFullscreenElement\s*\(/);
+  assert.match(content, /fullscreenchange/);
+  assert.match(content, /escapeWhileWatchingPlan\s*\(/);
+  assert.match(css, /:fullscreen[\s\S]{0,700}overflow:\s*visible\s*!important/);
+  assert.match(css, /:fullscreen video[\s\S]{0,500}position:\s*static\s*!important/);
 });

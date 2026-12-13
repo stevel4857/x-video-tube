@@ -212,6 +212,18 @@ test("the extension UI wires the home logo, like button, saved categories, and b
   assert.match(content, /function downloadLibrary\(/);
   assert.match(content, /function importLibraryFile\(/);
   assert.match(content, /function storageSyncApi\(/);
+  assert.match(content, /aria-label": "Menu"/);
+  assert.match(content, /aria-expanded"/);
+  assert.match(content, /text: "Normal X"/);
+  assert.match(content, /text: "Saved"/);
+  assert.match(content, /class: "xvt-menu-item xvt-menu-tip"/);
+  assert.match(content, /Help \/ Shortcuts/);
+  assert.match(content, /Export saved categories/);
+  assert.match(content, /Import saved categories/);
+  assert.match(content, /function onDocumentDismiss\(/);
+  assert.match(css, /order:\s*3/);
+  assert.match(css, /calc\(100vw - 16px\)/);
+  assert.match(fs.readFileSync(path.join(root, "android/app/src/main/assets/xvt-mobile.css"), "utf8"), /xvt-menu-item/);
   assert.match(content, /xvtLibrary/);
   assert.match(content, /class: "xvt-logo"/);
   assert.match(css, /\.xvt-logo:hover/);

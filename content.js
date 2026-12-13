@@ -473,7 +473,10 @@
   let commentsLoading = false;
   let replyInput, replySendBtn, commentsReplyBar, commentsToast, toastTimer = null;
   let replyPosting = false;
-  let helpBtn, helpModal, helpOpen = false;
+  let helpModal, helpOpen = false;
+  let appMenu, appMenuOpen = false, appMenuAnchor = null, gridMenuBtn, watchMenuBtn, watchMenuSection;
+  let savedPanel, savedToggle, savedOpen = false;
+  let theaterOpenLink;
   // v1.5 pinned channels
   let pinnedChannels = [];
   let pinnedBar, pinnedList, channelPinBtn;
@@ -498,6 +501,148 @@
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
   let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
+
+  function menuButton() {
+    const btn = el("button", {
+      class: "xvt-menu-btn", type: "button",
+      "aria-label": "Menu", "aria-haspopup": "true", "aria-expanded": "false", title: "Menu"
+    }, [el("span", { class: "xvt-menu-glyph", "aria-hidden": "true", text: "☰" })]);
+    btn.addEventListener("click", (e) => { e.stopPropagation(); toggleAppMenu(btn); });
+    return btn;
+  }
+
+  function menuAction(label, fn) {
+    const btn = el("button", { class: "xvt-menu-item", type: "button", role: "menuitem", text: label });
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeAppMenu();
+      fn();
+    });
+    return btn;
+  }
+
+  function buildAppMenu(theaterFull) {
+    const tip = el("a", {
+      class: "xvt-menu-item xvt-menu-tip", role: "menuitem",
+      href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
+    });
+    tip.addEventListener("click", () => closeAppMenu());
+    const importInput = el("input", {
+      class: "xvt-saved-file", type: "file", accept: "application/json,.json",
+      hidden: "", "aria-label": "Import saved categories JSON"
+    });
+    importInput.addEventListener("change", () => importLibraryFile(importInput));
+    loadMoreBtn.className = "xvt-menu-item";
+    loadMoreBtn.setAttribute("role", "menuitem");
+    loadMoreBtn.addEventListener("click", () => closeAppMenu());
+    countBadge.className = "xvt-menu-count";
+    watchMenuSection = el("div", { class: "xvt-menu-section", hidden: "" }, [
+      el("div", { class: "xvt-menu-label", text: "This video" }),
+      theaterFull,
+      theaterOpenLink,
+      autoplayBtn,
+      watchPinBtn
+    ]);
+    const menu = el("div", {
+      id: "xvt-app-menu", class: "xvt-float-panel xvt-app-menu", hidden: "",
+      role: "menu", "aria-label": "X Video Tube menu"
+    }, [
+      el("div", { class: "xvt-menu-tip-wrap" }, [
+        el("div", { class: "xvt-menu-tip-note", text: "Enjoying X Video Tube?" }),
+        tip
+      ]),
+      menuAction("Help / Shortcuts", () => openHelp()),
+      loadMoreBtn,
+      countBadge,
+      el("div", { class: "xvt-menu-sep", "aria-hidden": "true" }),
+      menuAction("Export saved categories", () => downloadLibrary()),
+      menuAction("Import saved categories", () => importInput.click()),
+      importInput,
+      watchMenuSection
+    ]);
+    menu.addEventListener("click", (e) => e.stopPropagation());
+    return menu;
+  }
+
+  function placeFloating(panel, anchor) {
+    if (!panel || !anchor) return;
+    const margin = 8;
+    const width = Math.min(280, Math.max(180, window.innerWidth - margin * 2));
+    panel.style.width = width + "px";
+    const rect = anchor.getBoundingClientRect();
+    let left = rect.right - width;
+    if (left < margin) left = margin;
+    if (left + width > window.innerWidth - margin) left = Math.max(margin, window.innerWidth - margin - width);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - margin - 48);
+    panel.style.left = left + "px";
+    panel.style.top = top + "px";
+    panel.style.maxHeight = Math.max(160, window.innerHeight - top - margin) + "px";
+  }
+
+  function syncMenuButtons() {
+    for (const btn of [gridMenuBtn, watchMenuBtn]) {
+      if (!btn) continue;
+      btn.setAttribute("aria-expanded", appMenuOpen && appMenuAnchor === btn ? "true" : "false");
+    }
+    if (savedToggle) savedToggle.setAttribute("aria-expanded", savedOpen ? "true" : "false");
+  }
+
+  function openAppMenu(anchor) {
+    closeSavedPanel();
+    closeSaveMenu();
+    appMenuOpen = true;
+    appMenuAnchor = anchor;
+    if (watchMenuSection) watchMenuSection.hidden = mode !== "theater";
+    if (appMenu) appMenu.hidden = false;
+    placeFloating(appMenu, anchor);
+    syncMenuButtons();
+  }
+
+  function closeAppMenu() {
+    appMenuOpen = false;
+    appMenuAnchor = null;
+    if (appMenu) appMenu.hidden = true;
+    syncMenuButtons();
+  }
+
+  function toggleAppMenu(anchor) {
+    if (appMenuOpen && appMenuAnchor === anchor) closeAppMenu();
+    else openAppMenu(anchor);
+  }
+
+  function openSavedPanel() {
+    closeAppMenu();
+    closeSaveMenu();
+    savedOpen = true;
+    if (savedPanel) savedPanel.hidden = false;
+    placeFloating(savedPanel, savedToggle);
+    syncMenuButtons();
+  }
+
+  function closeSavedPanel() {
+    savedOpen = false;
+    if (savedPanel) savedPanel.hidden = true;
+    syncMenuButtons();
+  }
+
+  function toggleSavedPanel() {
+    if (savedOpen) closeSavedPanel();
+    else openSavedPanel();
+  }
+
+  function onDocumentDismiss() {
+    if (appMenuOpen) closeAppMenu();
+    if (savedOpen) closeSavedPanel();
+  }
+
+  function updateSavedToggle() {
+    if (!savedToggle) return;
+    savedToggle.classList.toggle("xvt-on", !!savedFilter);
+    savedToggle.setAttribute("aria-pressed", savedFilter ? "true" : "false");
+    const cat = library.categories.find((c) => c.id === savedFilter);
+    const name = savedFilter === "*" ? "All saved videos" : cat ? cat.name : "All videos";
+    savedToggle.title = savedFilter ? "Showing " + name : "Saved categories";
+  }
 
   function buildUI() {
     if (overlay) return;
@@ -535,12 +680,11 @@
       title: "Scrolls X's feed underneath to collect more videos" });
     loadMoreBtn.addEventListener("click", () => loadMore());
 
-    helpBtn = el("button", { class: "xvt-btn xvt-help-btn", type: "button", text: "? Help", title: "Search tips and shortcuts", "aria-label": "Help" });
-    helpBtn.addEventListener("click", (e) => { e.stopPropagation(); openHelp(); });
-
-    const backBtn = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Back to Normal X",
-      title: "Turn Video Mode off (Alt+V)" });
-    backBtn.addEventListener("click", () => setEnabled(false));
+    const normalBtn = el("button", {
+      class: "xvt-btn xvt-btn-primary xvt-normal-x", type: "button", text: "Normal X",
+      "aria-label": "Back to Normal X", title: "Turn Video Mode off (Alt+V)"
+    });
+    normalBtn.addEventListener("click", () => setEnabled(false));
 
     const pills = el("div", { class: "xvt-pills" }, [
       pill("Following", () => goHomeTab("Following")),
@@ -551,11 +695,19 @@
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
 
+    savedToggle = el("button", {
+      class: "xvt-btn xvt-saved-toggle", type: "button", text: "Saved",
+      "aria-label": "Saved categories", "aria-haspopup": "true", "aria-expanded": "false",
+      "aria-controls": "xvt-saved-panel", title: "Saved categories"
+    });
+    savedToggle.addEventListener("click", (e) => { e.stopPropagation(); toggleSavedPanel(); });
+    gridMenuBtn = menuButton();
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       searchForm,
-      el("div", { class: "xvt-topbar-right" }, [harvestPill, countBadge, loadMoreBtn, helpBtn, backBtn])
+      el("div", { class: "xvt-topbar-actions" }, [savedToggle, normalBtn, gridMenuBtn])
     ]);
+    const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
     for (const t of TOPICS) {
       const c = el("button", { class: "xvt-chip", type: "button", text: t.label, "data-xvt-topic": t.label });
@@ -588,23 +740,12 @@
 
     savedList = el("div", { class: "xvt-saved-list" });
     const savedAdd = el("button", { class: "xvt-pin-add", type: "button", text: "+ Category", title: "Create a saved category" });
-    savedAdd.addEventListener("click", () => addCategoryFromPrompt());
-    const exportBtn = el("button", { class: "xvt-btn xvt-saved-io", type: "button", text: "Export", title: "Download saved categories as JSON" });
-    exportBtn.addEventListener("click", () => downloadLibrary());
-    const importBtn = el("button", { class: "xvt-btn xvt-saved-io", type: "button", text: "Import", title: "Restore saved categories from a JSON backup" });
-    const importInput = el("input", { class: "xvt-saved-file", type: "file", accept: "application/json,.json", hidden: "", "aria-label": "Import saved categories JSON" });
-    importBtn.addEventListener("click", () => importInput.click());
-    importInput.addEventListener("change", () => importLibraryFile(importInput));
-    savedNote = el("span", { class: "xvt-saved-note", text: "" });
-    const savedBar = el("div", { class: "xvt-saved-bar", "aria-label": "Saved categories" }, [
-      el("span", { class: "xvt-pinned-label", text: "Saved:" }),
-      savedList,
-      savedAdd,
-      exportBtn,
-      importBtn,
-      importInput,
-      savedNote
-    ]);
+    savedAdd.addEventListener("click", (e) => { e.stopPropagation(); addCategoryFromPrompt(); });
+    savedNote = el("div", { class: "xvt-saved-note", text: "" });
+    savedPanel = el("div", {
+      id: "xvt-saved-panel", class: "xvt-float-panel", hidden: "", role: "menu", "aria-label": "Saved categories"
+    }, [savedList, savedAdd, savedNote]);
+    savedPanel.addEventListener("click", (e) => e.stopPropagation());
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
@@ -616,7 +757,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, subbar, pinnedBar, savedBar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", { id: "xvt-fab", type: "button", title: "Turn on X Video Tube (Alt+V)", "aria-label": "X Video Tube" }, [
@@ -625,11 +766,20 @@
     fab.addEventListener("click", () => setEnabled(true));
 
     // Theater bar
-    const theaterBack = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "← Back to Video Grid" });
+    const theaterBack = el("button", {
+      class: "xvt-btn xvt-btn-primary xvt-back-btn", type: "button", text: "← Back",
+      "aria-label": "Back to Video Grid", title: "Back to Video Grid"
+    });
     theaterBack.addEventListener("click", () => exitTheater());
-    const theaterOpen = el("a", { class: "xvt-btn", target: "_blank", rel: "noopener", text: "Open post on X" });
-    const theaterFull = el("button", { class: "xvt-btn", type: "button", text: "⛶ Fullscreen", title: "Play the video fullscreen" });
-    theaterFull.addEventListener("click", () => toggleTheaterFullscreen());
+    theaterOpenLink = el("a", {
+      class: "xvt-menu-item", role: "menuitem", target: "_blank", rel: "noopener",
+      text: "Open post on X"
+    });
+    const theaterFull = el("button", {
+      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Fullscreen",
+      title: "Play the video fullscreen"
+    });
+    theaterFull.addEventListener("click", () => { closeAppMenu(); toggleTheaterFullscreen(); });
     theaterTitleText = el("span", { class: "xvt-theater-title-text", text: "Theater" });
     const theaterTitleBtn = el("button", { class: "xvt-theater-title xvt-channel-link", type: "button", title: "Open creator's video channel" }, [
       theaterTitleText
@@ -646,7 +796,10 @@
       toggleComments();
     });
 
-    watchPinBtn = el("button", { class: "xvt-pin-toggle xvt-watch-pin", type: "button", text: "Pin", title: "Pin this creator's channel" });
+    watchPinBtn = el("button", {
+      class: "xvt-menu-item xvt-pin-toggle xvt-watch-pin", type: "button", role: "menuitem",
+      text: "Pin", title: "Pin this creator's channel"
+    });
     watchPinBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       const h = watchMeta && watchMeta.dataset.handle;
@@ -656,7 +809,10 @@
     prevBtn.addEventListener("click", (e) => { e.stopPropagation(); goQueue(-1); });
     nextBtn = el("button", { class: "xvt-btn xvt-nav-btn", type: "button", text: "Next ›", title: "Next video (Shift+N)" });
     nextBtn.addEventListener("click", (e) => { e.stopPropagation(); goQueue(1); });
-    autoplayBtn = el("button", { class: "xvt-btn xvt-autoplay-btn", type: "button", text: "Autoplay: ON", title: "Autoplay the next video when this one ends" });
+    autoplayBtn = el("button", {
+      class: "xvt-menu-item xvt-autoplay-btn", type: "button", role: "menuitemcheckbox",
+      text: "Autoplay: ON", title: "Autoplay the next video when this one ends", "aria-pressed": "true"
+    });
     autoplayBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       autoplay = !autoplay;
@@ -665,19 +821,16 @@
       if (!autoplay) cancelUpNext();
     });
 
+    watchMenuBtn = menuButton();
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       homeLogo(true),
       theaterBack,
       theaterTitleBtn,
-      watchPinBtn,
       el("span", { class: "xvt-bar-spacer" }),
       prevBtn,
       nextBtn,
-      autoplayBtn,
-      theaterFull,
-      theaterOpen,
       commentsBtn,
-      el("span", { class: "xvt-hint", text: "Esc" })
+      watchMenuBtn
     ]);
 
     // Watch stage (v1.2): opaque backdrop + YouTube-style info bar + sound pill
@@ -773,10 +926,16 @@
     ]);
 
     helpModal = buildHelpModal(searchInput, searchForm);
-    document.documentElement.append(helpModal);
+    appMenu = buildAppMenu(theaterFull);
+    document.documentElement.append(helpModal, appMenu, savedPanel);
 
     document.documentElement.append(upNextCard);
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
+    document.addEventListener("click", onDocumentDismiss);
+    window.addEventListener("resize", () => {
+      if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
+      if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
+    });
     renderSavedBar();
   }
 
@@ -1254,6 +1413,8 @@
   }
 
   function setEnabled(value, persist = true) {
+    closeAppMenu();
+    closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
     if (!enabled) { stopHarvest(); closeHelp(); }
@@ -1501,8 +1662,7 @@
       return;
     }
     markTheaterTarget(live);
-    const link = theaterBar.querySelector("a");
-    link.href = entry.url;
+    if (theaterOpenLink) theaterOpenLink.href = entry.url;
     updateNavButtons();
     soundPillWanted = false;
     playWithSound(live, true);
@@ -1663,8 +1823,7 @@
   function currentPostUrl() {
     const item = theaterId && items.get(theaterId);
     if (item && item.url) return item.url;
-    const a = theaterBar && theaterBar.querySelector("a");
-    const href = a ? a.getAttribute("href") : "";
+    const href = theaterOpenLink ? theaterOpenLink.getAttribute("href") : "";
     if (href && STATUS_RE.test(new URL(href, location.href).pathname)) return href.split("?")[0];
     if (currentStatusId()) return location.href.split("?")[0];
     return null;
@@ -2130,6 +2289,8 @@
 
   function goHome() {
     closeSaveMenu();
+    closeAppMenu();
+    closeSavedPanel();
     closeHelp();
     const plan = homeClickPlan({ path: location.pathname + location.search, mode });
     if (searchField) searchField.value = "";
@@ -2179,6 +2340,7 @@
   }
 
   function setSavedFilter(id) {
+    closeSavedPanel();
     savedFilter = id || null;
     savedSig = "";
     featuredDirty = true;
@@ -2224,6 +2386,7 @@
     const every = el("button", { class: "xvt-chip" + (savedFilter === "*" ? " xvt-chip-active" : ""), type: "button", text: "Saved" });
     every.addEventListener("click", () => { if (savedFilter !== "*") setSavedFilter("*"); });
     savedList.append(all, every);
+    updateSavedToggle();
     for (const cat of library.categories) {
       const open = el("button", { class: "xvt-saved-open", type: "button", text: cat.name, title: "Show videos in " + cat.name });
       open.addEventListener("click", () => { if (savedFilter !== cat.id) setSavedFilter(cat.id); });
@@ -2717,6 +2880,38 @@
     }
     return { method: "stay", url: null };
   }
+
+  // "Exit fullscreen" must not count as the enter control. X's own button
+  // keeps its player state in sync; the Fullscreen API is only a fallback.
+  function fullscreenLabelKind(label) {
+    const text = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!text.includes("full")) return "";
+    if (text.includes("exit") || text.includes("close")) return "exit";
+    if (text === "fullscreen" || text === "full screen" || text.startsWith("enter full") || text.startsWith("full screen") || text.startsWith("fullscreen")) return "enter";
+    return "";
+  }
+
+  function fullscreenControlPlan(state) {
+    const resume = !!(state && state.wasPlaying);
+    if (state && state.inFullscreen) {
+      return { action: state.hasExitControl ? "click-exit" : "exit-api", resume: resume, leaveWatch: false };
+    }
+    return { action: state && state.hasEnterControl ? "click-enter" : "enter-api", resume: resume, leaveWatch: false };
+  }
+
+  // Esc leaves fullscreen first. It must not also close Watch Stage.
+  function escapeWhileWatchingPlan(state) {
+    if (state && state.inFullscreen) return { leaveWatch: false, exitFullscreen: true, closeComments: false };
+    if (state && state.commentsOpen) return { leaveWatch: false, exitFullscreen: false, closeComments: true };
+    return { leaveWatch: true, exitFullscreen: false, closeComments: false };
+  }
+
+  // Resume in place. Only seek when fullscreen restarted the file at 0.
+  function fullscreenResumePlan(state) {
+    if (!state || !state.wasPlaying || !state.paused) return { play: false, restoreTime: false };
+    const restarted = typeof state.currentTime === "number" && typeof state.savedTime === "number" && state.savedTime > 1 && state.currentTime < 0.5;
+    return { play: true, restoreTime: restarted };
+  }
   /* WATCH_STAGE_POLICY_END */
 
   function clearStage() {
@@ -3016,7 +3211,62 @@
     stageWithoutGap(article, player);
   }
 
+  function documentFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function fullscreenButtons(root) {
+    const buttons = $$("button, [role='button']", root || document);
+    let enter = null;
+    let exit = null;
+    for (const button of buttons) {
+      const kind = fullscreenLabelKind(button.getAttribute("aria-label"));
+      if (kind === "exit" && !exit) exit = button;
+      else if (kind === "enter" && !enter) enter = button;
+    }
+    return { enter, exit };
+  }
+
+  let fullscreenResume = null;
+
+  function holdFullscreenPlayback() {
+    const video = stageVideo();
+    fullscreenResume = {
+      wasPlaying: !!(video && !video.paused && !video.ended),
+      time: video && Number.isFinite(video.currentTime) ? video.currentTime : 0,
+      until: Date.now() + 900
+    };
+  }
+
+  function resumeFullscreenPlayback() {
+    const hold = fullscreenResume;
+    if (!hold || Date.now() > hold.until) return;
+    const video = stageVideo();
+    if (!video) return;
+    const plan = fullscreenResumePlan({
+      wasPlaying: hold.wasPlaying,
+      paused: !!video.paused,
+      currentTime: video.currentTime,
+      savedTime: hold.time
+    });
+    if (!plan.play) return;
+    try {
+      if (plan.restoreTime) video.currentTime = hold.time;
+      const pending = video.play();
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  function onFullscreenChange() {
+    resumeFullscreenPlayback();
+    setTimeout(() => {
+      resumeFullscreenPlayback();
+      fullscreenResume = null;
+    }, 200);
+  }
+
   function refreshTheaterTarget() {
+    if (documentFullscreenElement()) return;
     if (mode !== "theater" || !theaterId) return;
     const current = $("[data-xvt-theater-target]");
     if (current && current.isConnected) { markTheaterTarget(current); return; }
@@ -3026,11 +3276,28 @@
 
   function toggleTheaterFullscreen() {
     try {
-      if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
-      const article = $("[data-xvt-theater-target]") || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
-      if (!article) return;
-      const target = $('[data-testid="videoPlayer"]', article) || $('[data-testid="videoComponent"]', article) || $("video", article);
-      if (target && target.requestFullscreen) target.requestFullscreen().catch(() => {});
+      const article = currentTheaterArticle();
+      const player = (article && findPlayer(article)) || article;
+      const controls = fullscreenButtons(player || article);
+      const video = article ? $("video", article) : stageVideo();
+      const wasPlaying = !!(video && !video.paused && !video.ended);
+      const plan = fullscreenControlPlan({
+        inFullscreen: !!documentFullscreenElement(),
+        hasExitControl: !!controls.exit,
+        hasEnterControl: !!controls.enter,
+        wasPlaying
+      });
+      holdFullscreenPlayback();
+      if (plan.action === "click-exit" && controls.exit) { controls.exit.click(); return; }
+      if (plan.action === "click-enter" && controls.enter) { controls.enter.click(); return; }
+      if (plan.action === "exit-api") {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) { const pending = exit.call(document); if (pending && pending.catch) pending.catch(() => {}); }
+        return;
+      }
+      const target = player || video;
+      const request = target && (target.requestFullscreen || target.webkitRequestFullscreen);
+      if (request) { const pending = request.call(target); if (pending && pending.catch) pending.catch(() => {}); }
     } catch { /* ignore */ }
   }
 
@@ -3067,9 +3334,8 @@
     lastPosterClick = 0;
     applyVisibility();
     markTheaterTarget(live);
-    const link = theaterBar.querySelector("a");
     const item = items.get(theaterId);
-    link.href = item ? item.url : location.href;
+    if (theaterOpenLink) theaterOpenLink.href = item ? item.url : location.href;
     // Sound is started synchronously by openTheater (user gesture).
     return live;
   }
@@ -3087,8 +3353,7 @@
     theaterFrom = gridReturnUrl(pending.from);
     mode = "theater";
     lastPosterClick = 0;
-    const link = theaterBar.querySelector("a");
-    link.href = pending.url || location.href;
+    if (theaterOpenLink) theaterOpenLink.href = pending.url || location.href;
     applyVisibility();
     let tries = 0;
     const timer = setInterval(() => {
@@ -3451,11 +3716,25 @@
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
 
+    document.addEventListener("fullscreenchange", onFullscreenChange);
+    document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.addEventListener("click", (e) => {
+      const node = e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
+      if (node && fullscreenLabelKind(node.getAttribute("aria-label"))) holdFullscreenPlayback();
+    }, true);
+
     window.addEventListener("popstate", () => setTimeout(onRouteChange, 50));
     setInterval(onRouteChange, 700); // catches X's pushState navigations
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (appMenuOpen || savedOpen)) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAppMenu();
+        closeSavedPanel();
+        return;
+      }
       if (e.key === "Escape" && saveMenu && !saveMenu.hidden) {
         e.preventDefault();
         e.stopPropagation();
@@ -3480,8 +3759,13 @@
         if (e.code === "KeyP") { e.preventDefault(); e.stopPropagation(); goQueue(-1); return; }
       }
       if (e.key === "Escape" && mode === "theater" && !isTyping(e.target)) {
-        if (commentsOpen) { e.preventDefault(); closeComments(); return; }
-        exitTheater();
+        const escapePlan = escapeWhileWatchingPlan({
+          inFullscreen: !!documentFullscreenElement(),
+          commentsOpen
+        });
+        if (escapePlan.exitFullscreen) return;
+        if (escapePlan.closeComments) { e.preventDefault(); closeComments(); return; }
+        if (escapePlan.leaveWatch) exitTheater();
       }
     }, true);
   }

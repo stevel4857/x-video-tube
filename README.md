@@ -106,17 +106,19 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 
 | Action | How |
 | --- | --- |
-| Toggle Video Mode | `Alt+V`, the floating "Video Tube" button, "Back to Normal X", or the popup switch |
+| Toggle Video Mode | `Alt+V`, the floating "Video Tube" button, **Normal X**, or the popup switch |
 | Watch a video | Click its card to open Theater view |
-| Back to the grid | "← Back to Video Grid" or `Esc` |
+| Back to the grid | **← Back** or `Esc` |
 | Home | Click the X Video Tube logo in the top-left |
 | Like the video | "Like" in the Watch Stage bottom bar |
 | Save into a category | "Save" on a card or in Watch Stage, then check a category |
 | Bookmark on X | "Bookmark on X" on a card or in Watch Stage |
-| Find more videos | "Load More Videos", or scroll to the bottom of the grid |
-| Stop auto-loading | "Stop" in the status pill in the top bar |
-| Browse a topic | Topic chips under the top bar |
-| Fullscreen video | "⛶ Fullscreen" in the Theater bar |
+| Find more videos | **☰** menu → Load More Videos, or scroll to the bottom of the grid |
+| Stop auto-loading | **Stop** on the loading status under the header |
+| Browse a topic | Topic chips under the header |
+| Saved categories | **Saved** in the header |
+| Help, tip, export, import | **☰** menu |
+| Fullscreen video | **☰** menu → Fullscreen, while a video is open |
 | Search X videos | Search box in the grid's top bar or in the popup |
 
 If `Alt+V` is already taken by another extension, change it at `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`).
