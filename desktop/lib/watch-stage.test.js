@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, exitFullscreenClickPlan };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, fullscreenPauseGuardPlan, exitFullscreenClickPlan };"
   )();
 }
 
@@ -424,6 +424,25 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.deepEqual(stillPlaying, { play: false, restoreTime: false });
   const userPaused = policy.fullscreenResumePlan({ wasPlaying: false, paused: true, currentTime: 4, savedTime: 4 });
   assert.equal(userPaused.play, false);
+
+  const xPausedInFullscreen = policy.fullscreenPauseGuardPlan({
+    wasPlaying: true, userPaused: false, ended: false, inFullscreen: true, msSinceChange: 900, paused: true
+  });
+  assert.equal(xPausedInFullscreen.play, true);
+  const viewerPaused = policy.fullscreenPauseGuardPlan({
+    wasPlaying: true, userPaused: true, ended: false, inFullscreen: true, msSinceChange: 900, paused: true
+  });
+  assert.equal(viewerPaused.play, false);
+  const leaving = policy.fullscreenPauseGuardPlan({
+    wasPlaying: true, userPaused: false, ended: false, inFullscreen: false, msSinceChange: 200, paused: true
+  });
+  assert.equal(leaving.play, true);
+  const settled = policy.fullscreenPauseGuardPlan({
+    wasPlaying: true, userPaused: false, ended: false, inFullscreen: false, msSinceChange: 2000, paused: true
+  });
+  assert.equal(settled.play, false);
+  assert.match(content, /fullscreenPauseGuardPlan\s*\(/);
+  assert.match(content, /video\.addEventListener\("pause"/);
 
   assert.match(fnBody(content, "toggleTheaterFullscreen"), /fullscreenControlPlan\s*\(/);
   assert.match(fnBody(content, "toggleTheaterFullscreen"), /requestStageFullscreen\s*\(/);
