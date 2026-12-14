@@ -1,0 +1,39 @@
+name: Bug report
+description: Something in X Video Tube did not work as expected
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What did you do right before this happened?
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: For example, Chrome 131 or Edge 131.
+      placeholder: Chrome 131
+    validations:
+      required: true
+  - type: input
+    id: extension-version
+    attributes:
+      label: Extension version
+      description: The version shown on chrome://extensions. The store build is 1.5.0.
+      placeholder: "1.5.0"
+    validations:
+      required: true

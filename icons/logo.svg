@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs><mask id="cut"><rect width="512" height="512" fill="#fff"/><circle cx="392" cy="392" r="80" fill="#000"/></mask></defs>
+<rect width="512" height="512" rx="112" fill="#000"/>
+<g mask="url(#cut)"><g transform="translate(87.20 87.20) scale(13.4000)"><path fill="#fff" d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></g></g>
+<circle cx="392" cy="392" r="62" fill="#fff"/>
+<path d="M372 362 L372 422 L424 392 Z" fill="#000" stroke="#000" stroke-width="4" stroke-linejoin="round"/>
+</svg>

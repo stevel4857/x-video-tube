@@ -26,6 +26,10 @@ test("keeps X, Twitter, and sign-in hosts inside the app", () => {
   }
 });
 
+test("tip jar is the dedicated X Video Tube Stripe payment link", () => {
+  assert.equal(nav.TIP_URL, "https://buy.stripe.com/00w28s08j8nZ4jv2mTaIM01");
+});
+
 test("opens tip jar, GitHub, and other sites externally", () => {
   const outside = [
     nav.TIP_URL,

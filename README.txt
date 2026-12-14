@@ -27,7 +27,7 @@ HOW TO INSTALL (Chrome or Edge) - takes about a minute
 4. Click "Load unpacked" and choose the x-video-tube folder.
    (Pick the folder itself, not a file inside it.)
 
-5. The X Video Tube icon (a dark square with a play triangle) appears
+5. The X Video Tube icon (a black square with a white X and a play badge) appears
    in your extensions list. Tip: click the puzzle-piece icon in the
    toolbar and pin X Video Tube so it's always visible.
 

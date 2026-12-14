@@ -33,24 +33,32 @@
 .xvt-topbar {
   display: flex;
   align-items: center;
-  gap: 16px;
+  flex-wrap: nowrap;
+  gap: 8px;
   height: 56px;
-  padding: 0 16px;
+  min-width: 0;
+  padding: 0 12px;
   background: var(--xvt-bg);
   border-bottom: 1px solid var(--xvt-border);
   flex: 0 0 auto;
 }
 
-.xvt-logo { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.xvt-logo-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 22px; border-radius: 6px; background: var(--xvt-accent);
+.xvt-logo {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  appearance: none; border: 0; background: transparent; color: inherit;
+  font: inherit; margin: 0; padding: 4px 8px 4px 4px; border-radius: 8px;
+  cursor: pointer;
 }
-.xvt-logo-badge svg { width: 16px; height: 16px; fill: #fff; }
+.xvt-logo:hover { background: rgba(255, 255, 255, 0.08); }
+.xvt-logo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.xvt-logo-mark { width: 32px; height: 32px; display: block; flex: 0 0 auto; }
+.xvt-logo-compact { padding: 2px; }
+.xvt-logo-compact .xvt-logo-mark { width: 28px; height: 28px; }
+#xvt-theater-bar .xvt-logo { flex: 0 0 auto; }
 .xvt-logo-text { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; }
 
 .xvt-search {
-  display: flex; flex: 1 1 auto; max-width: 600px; margin: 0 auto; height: 40px;
+  display: flex; flex: 1 1 auto; min-width: 0; max-width: 640px; margin: 0; height: 40px;
 }
 .xvt-search-input {
   flex: 1 1 auto; min-width: 0;
@@ -66,7 +74,19 @@
 .xvt-search-btn:hover { background: var(--xvt-hover); }
 .xvt-search-btn svg { width: 20px; height: 20px; fill: var(--xvt-text); }
 
-.xvt-topbar-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.xvt-topbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.xvt-normal-x, .xvt-saved-toggle, .xvt-menu-btn { flex: 0 0 auto; }
+.xvt-saved-toggle.xvt-on { background: #f1f1f1; color: #0f0f0f; }
+.xvt-menu-btn {
+  appearance: none; border: 0; cursor: pointer;
+  width: 44px; height: 44px; border-radius: 22px;
+  background: var(--xvt-surface-2); color: var(--xvt-text);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.xvt-menu-btn:hover, .xvt-menu-btn[aria-expanded="true"] { background: var(--xvt-hover); }
+.xvt-menu-glyph { font-size: 20px; line-height: 1; }
+.xvt-status-row { display: none; flex: 0 0 auto; padding: 6px 12px 0; }
+.xvt-status-row:has(.xvt-harvest:not([hidden])) { display: flex; }
 .xvt-count {
   font-size: 13px; color: var(--xvt-muted); padding: 4px 10px;
   border: 1px solid var(--xvt-border); border-radius: 14px; white-space: nowrap;
@@ -111,6 +131,26 @@
   position: relative; width: 100%; aspect-ratio: 16 / 9;
   background: #1a1a1a; border-radius: 12px; overflow: hidden;
 }
+.xvt-card-actions {
+  position: absolute; top: 8px; right: 8px; z-index: 2;
+  display: flex; gap: 6px; opacity: 0; transition: opacity 0.15s;
+}
+.xvt-card:hover .xvt-card-actions,
+.xvt-card:focus-within .xvt-card-actions { opacity: 1; }
+.xvt-card-action {
+  appearance: none; border: 0; cursor: pointer;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: rgba(15, 15, 15, 0.88); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.xvt-card-action:hover { background: #3a3a3a; }
+.xvt-card-action svg { width: 18px; height: 18px; fill: currentColor; }
+.xvt-card-save.xvt-on { background: #f1f1f1; color: #0f0f0f; }
+.xvt-card-xbookmark.xvt-on { color: #1d9bf0; }
+.xvt-card-action.xvt-unavailable { opacity: 0.55; }
+@media (hover: none) {
+  .xvt-card-actions { opacity: 1; }
+}
 .xvt-card:hover .xvt-thumb { border-radius: 0; transition: border-radius 0.15s; }
 .xvt-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .xvt-thumb-play {
@@ -146,17 +186,37 @@
 #xvt-fab {
   display: none;
   position: fixed; right: 18px; bottom: 180px; z-index: 2147483000;
-  width: 68px; height: 68px;
-  flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: 56px; height: 56px; padding: 4px;
+  align-items: center; justify-content: center;
   background: rgba(15, 15, 15, 0.94); color: #fff; border: 1px solid #3a3a3a;
-  border-radius: 10px; padding: 6px; cursor: pointer;
-  font: 600 11px/1.15 "Segoe UI", Roboto, Arial, sans-serif;
-  text-align: center;
+  border-radius: 16px; cursor: pointer;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 #xvt-fab.xvt-visible { display: inline-flex; }
-#xvt-fab:hover { background: #272727; border-color: #555; }
-#xvt-fab svg { width: 24px; height: 24px; fill: var(--xvt-accent); flex: 0 0 auto; }
+#xvt-fab .xvt-logo-mark { width: 48px; height: 48px; flex: 0 0 auto; }
+#xvt-fab:hover,
+#xvt-fab:focus-visible { background: #272727; border-color: #555; }
+#xvt-fab:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#xvt-fab::after {
+  content: "Back to Video Tube";
+  position: absolute;
+  right: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 15, 15, 0.96);
+  border: 1px solid #3a3a3a;
+  color: #fff;
+  font: 600 13px/1 "Segoe UI", Roboto, Arial, sans-serif;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+#xvt-fab:hover::after,
+#xvt-fab:focus-visible::after { opacity: 1; }
 
 /* ---------- Theater Mode ---------- */
 #xvt-theater-bar {
@@ -181,19 +241,46 @@ html.xvt-theater [data-testid="primaryColumn"] {
   border-left: none !important; border-right: none !important;
 }
 
-/* Dim everything in the timeline except the chosen post */
-html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell) { opacity: 0.12; transition: opacity 0.2s; }
-html.xvt-theater [data-testid="cellInnerDiv"]:not(.xvt-theater-cell):hover { opacity: 0.6; }
-html.xvt-theater .xvt-theater-cell { opacity: 1 !important; }
-html.xvt-theater .xvt-theater-target { scroll-margin-top: 68px; }
+/* Dim everything in the timeline except the chosen post.
+   Data attributes, not classes: X's React renderer replaces className and
+   would drop a class marker, which used to restage the player mid-load. */
+html.xvt-theater [data-testid="cellInnerDiv"]:not([data-xvt-theater-cell]) { opacity: 0.12; transition: opacity 0.2s; }
+html.xvt-theater [data-testid="cellInnerDiv"]:not([data-xvt-theater-cell]):hover { opacity: 0.6; }
+html.xvt-theater [data-xvt-theater-cell] { opacity: 1 !important; }
+html.xvt-theater [data-xvt-theater-target] { scroll-margin-top: 68px; }
 
 /* On a post's own page, dim replies below the main post */
-html.xvt-theater article[data-testid="tweet"]:not(.xvt-theater-target) { opacity: 0.25; }
+html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { opacity: 0.25; }
 
 @media (max-width: 900px) {
-  .xvt-logo-text { display: none; }
-  .xvt-count { display: none; }
   .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+}
+@media (max-width: 720px) {
+  .xvt-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 8px;
+    padding: 8px 10px 10px;
+  }
+  .xvt-search {
+    order: 3;
+    flex: 1 0 100%;
+    max-width: none;
+    height: 40px;
+  }
+  .xvt-search-btn { width: 44px; }
+}
+@media (max-width: 520px) {
+  #xvt-theater-bar .xvt-logo-text,
+  #xvt-theater-bar .xvt-comments-btn-label { display: none; }
+  #xvt-theater-bar { gap: 4px; padding: 0 6px; overflow-x: auto; }
+  #xvt-theater-bar .xvt-full-btn,
+  #xvt-theater-bar .xvt-autoplay-btn { padding: 8px 10px; }
+  #xvt-theater-bar .xvt-nav-btn,
+  #xvt-theater-bar .xvt-back-btn { padding: 8px 10px; }
+}
+@media (max-width: 400px) {
+  .xvt-logo-text { display: none; }
 }
 
 /* ---------- v1.1: harvest status pill ---------- */
@@ -303,6 +390,27 @@ html.xvt-theater body { padding-top: 0 !important; }
   padding-left: 16px; border-left: 1px solid #272727;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+.xvt-watch-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
+.xvt-watch-action {
+  appearance: none; border: 0; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #272727; color: #f1f1f1;
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 8px 12px; border-radius: 18px;
+}
+.xvt-watch-action:hover { background: #3a3a3a; }
+.xvt-watch-action svg { width: 18px; height: 18px; fill: currentColor; }
+.xvt-watch-like:hover { background: rgba(249, 24, 128, 0.16); color: #f91880; }
+.xvt-watch-like.xvt-liked,
+.xvt-watch-like.xvt-liked svg { color: #f91880; fill: #f91880; }
+.xvt-watch-save.xvt-on { background: #f1f1f1; color: #0f0f0f; }
+.xvt-watch-bookmark.xvt-on,
+.xvt-watch-bookmark.xvt-on svg { color: #1d9bf0; fill: #1d9bf0; }
+.xvt-watch-action.xvt-unavailable { opacity: 0.55; }
+@media (max-width: 720px) {
+  .xvt-watch-action-label { display: none; }
+  .xvt-watch-action { padding: 8px; }
+}
 .xvt-theater-title-text { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #xvt-sound-pill {
@@ -316,7 +424,11 @@ html.xvt-theater body { padding-top: 0 !important; }
 #xvt-sound-pill[hidden] { display: none; }
 #xvt-sound-pill:hover { background: #222; }
 
-/* Neutralize containing blocks created by X's virtualized timeline wrappers */
+/* Neutralize containing blocks created by X's virtualized timeline wrappers
+   so the player can use position:fixed against the viewport. These attributes
+   stay put once applied — toggling them forces layout and makes X unload the
+   media. overflow stays visible so the staged player is not clipped, but it
+   is not cleared and re-set while the video is loading. */
 html.xvt-theater [data-xvt-stage-ancestor="1"] {
   transform: none !important;
   filter: none !important;
@@ -382,15 +494,121 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   background: #000 !important;
 }
 
-/* Fullscreen from the stage player */
+/* Fullscreen stays on the player that holds the <video> and X's controls.
+   position:static on the video lets that flex stage shrink-wrap to the
+   file's intrinsic size (or to nothing), so the player's black background
+   is all that remains. Keep the picture stretched over the fullscreen box. */
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen,
-html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen {
-  top: 0 !important; bottom: 0 !important;
-  width: 100vw !important; height: 100vh !important;
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen,
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  display: block !important;
+  overflow: hidden !important;
+  transform: none !important;
+  background: #000 !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen [data-xvt-stage-inner="1"],
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen [data-xvt-stage-inner="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen [data-xvt-stage-inner="1"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen [data-xvt-stage-inner="1"] {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"]:fullscreen video,
-html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen video {
-  max-width: 100vw !important; max-height: 100vh !important;
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen video,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen video,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen video,
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen video,
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen video,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen video,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen video,
+html.xvt-theater video:fullscreen,
+html.xvt-theater video:-webkit-full-screen,
+html.xvt-theater-active video:fullscreen,
+html.xvt-theater-active video:-webkit-full-screen {
+  position: absolute !important;
+  inset: 0 !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  display: block !important;
+  object-fit: contain !important;
+  z-index: 1 !important;
+  background: transparent !important;
+}
+html.xvt-theater video:fullscreen,
+html.xvt-theater video:-webkit-full-screen,
+html.xvt-theater-active video:fullscreen,
+html.xvt-theater-active video:-webkit-full-screen {
+  position: fixed !important;
+  max-width: none !important;
+  max-height: none !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has(> button),
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen div:has(> button),
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen div:has(> [role="button"]),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> button),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen div:has(> [role="button"]) {
+  z-index: 4 !important;
+  pointer-events: none !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen button,
+html.xvt-theater [data-xvt-stage-player="1"]:fullscreen [role="button"],
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen button,
+html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen [role="button"],
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen button,
+html.xvt-theater [data-xvt-stage-inner="1"]:fullscreen [role="button"],
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen button,
+html.xvt-theater [data-xvt-stage-inner="1"]:-webkit-full-screen [role="button"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen button,
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen [role="button"],
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen button,
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen [role="button"],
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen button,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen [role="button"],
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen button,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen [role="button"] {
+  pointer-events: auto !important;
+  z-index: 5 !important;
 }
 
 /* ---------- Clickable creator channels (v1.3) ---------- */
@@ -415,9 +633,14 @@ html.xvt-theater-active [data-xvt-stage-player="1"] {
   min-width: 0 !important;
   min-height: 0 !important;
 }
-html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen {
-  width: 100vw !important;
-  height: 100vh !important;
+html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:fullscreen,
+html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen {
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  overflow: hidden !important;
 }
 /* Keep X's playback controls clickable and above the video */
 html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto; }
@@ -641,7 +864,17 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 #xvt-theater-bar .xvt-theater-title { margin-right: 0; }
 .xvt-nav-btn:disabled { opacity: 0.4; cursor: default; }
 .xvt-nav-btn:disabled:hover { background: var(--xvt-surface-2); }
-.xvt-autoplay-btn.xvt-active { background: rgba(62, 166, 255, 0.22); color: #cfe8ff; }
+#xvt-theater-bar .xvt-autoplay-btn { flex: 0 0 auto; }
+#xvt-theater-bar .xvt-autoplay-btn.xvt-active,
+.xvt-autoplay-btn.xvt-active {
+  background: var(--xvt-accent);
+  color: #fff;
+}
+#xvt-theater-bar .xvt-autoplay-btn.xvt-active:hover,
+.xvt-autoplay-btn.xvt-active:hover {
+  background: #c42520;
+  color: #fff;
+}
 
 #xvt-upnext {
   position: fixed; right: 18px; bottom: 92px; z-index: 2147483009;
@@ -657,3 +890,110 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-upnext-label { font-size: 11px; letter-spacing: 0.8px; color: #aaa; font-weight: 700; margin-bottom: 4px; }
 .xvt-upnext-text { line-height: 1.35; margin-bottom: 10px; }
 .xvt-upnext-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ======================= Saved categories ======================= */
+.xvt-float-panel {
+  position: fixed;
+  z-index: 2147483024;
+  width: min(280px, calc(100vw - 16px));
+  max-height: min(70vh, calc(100vh - 16px));
+  overflow: auto;
+  box-sizing: border-box;
+  background: #212121;
+  color: #f1f1f1;
+  border: 1px solid #3a3a3a;
+  border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  padding: 8px;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+.xvt-float-panel[hidden] { display: none; }
+.xvt-menu-tip-wrap { padding: 4px 4px 8px; }
+.xvt-menu-tip-note { color: #bbb; font-size: 13px; margin: 4px 8px 8px; }
+.xvt-menu-tip {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; border-radius: 10px;
+  background: #f1f1f1; color: #0f0f0f; font-weight: 700; text-decoration: none;
+}
+.xvt-menu-tip:hover { background: #d9d9d9; }
+.xvt-menu-item {
+  appearance: none; border: 0; cursor: pointer;
+  display: flex; align-items: center;
+  width: 100%; min-height: 44px; box-sizing: border-box;
+  margin-top: 2px; padding: 8px 12px; border-radius: 8px;
+  background: transparent; color: #f1f1f1;
+  font: inherit; font-weight: 500; text-align: left; text-decoration: none;
+}
+.xvt-menu-item:hover { background: #333; }
+.xvt-menu-item[hidden] { display: none; }
+.xvt-menu-sep { height: 1px; margin: 8px 4px; background: #3a3a3a; }
+.xvt-menu-label { color: #888; font-size: 12px; font-weight: 600; padding: 8px 12px 2px; }
+.xvt-menu-count { color: #aaa; font-size: 12px; padding: 4px 12px 8px; }
+.xvt-app-menu .xvt-pin-toggle {
+  background: transparent; color: inherit; border: 0; border-radius: 8px;
+  width: 100%; justify-content: flex-start; font: inherit; font-weight: 500;
+  min-height: 44px; padding: 8px 12px;
+}
+.xvt-saved-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--xvt-border);
+  background: var(--xvt-bg);
+}
+.xvt-saved-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.xvt-saved-list > .xvt-chip,
+.xvt-saved-pill {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: max-content;
+  align-self: center;
+}
+.xvt-saved-open { width: auto; white-space: nowrap; }
+.xvt-saved-pill {
+  display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto;
+  background: var(--xvt-surface-2); border-radius: 8px; padding-right: 2px;
+}
+.xvt-saved-pill.xvt-saved-current { background: #f1f1f1; color: #0f0f0f; }
+.xvt-saved-open, .xvt-saved-rename, .xvt-saved-x {
+  appearance: none; border: 0; cursor: pointer; background: transparent; color: inherit;
+  font: inherit;
+}
+.xvt-saved-open { font-size: 14px; font-weight: 500; padding: 6px 8px 6px 12px; }
+.xvt-saved-rename, .xvt-saved-x {
+  width: 22px; height: 22px; border-radius: 50%; font-size: 13px; line-height: 1;
+}
+.xvt-saved-rename:hover, .xvt-saved-x:hover { background: rgba(255, 255, 255, 0.16); }
+.xvt-saved-current .xvt-saved-rename:hover,
+.xvt-saved-current .xvt-saved-x:hover { background: rgba(0, 0, 0, 0.08); }
+.xvt-saved-io { padding: 6px 12px; font-size: 13px; }
+.xvt-saved-file { display: none; }
+.xvt-saved-note { color: var(--xvt-muted); font-size: 12px; white-space: nowrap; }
+
+#xvt-save-menu {
+  position: fixed; z-index: 2147483016; width: 260px; max-height: 320px; overflow: auto;
+  background: #212121; color: #f1f1f1; border: 1px solid #3a3a3a; border-radius: 12px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); padding: 8px;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+#xvt-save-menu[hidden] { display: none; }
+.xvt-save-empty { margin: 4px 8px 8px; color: #bbb; font-size: 13px; line-height: 1.4; }
+.xvt-save-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; cursor: pointer;
+}
+.xvt-save-row:hover { background: #333; }
+.xvt-save-new { width: 100%; margin-top: 6px; justify-content: center; }
