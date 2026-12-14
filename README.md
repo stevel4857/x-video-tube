@@ -14,18 +14,16 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Everything is on the [latest GitHub Release](https://github.com/stevel4857/x-video-tube/releases/latest):
+Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.5.1 (Play All, Shuffle, the sleep timer, the red and gray Autoplay toggle, and the Suggestions and bugs and Website menu items).
 
-- **Chrome and Edge** — the source zip on that release. Unzip it and load the `x-video-tube` folder with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
-- **Windows installer** — `X-Video-Tube-Setup-<version>.exe`
-- **Windows portable** — `X-Video-Tube-<version>-portable.exe`
-- **macOS** — `X-Video-Tube-<version>.dmg`
-- **Linux** — `X-Video-Tube-<version>.AppImage`
-- **Android** — `X-Video-Tube-<version>.apk`
+- **Chrome and Edge**: extension version **1.5.1**. Unzip it and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Windows installer**: [X-Video-Tube-Setup-1.5.4.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-Setup-1.5.4.exe) on the [v1.5.4 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.5.4-desktop).
+- **Windows portable**: [X-Video-Tube-1.5.4-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-1.5.4-portable.exe) on that same release.
+- **macOS**: [X-Video-Tube-1.5.4.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-1.5.4.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
+- **Linux**: [X-Video-Tube-1.5.4.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-1.5.4.AppImage) on that same release.
+- **Android**: [X-Video-Tube-1.5.6.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.6-android/X-Video-Tube-1.5.6.apk) on the [v1.5.6 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.5.6-android).
 
 The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
-
-Open the release page and download the file for your platform. Notes for SmartScreen, macOS, and sideloading the APK are in the Desktop and Android sections below.
 
 ## Desktop App
 
@@ -33,13 +31,13 @@ X Video Tube can run as a native window for Windows, Linux, and macOS. It loads 
 
 ### Download
 
-Installers are attached to [GitHub Releases](https://github.com/stevel4857/x-video-tube/releases/latest) built from `v*` tags:
+Installers for 1.5.4 are on the [v1.5.4 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.5.4-desktop):
 
-- Windows: `X-Video-Tube-Setup-<version>.exe` and `X-Video-Tube-<version>-portable.exe`
-- Linux: `X-Video-Tube-<version>.AppImage`
-- macOS: `X-Video-Tube-<version>.dmg`
+- Windows: `X-Video-Tube-Setup-1.5.4.exe` and `X-Video-Tube-1.5.4-portable.exe`
+- Linux: `X-Video-Tube-1.5.4.AppImage`
+- macOS: `X-Video-Tube-1.5.4.dmg` (universal)
 
-These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open.
+These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
 
 ### Run locally
 

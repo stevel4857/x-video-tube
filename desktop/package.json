@@ -1,7 +1,7 @@
 {
   "name": "x-video-tube",
   "productName": "X Video Tube",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "description": "Desktop app for X Video Tube. Turns x.com into a YouTube-style, video-only viewer.",
   "main": "main.js",
   "private": true,
@@ -124,7 +124,12 @@
     },
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
       ],
       "icon": "build/icon.icns",
       "category": "public.app-category.entertainment",

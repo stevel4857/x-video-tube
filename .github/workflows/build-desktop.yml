@@ -3,7 +3,7 @@ name: Build desktop
 on:
   push:
     tags:
-      - "v*"
+      - "v*-desktop"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +21,7 @@ jobs:
             artifact: windows
           - os: ubuntu-latest
             artifact: linux
+          # macos-latest builds one unsigned universal dmg for Apple silicon and Intel.
           - os: macos-latest
             artifact: macos
     steps:

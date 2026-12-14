@@ -3,7 +3,7 @@ name: Build Android
 on:
   push:
     tags:
-      - "v*"
+      - "v*-android"
   workflow_dispatch:
 
 permissions:
