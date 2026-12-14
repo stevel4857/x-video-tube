@@ -728,6 +728,16 @@
     return String((legacy && legacy.name) || "").replace(/\s+/g, " ").trim();
   }
 
+  function avatarOf(tweet) {
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    if (!user || typeof user !== "object") return "";
+    const modern = user.avatar && user.avatar.image_url;
+    const legacy = user.legacy && user.legacy.profile_image_url_https;
+    const url = String(modern || legacy || "").trim();
+    if (!/^https:\/\//i.test(url)) return "";
+    return url.slice(0, 500);
+  }
+
   function videoFromTweet(tweet) {
     const id = String(tweet.rest_id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
@@ -744,7 +754,7 @@
       name: displayNameOf(tweet) || (handle ? "@" + handle : ""),
       caption: String(legacy.full_text || "").replace(/\s+/g, " ").trim().slice(0, 280),
       poster: String(clip.media_url_https || ""),
-      avatar: "",
+      avatar: avatarOf(tweet),
       duration: formatMediaDuration(ms),
       timeText: ""
     };

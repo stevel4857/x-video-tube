@@ -124,6 +124,65 @@ test("bookmark timelines keep videos and skip text and image posts", () => {
   assert.equal(videos[0].url, "https://x.com/ada/status/111");
 });
 
+function folderVideo(id, user) {
+  return {
+    data: {
+      bookmark_collection_timeline: {
+        timeline: {
+          instructions: [{
+            entries: [{
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: id,
+                      legacy: {
+                        full_text: "folder video",
+                        extended_entities: {
+                          media: [{ type: "video", media_url_https: "https://pbs.twimg.com/v.jpg", video_info: { duration_millis: 1000 } }]
+                        }
+                      },
+                      core: { user_results: { result: user } }
+                    }
+                  }
+                }
+              }
+            }]
+          }]
+        }
+      }
+    }
+  };
+}
+
+test("bookmark folder videos keep the author avatar from either user shape", () => {
+  const legacyUrl = "https://pbs.twimg.com/profile_images/ada_normal.jpg";
+  const modernUrl = "https://pbs.twimg.com/profile_images/ada.jpg";
+  const fromLegacy = api.bookmarkVideosFromTimeline(folderVideo("111", {
+    legacy: { screen_name: "ada", name: "Ada", profile_image_url_https: legacyUrl }
+  }));
+  assert.equal(fromLegacy[0].avatar, legacyUrl);
+  assert.equal(fromLegacy[0].handle, "@ada");
+
+  const fromAvatar = api.bookmarkVideosFromTimeline(folderVideo("222", {
+    avatar: { image_url: modernUrl },
+    core: { screen_name: "ada" }
+  }));
+  assert.equal(fromAvatar[0].avatar, modernUrl);
+
+  const prefersModern = api.bookmarkVideosFromTimeline(folderVideo("333", {
+    avatar: { image_url: modernUrl },
+    legacy: { screen_name: "ada", name: "Ada", profile_image_url_https: legacyUrl }
+  }));
+  assert.equal(prefersModern[0].avatar, modernUrl);
+
+  const missing = api.bookmarkVideosFromTimeline(folderVideo("444", {
+    legacy: { screen_name: "ada", name: "Ada" }
+  }));
+  assert.equal(missing[0].avatar, "");
+  assert.match(content, /if \(item\.avatar\) av\.src = item\.avatar/);
+});
+
 test("the move banner is one time and local categories map onto X folders", () => {
   assert.deepEqual(api.localSaveMovePlan({ mode: "local", localCount: 2, banner: "" }), { show: false });
   assert.deepEqual(api.localSaveMovePlan({ mode: "x-folders", localCount: 0, banner: "" }), { show: false });
