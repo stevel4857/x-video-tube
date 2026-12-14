@@ -1089,8 +1089,8 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-folder-chip:hover { background: #9a2822; color: #ffffff; }
 .xvt-folder-chip.xvt-chip-active,
 .xvt-folder-chip.xvt-chip-active:hover {
-  background: #d92722;
-  color: #ffffff;
+  background: #f1f1f1;
+  color: #0f0f0f;
   border-color: transparent;
   box-shadow: none;
 }

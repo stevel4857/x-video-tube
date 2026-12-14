@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -225,15 +225,9 @@ function contrast(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function luminance(hex) {
-  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const n = parseInt(hex.slice(1), 16);
-  return 0.2126 * lin((n >> 16) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
-}
-
 test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.equal(api.folderChipMark("folder"), "folder");
-  assert.equal(api.folderChipMark("all"), "");
+  assert.equal(api.folderChipMark("all"), "folder");
   assert.equal(api.folderChipMark("new"), "");
   assert.match(content, /xvt-folder-chip/);
   assert.match(content, /folderChipMark\("all"\)/);
@@ -244,14 +238,12 @@ test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#ffffff/);
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border-color:\s*transparent/);
   assert.doesNotMatch(css, /\.xvt-folder-chip\s*\{[^}]*#e52d27/);
-  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#d92722/);
-  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#f1f1f1/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#0f0f0f/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*box-shadow:\s*none/);
   assert.ok(contrast("#ffffff", "#7a1a17") >= 4.5);
   assert.ok(contrast("#ffffff", "#9a2822") >= 4.5);
-  assert.ok(contrast("#ffffff", "#d92722") >= 4.5);
-  assert.ok(luminance("#d92722") > luminance("#9a2822"));
-  assert.ok(luminance("#9a2822") > luminance("#7a1a17"));
+  assert.ok(contrast("#0f0f0f", "#f1f1f1") >= 4.5);
 });
 
 test("the bookmarks row tooltip follows the saved open state", () => {
@@ -343,7 +335,137 @@ test("All Bookmarks follows cursors across pages and keeps every video", () => {
   const videos = api.followBookmarkPages(page1, { "page-2": page2, "page-3": page3 });
   assert.deepEqual(videos.map((item) => item.id), ["111", "222", "333", "444"]);
   assert.match(content, /continueBookmarkPages\(/);
-  assert.match(content, /if \(xFolderView && bookmarkCursor\)/);
+  assert.match(content, /bookmarkPageApplies\(/);
+  assert.match(content, /xvtDebugBookmarks/);
+});
+
+test("Bookmarks pages keep replace cursors, wrappers, modules, and stop when entries repeat", () => {
+  function videoOnlyInEntities(id) {
+    const tweet = videoTweet(id, "ada");
+    tweet.legacy.entities = tweet.legacy.extended_entities;
+    tweet.legacy.extended_entities = { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/" + id + "-thumb.jpg" }] };
+    return tweet;
+  }
+  function noteVideo(id) {
+    return {
+      rest_id: id,
+      legacy: { full_text: "note " + id, extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/p.jpg" }] } },
+      note_tweet: {
+        note_tweet_results: {
+          result: {
+            entity_set: {
+              media: [{ type: "video", media_url_https: "https://pbs.twimg.com/" + id + ".jpg", video_info: { duration_millis: 8000, variants: [{}] } }]
+            }
+          }
+        }
+      },
+      core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+    };
+  }
+  const page1 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [
+            {
+              type: "TimelineAddEntries",
+              entries: [
+                bookmarkEntry(videoTweet("111", "araminta")),
+                bookmarkEntry({ __typename: "TweetWithVisibilityResults", tweet: videoOnlyInEntities("222") }),
+                {
+                  entryId: "promoted-tweet-9",
+                  content: {
+                    promotedMetadata: { advertiser: "ad" },
+                    itemContent: { tweet_results: { result: videoTweet("999", "ads") } }
+                  }
+                },
+                {
+                  entryId: "module-1",
+                  content: {
+                    items: [{
+                      item: {
+                        itemContent: {
+                          tweet_results: { result: { __typename: "TweetWithVisibilityResults", tweet: noteVideo("333") } }
+                        }
+                      }
+                    }]
+                  }
+                }
+              ]
+            },
+            {
+              type: "TimelineReplaceEntry",
+              entry_id_to_replace: "cursor-bottom-0",
+              entry: {
+                entryId: "cursor-bottom-0",
+                content: { __typename: "TimelineTimelineCursor", cursorType: "Bottom", value: "page-2" }
+              }
+            }
+          ]
+        }
+      }
+    }
+  };
+  const page2 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-111", content: { itemContent: { tweet_results: { result: videoTweet("111", "araminta") } } } },
+              { entryId: "tweet-444", content: { itemContent: { tweet_results: { result: videoTweet("444", "bea") } } } },
+              { entryId: "cursor-bottom-1", content: { cursorType: "Bottom", value: "page-3" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page3 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-111", content: { itemContent: { tweet_results: { result: videoTweet("111", "araminta") } } } },
+              { entryId: "tweet-444", content: { itemContent: { tweet_results: { result: videoTweet("444", "bea") } } } },
+              { entryId: "cursor-bottom-2", content: { cursorType: "Bottom", value: "page-4" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page4 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-555", content: { itemContent: { tweet_results: { result: videoTweet("555", "cy") } } } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const first = api.readBookmarkPage(page1);
+  assert.equal(first.cursor, "page-2");
+  assert.deepEqual(first.videos.map((item) => item.id), ["111", "222", "333"]);
+  const videos = api.followBookmarkPages(page1, { "page-2": page2, "page-3": page3, "page-4": page4 });
+  assert.deepEqual(videos.map((item) => item.id), ["111", "222", "333", "444"]);
+  assert.equal(api.bookmarkPageApplies({
+    token: 2, currentToken: 2, view: "all", requestKind: "all", viewFolder: "", requestFolder: "10"
+  }), true);
+  assert.equal(api.bookmarkPageApplies({
+    token: 1, currentToken: 2, view: "all", requestKind: "folder", viewFolder: "", requestFolder: "10"
+  }), false);
+  assert.equal(api.bookmarkPageApplies({
+    token: 2, currentToken: 2, view: "all", requestKind: "folder", viewFolder: "10", requestFolder: "10"
+  }), false);
 });
 
 test("manual installs can see a newer version and store installs stay quiet", () => {
