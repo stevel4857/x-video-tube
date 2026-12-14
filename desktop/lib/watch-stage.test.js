@@ -358,10 +358,13 @@ test("queue hops replace history and the first leave from the grid does not", ()
   assert.equal(hop.saveGrid, false);
 
   const go = fnBody(content, "goQueue");
+  const moved = fnBody(content, "moveToQueueIndex");
   const switched = fnBody(content, "switchWatchTo");
   const exit = fnBody(content, "exitTheater");
-  assert.match(go, /queueHop:\s*true/);
+  assert.match(go, /moveToQueueIndex\s*\(/);
+  assert.match(moved, /queueHop:\s*true/);
   assert.doesNotMatch(go, /location\.assign\s*\(/);
+  assert.doesNotMatch(moved, /location\.assign\s*\(/);
   assert.doesNotMatch(switched, /location\.assign\s*\(/);
   assert.match(switched, /queueHop:\s*true/);
   assert.match(fnBody(content, "openWatchPermalink"), /queuePermalinkPlan\s*\(/);
@@ -427,7 +430,7 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.match(fnBody(content, "requestStageFullscreen"), /requestFullscreen/);
   assert.match(content, /class: "xvt-btn xvt-full-btn"/);
   assert.match(content, /text: "Fullscreen"/);
-  assert.match(content, /prevBtn,\s*nextBtn,\s*autoplayBtn,\s*theaterFull/);
+  assert.match(content, /prevBtn,\s*nextBtn,\s*queuePos,\s*autoplayBtn,\s*sleepBtn,\s*theaterFull/);
   assert.match(content, /class: "xvt-btn xvt-autoplay-btn"/);
   assert.doesNotMatch(fnBody(content, "buildAppMenu"), /autoplayBtn/);
   assert.match(fnBody(content, "updateAutoplayBtn"), /"Autoplay on"/);
