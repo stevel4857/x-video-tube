@@ -632,6 +632,12 @@
     return colorFromAny(raw, 0);
   }
 
+  // X does not send folder colors. Every folder chip uses one accent mark.
+  // All Bookmarks and New folder stay unmarked.
+  function folderChipMark(kind) {
+    return kind === "folder" ? "accent" : "";
+  }
+
   function parseBookmarkFolders(items) {
     const folders = [];
     const seen = new Set();
@@ -1685,6 +1691,8 @@
     if (added || featuredDirty) scheduleRender();
     if (mode === "theater") {
       refreshTheaterTarget();
+      bindFullscreenPauseGuard(stageVideo());
+      if (fullscreenGuard) applyFullscreenGuard();
       syncWatchActions();
     }
     syncCardActions();
@@ -3490,11 +3498,13 @@
     bookmarksRight.hidden = !(overflow && left + bookmarksList.clientWidth < bookmarksList.scrollWidth - 2);
   }
 
-  function bookmarkChip(label, selected, onClick, color) {
+  function bookmarkChip(label, selected, onClick, mark) {
     const kids = [];
-    if (color) {
+    if (mark === "accent") {
+      kids.push(el("span", { class: "xvt-folder-dot xvt-folder-dot-accent", "aria-hidden": "true" }));
+    } else if (mark) {
       const dot = el("span", { class: "xvt-folder-dot", "aria-hidden": "true" });
-      dot.style.background = color;
+      dot.style.background = mark;
       kids.push(dot);
     }
     kids.push(el("span", { text: label }));
@@ -3503,7 +3513,7 @@
       type: "button",
       title: label
     }, kids);
-    if (color) chip.style.borderColor = color;
+    if (mark && mark !== "accent") chip.style.borderColor = mark;
     chip.addEventListener("click", (e) => {
       if (bookmarksList && bookmarksList.dataset.xvtDragged === "1") {
         delete bookmarksList.dataset.xvtDragged;
@@ -3521,12 +3531,12 @@
     setBookmarksCollapsed(bookmarksCollapsed);
     bookmarksList.replaceChildren();
     if (!bookmarksCollapsed) {
-      bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", "")));
+      bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", ""), folderChipMark("all")));
       for (const folder of xFolders) {
         const on = xFolderView === "folder" && xFolderId === folder.id;
-        bookmarksList.append(bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folder.color));
+        bookmarksList.append(bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folderChipMark("folder")));
       }
-      bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder()));
+      bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder(), folderChipMark("new")));
     }
     requestAnimationFrame(updateBookmarkScroll);
   }
@@ -3648,11 +3658,6 @@
       }
       xFolderMode = true;
       xFolders = plan.folders;
-      if (xFolders.length && xFolders.every((folder) => !folder.color)) {
-        try {
-          console.info("X Video Tube: bookmark folders did not include a color, media palette, or icon color. Folder chips are shown without a color dot.");
-        } catch { /* ignore */ }
-      }
       applyXFolderChrome();
     } catch {
       logXFolderFallback("request");
@@ -4290,6 +4295,17 @@
     return { play: true, restoreTime: restarted };
   }
 
+  // X pauses when the player enters or leaves fullscreen (its visibility check
+  // treats the fullscreen frame as off-screen, often after the change event).
+  // Keep a video that was already playing going for the whole fullscreen
+  // session and a short beat after, unless the user paused it.
+  function fullscreenPauseGuardPlan(state) {
+    if (!state || !state.wasPlaying || state.userPaused || state.ended || !state.paused) return { play: false };
+    if (state.inFullscreen) return { play: true };
+    const recent = typeof state.msSinceChange === "number" && state.msSinceChange >= 0 && state.msSinceChange < 1600;
+    return { play: recent };
+  }
+
   // The bottom-right Exit Fullscreen control can sit under the stretched video.
   // A hit on that control, or on a button in that corner, must leave fullscreen
   // and must not be handled again by X (that second handler re-enters it).
@@ -4662,13 +4678,15 @@
   }
 
   let fullscreenResume = null;
+  let fullscreenGuard = null;
+  let fullscreenKeeper = null;
 
   function holdFullscreenPlayback() {
     const video = stageVideo();
     fullscreenResume = {
       wasPlaying: !!(video && !video.paused && !video.ended),
       time: video && Number.isFinite(video.currentTime) ? video.currentTime : 0,
-      until: Date.now() + 900
+      until: Date.now() + 1600
     };
   }
 
@@ -4691,12 +4709,81 @@
     } catch { /* ignore */ }
   }
 
+  function fullscreenGuardState(video) {
+    if (!fullscreenGuard) return null;
+    return {
+      wasPlaying: fullscreenGuard.wasPlaying,
+      userPaused: fullscreenGuard.userPaused,
+      ended: !!(video && video.ended),
+      inFullscreen: !!documentFullscreenElement(),
+      msSinceChange: Date.now() - fullscreenGuard.at,
+      paused: !!(video && video.paused)
+    };
+  }
+
+  function bindFullscreenPauseGuard(video) {
+    if (!video || video.__xvtFsGuard) return;
+    video.__xvtFsGuard = true;
+    video.addEventListener("pause", () => applyFullscreenGuard());
+  }
+
+  let fullscreenGuardApplying = false;
+
+  function applyFullscreenGuard() {
+    if (fullscreenGuardApplying) return;
+    const video = stageVideo();
+    bindFullscreenPauseGuard(video);
+    const plan = fullscreenPauseGuardPlan(fullscreenGuardState(video));
+    if (!plan.play || !video) return;
+    fullscreenGuardApplying = true;
+    const done = () => { fullscreenGuardApplying = false; };
+    try {
+      const pending = video.play();
+      if (pending && typeof pending.finally === "function") pending.finally(done);
+      else done();
+    } catch { done(); }
+  }
+
+  function ensureFullscreenKeeper() {
+    if (fullscreenKeeper) return;
+    fullscreenKeeper = setInterval(() => {
+      const video = stageVideo();
+      const state = fullscreenGuardState(video);
+      if (!state || (!state.inFullscreen && state.msSinceChange >= 1600)) {
+        clearInterval(fullscreenKeeper);
+        fullscreenKeeper = null;
+        fullscreenGuard = null;
+        return;
+      }
+      applyFullscreenGuard();
+    }, 250);
+  }
+
   function onFullscreenChange() {
+    const video = stageVideo();
+    const prev = fullscreenGuard;
+    const heldPlaying = !!(fullscreenResume && Date.now() <= fullscreenResume.until && fullscreenResume.wasPlaying);
+    const livePlaying = !!(video && !video.paused && !video.ended);
+    fullscreenGuard = {
+      wasPlaying: prev && prev.userPaused ? prev.wasPlaying : (heldPlaying || livePlaying || !!(prev && prev.wasPlaying)),
+      userPaused: !!(prev && prev.userPaused),
+      at: Date.now()
+    };
+    bindFullscreenPauseGuard(video);
     resumeFullscreenPlayback();
-    setTimeout(() => {
-      resumeFullscreenPlayback();
-      fullscreenResume = null;
-    }, 200);
+    applyFullscreenGuard();
+    ensureFullscreenKeeper();
+  }
+
+  function noteFullscreenGesture(e) {
+    const node = e.target && e.target.closest ? e.target.closest("button, [role='button'], video") : null;
+    if (!node) return;
+    const fullscreenControl = node.tagName !== "VIDEO" && !!fullscreenKindOf(node);
+    if (fullscreenControl || (!documentFullscreenElement() && node.tagName === "VIDEO")) holdFullscreenPlayback();
+    if (!fullscreenGuard || !documentFullscreenElement() || fullscreenControl) return;
+    const label = (node.getAttribute && (node.getAttribute("aria-label") || node.getAttribute("title"))) || "";
+    if (node.tagName === "VIDEO" || String(label).toLowerCase().includes("pause")) fullscreenGuard.userPaused = true;
+    else if (isPlayLabel(label)) fullscreenGuard.userPaused = false;
   }
 
   function refreshTheaterTarget() {
@@ -5195,9 +5282,9 @@
 
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.addEventListener("pointerdown", noteFullscreenGesture, true);
     document.addEventListener("click", (e) => {
-      const node = e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
-      if (node && fullscreenKindOf(node)) holdFullscreenPlayback();
+      noteFullscreenGesture(e);
       leaveFullscreenFromClick(e);
     }, true);
 
@@ -5232,6 +5319,10 @@
         const t = Date.now();
         if (t - (window.__xvtLastToggle || 0) > 400) { window.__xvtLastToggle = t; toggle(); }
         return;
+      }
+      if (fullscreenGuard && !isTyping(e.target) && (e.code === "Space" || e.key === "k" || e.key === "K")) {
+        const video = stageVideo();
+        fullscreenGuard.userPaused = !!(video && !video.paused);
       }
       if (mode === "theater" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !isTyping(e.target) && !helpOpen) {
         if (e.code === "KeyN") { e.preventDefault(); e.stopPropagation(); goQueue(1); return; }

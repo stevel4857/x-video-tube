@@ -1066,6 +1066,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   border-radius: 50%;
   flex: 0 0 auto;
 }
+.xvt-folder-dot-accent { background: var(--xvt-accent); }
 .xvt-bookmarks-banner {
   margin: 0;
   padding: 10px 12px;

@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark };"
   )();
 }
 
@@ -212,4 +212,16 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.match(content, /bookmarkChip\("\+ New folder"/);
   assert.match(content, /xvtBookmarksCollapsed/);
   assert.match(content, /if \(xFolderView\) return xFolderVideos\.slice\(\)/);
+});
+
+test("every folder chip uses the accent mark and the utility chips stay plain", () => {
+  assert.equal(api.folderChipMark("folder"), "accent");
+  assert.equal(api.folderChipMark("all"), "");
+  assert.equal(api.folderChipMark("new"), "");
+  assert.match(content, /folderChipMark\("folder"\)/);
+  assert.match(content, /folderChipMark\("all"\)/);
+  assert.match(content, /folderChipMark\("new"\)/);
+  assert.match(content, /xvt-folder-dot xvt-folder-dot-accent/);
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(css, /\.xvt-folder-dot-accent\s*\{\s*background:\s*var\(--xvt-accent\)/);
 });
