@@ -1,0 +1,150 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("fs");
+const path = require("path");
+
+const content = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
+
+function loadFeatures() {
+  const marker = "/* XVT_FEATURES_START */";
+  const start = content.indexOf(marker);
+  const end = content.indexOf("/* XVT_FEATURES_END */");
+  const body = content.slice(start + marker.length, end);
+  return new Function(
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory };"
+  )();
+}
+
+const api = loadFeatures();
+
+function video(id) {
+  return {
+    id,
+    url: "https://x.com/ada/status/" + id,
+    handle: "@ada",
+    name: "Ada",
+    caption: "clip " + id
+  };
+}
+
+test("Premium bookmark folders replace local saves only when X returns a folder list", () => {
+  const denied = api.xFolderAccessPlan({
+    httpStatus: 200,
+    body: { errors: [{ message: "Not authorized to view bookmark folders" }] }
+  });
+  assert.equal(denied.mode, "local");
+  assert.equal(denied.log, false);
+
+  const missing = api.xFolderAccessPlan({ httpStatus: 404, body: { errors: [{ message: "Query not found" }] } });
+  assert.equal(missing.mode, "local");
+  assert.equal(missing.reason, "endpoint");
+  assert.equal(missing.log, true);
+
+  const broken = api.xFolderAccessPlan({ httpStatus: 500, body: null });
+  assert.equal(broken.mode, "local");
+  assert.equal(broken.log, true);
+
+  const premium = api.xFolderAccessPlan({
+    httpStatus: 200,
+    body: {
+      data: {
+        viewer: {
+          user_results: {
+            result: {
+              bookmark_collections_slice: {
+                items: [
+                  { id: "10", name: "AI Film", color: "Pink" },
+                  { id: "11", name: "Health" },
+                  { bookmark_collection: { id: "12", name: "Shows", icon_color: "#00ba7c" } }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+  assert.equal(premium.mode, "x-folders");
+  assert.deepEqual(premium.folders.map((folder) => folder.name), ["AI Film", "Health", "Shows"]);
+  assert.equal(premium.folders[0].color, "#f91880");
+  assert.equal(premium.folders[1].color, "");
+  assert.equal(premium.folders[2].color, "#00ba7c");
+
+  const empty = api.xFolderAccessPlan({
+    httpStatus: 200,
+    body: { data: { viewer: { user_results: { result: { bookmark_collections_slice: { items: [] } } } } } }
+  });
+  assert.equal(empty.mode, "x-folders");
+  assert.deepEqual(empty.folders, []);
+});
+
+test("bookmark timelines keep videos and skip text and image posts", () => {
+  const body = {
+    data: {
+      bookmark_collection_timeline: {
+        timeline: {
+          instructions: [{
+            entries: [
+              { content: { itemContent: { tweet_results: { result: {
+                rest_id: "111",
+                legacy: {
+                  full_text: "a video",
+                  extended_entities: { media: [{ type: "video", media_url_https: "https://pbs.twimg.com/a.jpg", video_info: { duration_millis: 65000 } }] }
+                },
+                core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+              } } } } },
+              { content: { itemContent: { tweet_results: { result: {
+                rest_id: "222",
+                legacy: { full_text: "just text" }
+              } } } } },
+              { content: { itemContent: { tweet_results: { result: {
+                rest_id: "333",
+                legacy: {
+                  full_text: "a photo",
+                  extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/p.jpg" }] }
+                }
+              } } } } },
+              { content: { cursorType: "Bottom", value: "next-page" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const videos = api.bookmarkVideosFromTimeline(body);
+  assert.deepEqual(videos.map((item) => item.id), ["111"]);
+  assert.equal(videos[0].duration, "1:05");
+  assert.equal(videos[0].handle, "@ada");
+  assert.equal(videos[0].url, "https://x.com/ada/status/111");
+});
+
+test("the move banner is one time and local categories map onto X folders", () => {
+  assert.deepEqual(api.localSaveMovePlan({ mode: "local", localCount: 2, banner: "" }), { show: false });
+  assert.deepEqual(api.localSaveMovePlan({ mode: "x-folders", localCount: 0, banner: "" }), { show: false });
+  assert.deepEqual(api.localSaveMovePlan({ mode: "x-folders", localCount: 2, banner: "" }), { show: true });
+  assert.deepEqual(api.localSaveMovePlan({ mode: "x-folders", localCount: 2, banner: "dismissed" }), { show: false });
+  assert.deepEqual(api.localSaveMovePlan({ mode: "x-folders", localCount: 2, banner: "moved" }), { show: false });
+  assert.equal(api.bookmarksCollapsedPlan(undefined), false);
+  assert.equal(api.bookmarksCollapsedPlan(true), true);
+  assert.equal(api.bookmarksCollapsedPlan("true"), true);
+
+  let lib = api.createCategory(api.emptyLibrary(), "AI Film", "c1", 1).library;
+  lib = api.toggleVideoInCategory(lib, video("555"), "c1", 2).library;
+  lib = api.createCategory(lib, "Health", "c2", 3).library;
+  lib = api.toggleVideoInCategory(lib, video("556"), "c2", 4).library;
+  const plan = api.moveToXFoldersPlan(lib, [{ id: "10", name: "AI Film" }]);
+  assert.deepEqual(plan.creates, [{ name: "Health" }]);
+  assert.deepEqual(plan.adds, [
+    { tweetId: "555", folderName: "AI Film" },
+    { tweetId: "556", folderName: "Health" }
+  ]);
+  assert.equal(api.createdFolderId({ data: { bookmark_collection_create: { id: "99" } } }), "99");
+  assert.equal(api.bookmarkAddOk({ data: { bookmark_collection_tweet_put: "Done" } }), true);
+  assert.equal(api.bookmarkAddOk({ data: {} }), false);
+
+  assert.match(content, /text: "Bookmarks"/);
+  assert.match(content, /text: "All Bookmarks"/);
+  assert.match(content, /text: "\+ New folder"/);
+  assert.match(content, /xvtBookmarksCollapsed/);
+  assert.match(content, /if \(xFolderView\) return xFolderVideos\.slice\(\)/);
+});

@@ -559,6 +559,243 @@
     }
     return { resume: false, choice: null, deadline: 0 };
   }
+
+  const X_FOLDER_COLORS = {
+    pink: "#f91880",
+    magenta: "#f45bd4",
+    purple: "#7856ff",
+    orange: "#ff7a00",
+    yellow: "#ffd400",
+    green: "#00ba7c",
+    gray: "#8b98a5",
+    grey: "#8b98a5",
+    blue: "#1d9bf0",
+    lightblue: "#7ec8ff",
+    "light blue": "#7ec8ff"
+  };
+
+  function folderColor(raw) {
+    if (!raw || typeof raw !== "object") return "";
+    const value = raw.color || raw.icon_color || raw.bookmark_color || raw.background_color || "";
+    const text = String(value == null ? "" : value).trim();
+    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) return text;
+    const key = text.toLowerCase().replace(/[_-]+/g, " ");
+    if (X_FOLDER_COLORS[key]) return X_FOLDER_COLORS[key];
+    const compact = key.replace(/\s+/g, "");
+    return X_FOLDER_COLORS[compact] || "";
+  }
+
+  function parseBookmarkFolders(items) {
+    const folders = [];
+    const seen = new Set();
+    for (const item of items || []) {
+      if (!item || typeof item !== "object") continue;
+      const src = item.bookmark_collection && typeof item.bookmark_collection === "object" ? item.bookmark_collection : item;
+      const id = String(src.id || item.id || "").trim();
+      const name = String(src.name || item.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (!id || !name || seen.has(id)) continue;
+      seen.add(id);
+      folders.push({ id, name, color: folderColor(src) || folderColor(item) });
+    }
+    return folders;
+  }
+
+  function bookmarkSlice(body) {
+    const result = body && body.data && body.data.viewer && body.data.viewer.user_results && body.data.viewer.user_results.result;
+    if (!result || typeof result !== "object") return null;
+    const slice = result.bookmark_collections_slice;
+    if (!slice || typeof slice !== "object" || !Array.isArray(slice.items)) return null;
+    return slice;
+  }
+
+  function errorText(body) {
+    const errors = body && Array.isArray(body.errors) ? body.errors : [];
+    return errors.map((err) => String((err && (err.message || err.code)) || "")).join(" ");
+  }
+
+  // Premium is "bookmark folders came back". A missing or rejected call
+  // stays on the free Saved categories. An unknown endpoint is logged.
+  function xFolderAccessPlan(input) {
+    const status = input && input.httpStatus;
+    if (status === 404 || status === 422) return { mode: "local", reason: "endpoint", log: true, folders: [] };
+    if (status === 401 || status === 403) return { mode: "local", reason: "unavailable", log: false, folders: [] };
+    if (typeof status !== "number" || status < 200 || status >= 300) return { mode: "local", reason: "http", log: true, folders: [] };
+    const body = input.body;
+    if (!body || typeof body !== "object") return { mode: "local", reason: "body", log: true, folders: [] };
+    const text = errorText(body);
+    const slice = bookmarkSlice(body);
+    if (/query not found|unknown operation|validation failed/i.test(text) && !slice) {
+      return { mode: "local", reason: "endpoint", log: true, folders: [] };
+    }
+    if (!slice) {
+      const denied = /authori|premium|forbidden|not allowed|denied/i.test(text);
+      return { mode: "local", reason: denied ? "unavailable" : "missing", log: !denied, folders: [] };
+    }
+    return { mode: "x-folders", reason: "ok", log: false, folders: parseBookmarkFolders(slice.items) };
+  }
+
+  function unwrapTweet(result) {
+    let node = result;
+    for (let i = 0; i < 4 && node && typeof node === "object"; i++) {
+      if (node.tweet && typeof node.tweet === "object") { node = node.tweet; continue; }
+      break;
+    }
+    return node && node.rest_id ? node : null;
+  }
+
+  function tweetMedia(tweet) {
+    const legacy = tweet && tweet.legacy;
+    if (!legacy || typeof legacy !== "object") return [];
+    const ext = legacy.extended_entities && legacy.extended_entities.media;
+    if (Array.isArray(ext)) return ext;
+    const ent = legacy.entities && legacy.entities.media;
+    return Array.isArray(ent) ? ent : [];
+  }
+
+  function isVideoMedia(media) {
+    if (!media || typeof media !== "object") return false;
+    const type = String(media.type || "");
+    if (type === "video" || type === "animated_gif") return true;
+    return !!(media.video_info && Array.isArray(media.video_info.variants));
+  }
+
+  function formatMediaDuration(ms) {
+    const seconds = Math.round(Number(ms) / 1000);
+    if (!Number.isFinite(seconds) || seconds <= 0) return "";
+    const min = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+    return min + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  function screenNameOf(tweet) {
+    const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = core && core.legacy;
+    const nested = core && core.core;
+    const name = (legacy && legacy.screen_name) || (nested && nested.screen_name) || "";
+    return String(name || "").replace(/^@+/, "");
+  }
+
+  function displayNameOf(tweet) {
+    const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = core && core.legacy;
+    return String((legacy && legacy.name) || "").replace(/\s+/g, " ").trim();
+  }
+
+  function videoFromTweet(tweet) {
+    const id = String(tweet.rest_id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const media = tweetMedia(tweet).filter(isVideoMedia);
+    if (!media.length) return null;
+    const clip = media[0];
+    const handle = screenNameOf(tweet);
+    const ms = clip.video_info && clip.video_info.duration_millis;
+    const legacy = tweet.legacy || {};
+    return {
+      id,
+      url: "https://x.com/" + (handle || "i") + "/status/" + id,
+      handle: handle ? "@" + handle : "",
+      name: displayNameOf(tweet) || (handle ? "@" + handle : ""),
+      caption: String(legacy.full_text || "").replace(/\s+/g, " ").trim().slice(0, 280),
+      poster: String(clip.media_url_https || ""),
+      avatar: "",
+      duration: formatMediaDuration(ms),
+      timeText: ""
+    };
+  }
+
+  function bookmarkVideosFromTimeline(body) {
+    const videos = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const tweet = node.tweet_results && unwrapTweet(node.tweet_results.result);
+      if (tweet) {
+        const video = videoFromTweet(tweet);
+        if (video && !seen.has(video.id)) {
+          seen.add(video.id);
+          videos.push(video);
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return videos;
+  }
+
+  function nextTimelineCursor(body) {
+    let cursor = "";
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (const item of node) stack.push(item);
+        continue;
+      }
+      const kind = String(node.cursorType || "");
+      if ((kind === "Bottom" || kind === "ShowMore") && node.value) cursor = String(node.value);
+      for (const key of Object.keys(node)) stack.push(node[key]);
+    }
+    return cursor;
+  }
+
+  function localSaveMovePlan(state) {
+    if (!state || state.mode !== "x-folders") return { show: false };
+    if (state.banner === "dismissed" || state.banner === "moved") return { show: false };
+    if (!(state.localCount > 0)) return { show: false };
+    return { show: true };
+  }
+
+  function bookmarksCollapsedPlan(stored) {
+    return stored === true || stored === "1" || stored === "true";
+  }
+
+  function moveToXFoldersPlan(lib, folders) {
+    const base = normalizeLibrary(lib);
+    const names = new Set((folders || []).map((folder) => String(folder.name || "").toLowerCase()));
+    const creates = [];
+    const adds = [];
+    for (const cat of base.categories) {
+      if (!names.has(cat.name.toLowerCase())) {
+        creates.push({ name: cat.name });
+        names.add(cat.name.toLowerCase());
+      }
+      for (const id of Object.keys(base.items)) {
+        const row = base.items[id];
+        if (!row || row.categoryIds.indexOf(cat.id) === -1) continue;
+        adds.push({ tweetId: row.video.id, folderName: cat.name });
+      }
+    }
+    return { creates, adds };
+  }
+
+  function createdFolderId(body) {
+    const node = body && body.data && body.data.bookmark_collection_create;
+    if (!node) return "";
+    if (typeof node === "string") return /^\d{1,40}$/.test(node) ? node : "";
+    if (typeof node.id === "string" && node.id) return node.id;
+    return "";
+  }
+
+  function bookmarkAddOk(body) {
+    const value = body && body.data && body.data.bookmark_collection_tweet_put;
+    if (value === "Done") return true;
+    return !!(value && typeof value === "object");
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -646,6 +883,14 @@
   let searchField = null;
   let library = emptyLibrary();
   let savedFilter = null;
+  let xFolderMode = false;
+  let xFolders = [];
+  let xFolderView = "";
+  let xFolderId = "";
+  let xFolderVideos = [];
+  let xFolderBanner = "";
+  let bookmarksCollapsed = false;
+  let bookmarksSection, bookmarksList, bookmarksToggle, bookmarksBanner, bookmarksArrow;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
   let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
@@ -917,6 +1162,21 @@
       shuffleBtn,
       savedNote
     ]);
+    bookmarksArrow = el("span", { class: "xvt-bookmarks-arrow", "aria-hidden": "true", text: "▾" });
+    bookmarksToggle = el("button", {
+      class: "xvt-bookmarks-toggle", type: "button",
+      "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list"
+    }, [bookmarksArrow, el("span", { text: "Bookmarks" })]);
+    bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
+    const bookmarksActions = el("div", { class: "xvt-bookmarks-actions" });
+    bookmarksList = el("div", { id: "xvt-bookmarks-list", class: "xvt-bookmarks-list" });
+    bookmarksBanner = el("div", { class: "xvt-bookmarks-banner", hidden: "" });
+    bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
+      bookmarksBanner,
+      el("div", { class: "xvt-bookmarks-head" }, [bookmarksToggle, bookmarksActions]),
+      bookmarksList
+    ]);
+    bookmarksSection._actions = bookmarksActions;
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
@@ -928,7 +1188,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, savedBar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -1355,6 +1615,13 @@
 
   function updateCount() {
     syncPlayButtons();
+    if (xFolderView) {
+      const n = xFolderVideos.length;
+      if (countBadge) countBadge.textContent = n === 1 ? "1 video" : n + " videos";
+      if (emptyMsg) emptyMsg.hidden = n > 0;
+      setEmptyCopy("bookmarks");
+      return;
+    }
     if (savedFilter) {
       const n = videosForFilter(library, savedFilter).length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 saved" : `${n} saved`;
@@ -1416,6 +1683,7 @@
 
   function renderGrid() {
     if (!grid) return;
+    if (xFolderView) { renderXFolderGrid(); return; }
     if (savedFilter) { renderSavedView(); return; }
     setEmptyCopy("live");
     for (const item of items.values()) {
@@ -2005,6 +2273,7 @@
   }
 
   function currentPlayList() {
+    if (xFolderView) return xFolderVideos.slice();
     if (savedFilter) return videosForFilter(library, savedFilter);
     const ids = [];
     const out = [];
@@ -2848,6 +3117,7 @@
       leaveTheaterUI();
       theaterFrom = null;
     }
+    if (xFolderView) clearXFolderView();
     if (savedFilter) setSavedFilter(null);
     else renderSavedBar();
     if (plan.navigateHome) {
@@ -2871,6 +3141,9 @@
     if (kind === "saved") {
       title.textContent = "Nothing saved here yet";
       sub.textContent = "Use Save on a video card or in Watch Stage to file videos into this category.";
+    } else if (kind === "bookmarks") {
+      title.textContent = "No videos in this list";
+      sub.textContent = "Text posts and image-only bookmarks stay on X. This grid shows videos only.";
     } else {
       title.textContent = "Looking for videos…";
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
@@ -2878,6 +3151,7 @@
   }
 
   function dismissSavedFilter() {
+    if (xFolderView) clearXFolderView();
     if (!savedFilter) return;
     savedFilter = null;
     savedSig = "";
@@ -2926,6 +3200,397 @@
     if (emptyMsg) emptyMsg.hidden = videos.length > 0;
     for (const video of videos) grid.append(buildCard(video));
     syncCardActions();
+  }
+
+  const X_FOLDER_OPS = {
+    BookmarkFoldersSlice: ["i78YDd0Tza-dV4SYs58kRg"],
+    BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
+    Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
+    createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
+    bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"]
+  };
+  const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
+  const X_GQL_FEATURES = {
+    responsive_web_graphql_timeline_navigation_enabled: true,
+    verified_phone_label_enabled: false,
+    responsive_web_graphql_skip_user_profile_image_extensions_enabled: false,
+    responsive_web_edit_tweet_api_enabled: true,
+    graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+    view_counts_everywhere_api_enabled: true,
+    longform_notetweets_consumption_enabled: true,
+    tweet_awards_web_tipping_enabled: false,
+    freedom_of_speech_not_reach_fetch_enabled: true,
+    standardized_nudges_misinfo: true,
+    longform_notetweets_rich_text_read_enabled: true,
+    longform_notetweets_inline_media_enabled: true,
+    responsive_web_enhance_cards_enabled: false
+  };
+  let xFolderOps = {};
+  let xBearer = "";
+
+  function logXFolderFallback(reason) {
+    try { console.info("X Video Tube: bookmark folders unavailable (" + reason + "). Using saved categories."); } catch { /* ignore */ }
+  }
+
+  function absorbXOps(text) {
+    if (!text) return;
+    const bearer = text.match(/AAAA[A-Za-z0-9%]{30,}/);
+    if (bearer) xBearer = bearer[0];
+    const named = /queryId:"([A-Za-z0-9_-]{10,})",operationName:"([A-Za-z0-9_]+)"/g;
+    const flipped = /operationName:"([A-Za-z0-9_]+)",queryId:"([A-Za-z0-9_-]{10,})"/g;
+    let match;
+    while ((match = named.exec(text))) {
+      if (X_FOLDER_OPS[match[2]]) xFolderOps[match[2]] = match[1];
+    }
+    while ((match = flipped.exec(text))) {
+      if (X_FOLDER_OPS[match[1]]) xFolderOps[match[1]] = match[2];
+    }
+  }
+
+  function discoverXFolderOps() {
+    xFolderOps = {};
+    xBearer = "";
+    const scripts = document.querySelectorAll("script");
+    for (const node of scripts) {
+      if (node.src) continue;
+      const text = node.textContent || "";
+      if (!text || text.length > 400000) continue;
+      absorbXOps(text);
+    }
+  }
+
+  function readCt0() {
+    const match = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/);
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function opIds(name) {
+    const ids = [];
+    if (xFolderOps[name]) ids.push(xFolderOps[name]);
+    for (const id of X_FOLDER_OPS[name] || []) if (ids.indexOf(id) === -1) ids.push(id);
+    return ids;
+  }
+
+  async function gqlOnce(id, name, variables, method) {
+    const headers = {
+      authorization: "Bearer " + (xBearer || X_WEB_BEARER),
+      "x-csrf-token": readCt0(),
+      "x-twitter-auth-type": "OAuth2Session",
+      "x-twitter-active-user": "yes",
+      "content-type": "application/json",
+      accept: "application/json"
+    };
+    let url = "https://x.com/i/api/graphql/" + id + "/" + name;
+    const init = { method: method || "GET", credentials: "include", headers };
+    if ((method || "GET") === "GET") {
+      url += "?" + new URLSearchParams({
+        variables: JSON.stringify(variables || {}),
+        features: JSON.stringify(X_GQL_FEATURES)
+      });
+    } else {
+      init.body = JSON.stringify({ variables: variables || {}, features: X_GQL_FEATURES, queryId: id });
+    }
+    const res = await fetch(url, init);
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    return { httpStatus: res.status, body };
+  }
+
+  async function gql(name, variables, method) {
+    const ids = opIds(name);
+    let last = { httpStatus: 0, body: null };
+    for (const id of ids) {
+      try { last = await gqlOnce(id, name, variables, method); }
+      catch { last = { httpStatus: 0, body: null }; }
+      if (last.httpStatus !== 404) {
+        if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
+        return last;
+      }
+    }
+    return last;
+  }
+
+  function placePlayTools(parent) {
+    if (!parent || !playAllBtn) return;
+    parent.append(playAllBtn, shuffleBtn, savedNote);
+  }
+
+  function applyXFolderChrome() {
+    const savedBar = document.querySelector(".xvt-saved-bar");
+    if (xFolderMode) {
+      if (savedBar) savedBar.hidden = true;
+      if (bookmarksSection) bookmarksSection.hidden = false;
+      placePlayTools(bookmarksSection && bookmarksSection._actions);
+      renderBookmarks();
+      syncMoveBanner();
+      return;
+    }
+    if (bookmarksSection) bookmarksSection.hidden = true;
+    if (savedBar) savedBar.hidden = false;
+    const localHost = savedBar && savedBar.querySelector(".xvt-saved-list");
+    if (localHost && playAllBtn) localHost.parentElement.append(playAllBtn, shuffleBtn, savedNote);
+    renderSavedBar();
+  }
+
+  function setBookmarksCollapsed(collapsed) {
+    bookmarksCollapsed = !!collapsed;
+    if (!bookmarksSection || !bookmarksToggle || !bookmarksArrow) return;
+    bookmarksSection.classList.toggle("xvt-collapsed", bookmarksCollapsed);
+    bookmarksToggle.setAttribute("aria-expanded", bookmarksCollapsed ? "false" : "true");
+    bookmarksArrow.textContent = bookmarksCollapsed ? "▸" : "▾";
+  }
+
+  function toggleBookmarksCollapsed() {
+    setBookmarksCollapsed(!bookmarksCollapsed);
+    chrome.storage.local.set({ xvtBookmarksCollapsed: bookmarksCollapsed });
+  }
+
+  function syncMoveBanner() {
+    if (!bookmarksBanner) return;
+    const plan = localSaveMovePlan({
+      mode: xFolderMode ? "x-folders" : "local",
+      banner: xFolderBanner,
+      localCount: Object.keys(normalizeLibrary(library).items).length
+    });
+    bookmarksBanner.hidden = !plan.show;
+    if (!plan.show || bookmarksBanner.childElementCount) return;
+    const move = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Move to X folders" });
+    const exp = el("button", { class: "xvt-btn", type: "button", text: "Export JSON first" });
+    const later = el("button", { class: "xvt-btn", type: "button", text: "Not now" });
+    move.addEventListener("click", () => { moveLocalSavesToX(); });
+    exp.addEventListener("click", () => downloadLibrary());
+    later.addEventListener("click", () => {
+      xFolderBanner = "dismissed";
+      chrome.storage.local.set({ xvtXFolderBanner: "dismissed" });
+      bookmarksBanner.hidden = true;
+    });
+    bookmarksBanner.append(
+      el("p", { text: "You have videos saved in Video Tube. Move them into your X folders?" }),
+      el("div", { class: "xvt-bookmarks-banner-actions" }, [move, exp, later])
+    );
+  }
+
+  function renderBookmarks() {
+    if (!bookmarksList) return;
+    setBookmarksCollapsed(bookmarksCollapsed);
+    bookmarksList.replaceChildren();
+    const allOn = xFolderView === "all";
+    const allBtn = el("button", {
+      class: "xvt-bookmark-row" + (allOn ? " xvt-on" : ""),
+      type: "button", text: "All Bookmarks"
+    });
+    allBtn.addEventListener("click", () => openBookmarkList("all", ""));
+    bookmarksList.append(allBtn);
+    for (const folder of xFolders) {
+      const on = xFolderView === "folder" && xFolderId === folder.id;
+      const dot = el("span", { class: "xvt-folder-dot", "aria-hidden": "true" });
+      if (folder.color) dot.style.background = folder.color;
+      else dot.classList.add("xvt-folder-dot-plain");
+      const row = el("button", {
+        class: "xvt-bookmark-row" + (on ? " xvt-on" : ""),
+        type: "button", title: folder.name
+      }, [dot, el("span", { class: "xvt-bookmark-name", text: folder.name })]);
+      row.addEventListener("click", () => openBookmarkList("folder", folder.id));
+      bookmarksList.append(row);
+    }
+    const create = el("button", { class: "xvt-bookmark-row xvt-bookmark-new", type: "button", text: "+ New folder" });
+    create.addEventListener("click", () => createXFolder());
+    bookmarksList.append(create);
+  }
+
+  function clearXFolderView() {
+    xFolderView = "";
+    xFolderId = "";
+    xFolderVideos = [];
+    if (grid) {
+      grid.replaceChildren();
+      renderedIds = new Set();
+    }
+    featuredDirty = true;
+    setEmptyCopy("live");
+    if (xFolderMode) renderBookmarks();
+    scheduleRender();
+  }
+
+  function renderXFolderGrid() {
+    if (!grid) return;
+    const sig = xFolderView + ":" + xFolderId + "\n" + xFolderVideos.map((v) => v.id).join(",");
+    updateCount();
+    if (sig === savedSig && grid.childElementCount === xFolderVideos.length) return;
+    savedSig = sig;
+    grid.replaceChildren();
+    renderedIds = new Set();
+    if (featured) {
+      featured.hidden = true;
+      featured.replaceChildren();
+      featuredKey = "";
+    }
+    setEmptyCopy("bookmarks");
+    if (emptyMsg) emptyMsg.hidden = xFolderVideos.length > 0;
+    for (const video of xFolderVideos) {
+      items.set(video.id, video);
+      grid.append(buildCard(video));
+      renderedIds.add(video.id);
+    }
+    syncCardActions();
+  }
+
+  async function loadBookmarkVideos(kind, folderId) {
+    const videos = [];
+    const seen = new Set();
+    let cursor = "";
+    for (let page = 0; page < 4; page++) {
+      const variables = kind === "folder"
+        ? { bookmark_collection_id: folderId, count: 40, includePromotedContent: false }
+        : { count: 40, includePromotedContent: false };
+      if (cursor) variables.cursor = cursor;
+      const op = kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks";
+      const res = await gql(op, variables, "GET");
+      const plan = xFolderAccessPlan(res);
+      if (res.httpStatus === 404 || res.httpStatus === 422 || plan.reason === "endpoint") {
+        if (plan.log) logXFolderFallback(plan.reason || "endpoint");
+        leaveXFolders();
+        return;
+      }
+      const batch = bookmarkVideosFromTimeline(res.body);
+      for (const video of batch) {
+        if (seen.has(video.id)) continue;
+        seen.add(video.id);
+        videos.push(video);
+      }
+      const next = nextTimelineCursor(res.body);
+      if (!next || next === cursor) break;
+      cursor = next;
+    }
+    if (xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
+    xFolderVideos = videos;
+    savedSig = "";
+    renderXFolderGrid();
+  }
+
+  function openBookmarkList(kind, folderId) {
+    if (mode === "theater") {
+      leaveTheaterUI();
+      theaterFrom = null;
+    }
+    savedFilter = null;
+    xFolderView = kind;
+    xFolderId = folderId || "";
+    xFolderVideos = [];
+    savedSig = "";
+    if (grid) {
+      grid.replaceChildren();
+      renderedIds = new Set();
+    }
+    if (emptyMsg) {
+      const title = emptyMsg.querySelector(".xvt-empty-title");
+      if (title) title.textContent = "Loading bookmarks...";
+      emptyMsg.hidden = false;
+    }
+    renderBookmarks();
+    applyVisibility();
+    loadBookmarkVideos(kind, xFolderId);
+  }
+
+  function leaveXFolders() {
+    xFolderMode = false;
+    xFolders = [];
+    xFolderView = "";
+    xFolderId = "";
+    xFolderVideos = [];
+    applyXFolderChrome();
+    scheduleRender();
+  }
+
+  async function refreshXFolders() {
+    try {
+      discoverXFolderOps();
+      if (!readCt0()) { leaveXFolders(); return; }
+      const res = await gql("BookmarkFoldersSlice", {}, "GET");
+      const plan = xFolderAccessPlan(res);
+      if (plan.mode !== "x-folders") {
+        if (plan.log) logXFolderFallback(plan.reason);
+        leaveXFolders();
+        return;
+      }
+      xFolderMode = true;
+      xFolders = plan.folders;
+      applyXFolderChrome();
+    } catch {
+      logXFolderFallback("request");
+      leaveXFolders();
+    }
+  }
+
+  async function createXFolder(thenSave) {
+    const entered = window.prompt("New folder name:", "");
+    if (entered == null) return null;
+    const name = String(entered).replace(/\s+/g, " ").trim();
+    if (!name) return null;
+    const res = await gql("createBookmarkFolder", { name }, "POST");
+    if (res.httpStatus === 404 || res.httpStatus === 422) {
+      logXFolderFallback("endpoint");
+      leaveXFolders();
+      return null;
+    }
+    let id = createdFolderId(res.body);
+    const again = await gql("BookmarkFoldersSlice", {}, "GET");
+    const plan = xFolderAccessPlan(again);
+    if (plan.mode === "x-folders") {
+      xFolders = plan.folders;
+      if (!id) {
+        const match = xFolders.filter((folder) => folder.name.toLowerCase() === name.toLowerCase()).pop();
+        if (match) id = match.id;
+      }
+      renderBookmarks();
+    }
+    if (id && thenSave) await addVideoToXFolder(thenSave, { id, name });
+    else if (!id) setSavedNote("Couldn't create that folder.");
+    return id ? { id, name } : null;
+  }
+
+  async function addVideoToXFolder(item, folder) {
+    const res = await gql("bookmarkTweetToFolder", {
+      bookmark_collection_id: folder.id,
+      tweet_id: String(item.id)
+    }, "POST");
+    if (res.httpStatus === 404 || res.httpStatus === 422) {
+      logXFolderFallback("endpoint");
+      leaveXFolders();
+      return;
+    }
+    if (!bookmarkAddOk(res.body)) {
+      setSavedNote("Couldn't save to " + folder.name + ".");
+      return;
+    }
+    setSavedNote("Saved to " + folder.name + ".");
+    if (xFolderView === "folder" && xFolderId === folder.id) openBookmarkList("folder", folder.id);
+  }
+
+  async function moveLocalSavesToX() {
+    const plan = moveToXFoldersPlan(library, xFolders);
+    const byName = new Map(xFolders.map((folder) => [folder.name.toLowerCase(), folder.id]));
+    for (const create of plan.creates) {
+      const res = await gql("createBookmarkFolder", { name: create.name }, "POST");
+      const id = createdFolderId(res.body);
+      if (id) byName.set(create.name.toLowerCase(), id);
+    }
+    const listed = await gql("BookmarkFoldersSlice", {}, "GET");
+    const access = xFolderAccessPlan(listed);
+    if (access.mode === "x-folders") {
+      xFolders = access.folders;
+      for (const folder of xFolders) byName.set(folder.name.toLowerCase(), folder.id);
+    }
+    for (const add of plan.adds) {
+      const folderId = byName.get(add.folderName.toLowerCase());
+      if (!folderId) continue;
+      await gql("bookmarkTweetToFolder", { bookmark_collection_id: folderId, tweet_id: add.tweetId }, "POST");
+    }
+    xFolderBanner = "moved";
+    chrome.storage.local.set({ xvtXFolderBanner: "moved" });
+    if (bookmarksBanner) bookmarksBanner.hidden = true;
+    renderBookmarks();
+    setSavedNote("Moved saved videos into X folders.");
   }
 
   function renderSavedBar() {
@@ -3043,6 +3708,7 @@
         renderSavedBar();
         refreshSaveAffordances();
         if (savedFilter) renderSavedView();
+        syncMoveBanner();
       };
       const sync = storageSyncApi();
       if (!sync) { apply(localValue); return; }
@@ -3115,6 +3781,28 @@
     if (!saveMenu || !saveMenuItem) return;
     const item = saveMenuItem;
     saveMenu.replaceChildren();
+    if (xFolderMode) {
+      if (!xFolders.length) {
+        saveMenu.append(el("p", { class: "xvt-save-empty", text: "Create a folder, then save this video into it." }));
+      }
+      for (const folder of xFolders) {
+        const btn = el("button", { class: "xvt-menu-item", type: "button", role: "menuitem", text: "Save to " + folder.name });
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeSaveMenu();
+          addVideoToXFolder(item, folder);
+        });
+        saveMenu.append(btn);
+      }
+      const create = el("button", { class: "xvt-btn xvt-save-new", type: "button", text: "+ New folder" });
+      create.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeSaveMenu();
+        createXFolder(item);
+      });
+      saveMenu.append(create);
+      return;
+    }
     if (!library.categories.length) {
       saveMenu.append(el("p", { class: "xvt-save-empty", text: "Create a category, then check it to save this video." }));
     }
@@ -4276,11 +4964,21 @@
     loadSavedLibrary();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
-    chrome.storage.local.get({ ...STORE_DEFAULTS, xvtPinnedChannels: [], xvtAutoplay: true, xvtSleepChoice: "off" }, (s) => {
+    chrome.storage.local.get({
+      ...STORE_DEFAULTS,
+      xvtPinnedChannels: [],
+      xvtAutoplay: true,
+      xvtSleepChoice: "off",
+      xvtBookmarksCollapsed: false,
+      xvtXFolderBanner: ""
+    }, (s) => {
       enabled = s.xvtEnabled !== false;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
+      bookmarksCollapsed = bookmarksCollapsedPlan(s.xvtBookmarksCollapsed);
+      xFolderBanner = String(s.xvtXFolderBanner || "");
+      refreshXFolders();
       const handed = takeSleepHandoff();
       if (handed.resume && handed.choice !== "off") {
         sleepActive = true;
