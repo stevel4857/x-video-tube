@@ -867,17 +867,30 @@
     const entryIds = [];
     const videos = [];
     const seenVideo = new Set();
+    const dropped = [];
+    const cursors = [];
+    let tweetsParsed = 0;
     let cursor = "";
+    const noteCursor = (kind, value) => {
+      if ((kind === "Bottom" || kind === "ShowMore") && value) {
+        cursor = value;
+        cursors.push({ kind, value });
+      }
+    };
     const rememberCursor = (node) => {
       if (!node || typeof node !== "object") return;
       const kind = cursorKind(node) || cursorKind(node.content);
       const value = cursorValueOf(node) || (node.content && cursorValueOf(node.content));
-      if ((kind === "Bottom" || kind === "ShowMore") && value) cursor = value;
+      noteCursor(kind, value);
       const replaceId = String(node.entry_id_to_replace || node.entryIdToReplace || "");
       if (/cursor-(bottom|show-?more)/i.test(replaceId)) {
         const replaced = cursorValueOf(node.entry || node);
-        if (replaced) cursor = replaced;
+        if (replaced) noteCursor("Bottom", replaced);
       }
+    };
+    const noteDrop = (tweet, reason) => {
+      tweetsParsed++;
+      dropped.push({ id: String((tweet && tweet.rest_id) || ""), reason });
     };
     let index = 0;
     for (const instruction of instructions) {
@@ -895,22 +908,62 @@
           if (entryIds.indexOf(key) === -1) entryIds.push(key);
         }
         index++;
-        if (bookmarkEntryPromoted(entry)) continue;
+        if (bookmarkEntryPromoted(entry)) {
+          for (const packet of bookmarkTweetPackets(entry)) {
+            const packed = packet.tweet_results || packet.tweetResult;
+            noteDrop(packed && unwrapTweet(packed.result), "promoted");
+          }
+          continue;
+        }
         for (const packet of bookmarkTweetPackets(entry)) {
           const packed = packet.tweet_results || packet.tweetResult;
-          const tweet = packed && unwrapTweet(packed.result);
-          const video = tweet && videoFromTweet(tweet);
-          if (video && !seenVideo.has(video.id)) {
-            seenVideo.add(video.id);
-            videos.push(video);
-          }
+          if (!packed || !packed.result) { noteDrop(null, "no tweet result"); continue; }
+          const tweet = unwrapTweet(packed.result);
+          if (!tweet) { noteDrop(null, "could not unwrap tweet"); continue; }
+          const video = videoFromTweet(tweet);
+          if (!video) { noteDrop(tweet, bookmarkDropReason(tweet)); continue; }
+          if (seenVideo.has(video.id)) { noteDrop(tweet, "duplicate"); continue; }
+          seenVideo.add(video.id);
+          tweetsParsed++;
+          videos.push(video);
         }
       }
     }
     if (!instructions.length) {
-      return { videos: [], entryIds: [], cursor: nextBookmarkCursor(body), entryCount: 0, fallback: true };
+      return {
+        videos: [], entryIds: [], cursor: nextBookmarkCursor(body), entryCount: 0,
+        fallback: true, dropped: [], tweetsParsed: 0, cursors: []
+      };
     }
-    return { videos, entryIds, cursor: cursor || nextBookmarkCursor(body), entryCount: entryIds.length, fallback: false };
+    return {
+      videos, entryIds, cursor: cursor || nextBookmarkCursor(body), entryCount: entryIds.length,
+      fallback: false, dropped, tweetsParsed, cursors
+    };
+  }
+
+  function bookmarkDropReason(tweet) {
+    const id = String((tweet && tweet.rest_id) || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return "missing rest_id";
+    const media = tweetMedia(tweet);
+    if (!media.length) return "no media";
+    const types = media.map((item) => String((item && item.type) || "unknown")).join(", ");
+    if (!media.some(isVideoMedia)) return "not video (" + (types || "unknown") + ")";
+    return "not kept";
+  }
+
+  function bookmarkFetchStop(state) {
+    const status = state && state.httpStatus;
+    if (!state || status === 0 || status == null) return "request failed";
+    if (status === 404 || status === 422) return "endpoint not found";
+    if (status >= 500) return "server error";
+    if (status < 200 || status >= 300) return "http " + status;
+    const cursor = state.cursor || "";
+    const prev = state.prevCursor || "";
+    if (!cursor) return "no cursor";
+    if (prev && cursor === prev) return "cursor repeated";
+    if (prev && state.entryIdsLength && state.newEntries === 0) return "no new entries";
+    if (state.page >= state.maxPages) return "page cap";
+    return "";
   }
 
   function bookmarkVideosFromTimeline(body) {
@@ -1655,6 +1708,7 @@
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
       menuAction("Creator Studio", () => openCreatorStudio()),
+      menuAction("Save bookmarks debug file", () => saveBookmarksDebugFile()),
       feedback,
       website,
       loadMoreBtn,
@@ -4067,10 +4121,11 @@
 
   async function gql(name, variables, method) {
     const ids = opIds(name);
-    let last = { httpStatus: 0, body: null };
+    let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
     for (const id of ids) {
       try { last = await gqlOnce(id, name, variables, method); }
       catch { last = { httpStatus: 0, body: null }; }
+      last = Object.assign({}, last, { operation: name, queryId: id, variables: variables || {} });
       if (last.httpStatus !== 404) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
         return last;
@@ -4251,6 +4306,96 @@
     };
   }
 
+  function bookmarkPageLog(part, videosKept, extra) {
+    const page = part || {};
+    return Object.assign({
+      entries: (page.entryIds || []).length,
+      tweetsParsed: page.tweetsParsed || 0,
+      videosKept: videosKept,
+      dropped: page.dropped || [],
+      cursors: page.cursors || [],
+      cursorUsed: page.cursor || ""
+    }, extra || {});
+  }
+
+  function logBookmarksPage(res, prevCursor) {
+    const part = readBookmarkPage(res && res.body);
+    console.info("X Video Tube bookmarks:", bookmarkPageLog(part, (part.videos || []).length, {
+      httpStatus: res ? res.httpStatus : 0,
+      operation: res && res.operation || "Bookmarks",
+      queryId: res && res.queryId || "",
+      variables: res && res.variables || bookmarkVariables(prevCursor)
+    }));
+  }
+
+  function bookmarkVariables(cursor) {
+    const variables = { count: 20, includePromotedContent: false };
+    if (cursor) variables.cursor = cursor;
+    return variables;
+  }
+
+  function downloadBookmarksDebug(report) {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "x-video-tube-bookmarks-debug.json";
+    document.documentElement.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function saveBookmarksDebugFile() {
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    const seen = new Set();
+    const pages = [];
+    let cursor = "";
+    let stoppedBecause = "";
+    const maxPages = 31;
+    for (let page = 1; page <= maxPages; page++) {
+      const prevCursor = cursor;
+      const variables = bookmarkVariables(prevCursor);
+      let res = null;
+      try { res = await gql("Bookmarks", variables, "GET"); }
+      catch { res = { httpStatus: 0, body: null, operation: "Bookmarks", queryId: "", variables }; }
+      const part = readBookmarkPage(res && res.body);
+      let newEntries = 0;
+      for (const id of part.entryIds || []) {
+        if (!seen.has(id)) { seen.add(id); newEntries++; }
+      }
+      const summary = bookmarkPageLog(part, (part.videos || []).length, {
+        page,
+        httpStatus: res ? res.httpStatus : 0,
+        operation: "Bookmarks",
+        queryId: res && res.queryId || "",
+        variables
+      });
+      const record = { summary };
+      if (page <= 3) record.raw = res ? res.body : null;
+      pages.push(record);
+      console.info("X Video Tube bookmarks:", summary);
+      const next = part.cursor || nextBookmarkCursor(res && res.body);
+      const stop = bookmarkFetchStop({
+        httpStatus: res ? res.httpStatus : 0,
+        cursor: next,
+        prevCursor,
+        newEntries,
+        entryIdsLength: (part.entryIds || []).length,
+        page,
+        maxPages
+      });
+      if (stop) { stoppedBecause = stop; break; }
+      cursor = next;
+    }
+    if (!stoppedBecause) stoppedBecause = "page cap";
+    let version = "";
+    try { version = (extensionManifest() && extensionManifest().version) || ""; } catch { version = ""; }
+    const report = { version, operation: "Bookmarks", stoppedBecause, pages };
+    console.info("X Video Tube bookmarks:", report);
+    downloadBookmarksDebug(report);
+  }
+
   function bookmarkRequest(kind, folderId, cursor) {
     const variables = kind === "folder"
       ? { bookmark_collection_id: folderId, count: 20, includePromotedContent: false }
@@ -4286,6 +4431,9 @@
       entries: part.entryIds.length,
       videos: xFolderVideos.length
     });
+    if (request && request.requestKind === "all") {
+      console.info("X Video Tube bookmarks:", bookmarkPageLog(part, xFolderVideos.length));
+    }
     savedSig = "";
     renderXFolderGrid();
   }
@@ -4304,6 +4452,7 @@
         let res = null;
         try { res = await bookmarkRequest(kind, folderId, prev); } catch { res = null; }
         if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+        if (kind === "all") logBookmarksPage(res, prev);
         if (!res || res.httpStatus === 404 || res.httpStatus === 422 || res.httpStatus >= 500 || res.httpStatus === 0) {
           bookmarkCursor = "";
           return;
@@ -4325,6 +4474,7 @@
     bookmarkPagesFetched = 0;
     let res = null;
     try { res = await bookmarkRequest(kind, folderId, ""); } catch { res = null; }
+    if (kind === "all") logBookmarksPage(res, "");
     if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
     if (!res || res.httpStatus === 404 || res.httpStatus === 422) {
       if (res && (res.httpStatus === 404 || res.httpStatus === 422)) {

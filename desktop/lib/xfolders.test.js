@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -466,6 +466,42 @@ test("Bookmarks pages keep replace cursors, wrappers, modules, and stop when ent
   assert.equal(api.bookmarkPageApplies({
     token: 2, currentToken: 2, view: "all", requestKind: "folder", viewFolder: "10", requestFolder: "10"
   }), false);
+});
+
+test("bookmarks debug records why a tweet was dropped and why paging stopped", () => {
+  const photo = videoTweet("777", "ada");
+  photo.legacy.extended_entities.media[0].type = "photo";
+  delete photo.legacy.extended_entities.media[0].video_info;
+  const page = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              bookmarkEntry(videoTweet("111", "araminta")),
+              bookmarkEntry(photo),
+              { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: "next" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const parsed = api.readBookmarkPage(page);
+  assert.deepEqual(parsed.videos.map((item) => item.id), ["111"]);
+  assert.equal(parsed.tweetsParsed, 2);
+  assert.equal(parsed.videos.length, 1);
+  assert.equal(parsed.dropped.length, 1);
+  assert.equal(parsed.dropped[0].id, "777");
+  assert.match(parsed.dropped[0].reason, /not video/);
+  assert.equal(parsed.cursors[0].value, "next");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "next", prevCursor: "", newEntries: 2, entryIdsLength: 2, page: 1, maxPages: 31 }), "");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "", prevCursor: "", newEntries: 1, entryIdsLength: 1, page: 1, maxPages: 31 }), "no cursor");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "same", prevCursor: "same", newEntries: 1, entryIdsLength: 1, page: 2, maxPages: 31 }), "cursor repeated");
+  assert.match(content, /Save bookmarks debug file/);
+  assert.match(content, /x-video-tube-bookmarks-debug\.json/);
+  assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
 });
 
 test("manual installs can see a newer version and store installs stay quiet", () => {
