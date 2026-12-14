@@ -242,16 +242,16 @@ test("folder chips are tinted buttons and utility chips stay neutral", () => {
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*background:\s*#7a1a17/);
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#ffffff/);
-  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border:\s*1\.5px solid #e52d27/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border-color:\s*transparent/);
+  assert.doesNotMatch(css, /\.xvt-folder-chip\s*\{[^}]*#e52d27/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#d92722/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*box-shadow:\s*none/);
   assert.ok(contrast("#ffffff", "#7a1a17") >= 4.5);
   assert.ok(contrast("#ffffff", "#9a2822") >= 4.5);
   assert.ok(contrast("#ffffff", "#d92722") >= 4.5);
   assert.ok(luminance("#d92722") > luminance("#9a2822"));
   assert.ok(luminance("#9a2822") > luminance("#7a1a17"));
-  assert.ok(contrast("#e52d27", "#0f0f0f") >= 3);
-  assert.ok(contrast("#e52d27", "#ffffff") >= 3);
 });
 
 test("the bookmarks row tooltip follows the saved open state", () => {

@@ -1083,7 +1083,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-folder-chip {
   background: #7a1a17;
   color: #ffffff;
-  border: 1.5px solid #e52d27;
+  border-color: transparent;
   font-weight: 600;
 }
 .xvt-folder-chip:hover { background: #9a2822; color: #ffffff; }
@@ -1091,8 +1091,8 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-folder-chip.xvt-chip-active:hover {
   background: #d92722;
   color: #ffffff;
-  border-color: #d92722;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+  border-color: transparent;
+  box-shadow: none;
 }
 .xvt-bookmark-nudge {
   appearance: none;
