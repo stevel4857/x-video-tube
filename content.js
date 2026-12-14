@@ -574,15 +574,62 @@
     "light blue": "#7ec8ff"
   };
 
-  function folderColor(raw) {
-    if (!raw || typeof raw !== "object") return "";
-    const value = raw.color || raw.icon_color || raw.bookmark_color || raw.background_color || "";
-    const text = String(value == null ? "" : value).trim();
-    if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) return text;
-    const key = text.toLowerCase().replace(/[_-]+/g, " ");
+  function namedFolderColor(text) {
+    const key = String(text || "").trim().toLowerCase().replace(/[_-]+/g, " ");
+    if (!key) return "";
     if (X_FOLDER_COLORS[key]) return X_FOLDER_COLORS[key];
-    const compact = key.replace(/\s+/g, "");
-    return X_FOLDER_COLORS[compact] || "";
+    return X_FOLDER_COLORS[key.replace(/\s+/g, "")] || "";
+  }
+
+  function hexFromChannels(red, green, blue) {
+    const hex = (n) => {
+      const value = Math.max(0, Math.min(255, Math.round(Number(n))));
+      return Number.isFinite(value) ? value.toString(16).padStart(2, "0") : "";
+    };
+    const r = hex(red);
+    const g = hex(green);
+    const b = hex(blue);
+    return r && g && b ? "#" + r + g + b : "";
+  }
+
+  function colorFromAny(value, depth) {
+    if (value == null || depth > 6) return "";
+    if (typeof value === "string") {
+      const text = value.trim();
+      if (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(text)) {
+        if (text.length === 4) return "#" + text[1] + text[1] + text[2] + text[2] + text[3] + text[3];
+        return text;
+      }
+      return namedFolderColor(text);
+    }
+    if (typeof value !== "object") return "";
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = colorFromAny(item, depth + 1);
+        if (found) return found;
+      }
+      return "";
+    }
+    const rgb = value.rgb && typeof value.rgb === "object" ? value.rgb : value;
+    if (rgb.red != null && rgb.green != null && rgb.blue != null) {
+      const hex = hexFromChannels(rgb.red, rgb.green, rgb.blue);
+      if (hex) return hex;
+    }
+    if (rgb.r != null && rgb.g != null && rgb.b != null) {
+      const hex = hexFromChannels(rgb.r, rgb.g, rgb.b);
+      if (hex) return hex;
+    }
+    const preferred = ["color", "icon_color", "bookmark_color", "background_color", "media_color", "primary_color", "palette", "color_info", "media"];
+    for (const key of preferred) {
+      if (value[key] == null) continue;
+      const found = colorFromAny(value[key], depth + 1);
+      if (found) return found;
+    }
+    return "";
+  }
+
+  function folderColor(raw) {
+    return colorFromAny(raw, 0);
   }
 
   function parseBookmarkFolders(items) {
@@ -890,7 +937,8 @@
   let xFolderVideos = [];
   let xFolderBanner = "";
   let bookmarksCollapsed = false;
-  let bookmarksSection, bookmarksList, bookmarksToggle, bookmarksBanner, bookmarksArrow;
+  let bookmarksSection, bookmarksList, bookmarksToggle, bookmarksBanner, bookmarksArrow, bookmarksLeft, bookmarksRight;
+  let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
   let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
@@ -1164,17 +1212,59 @@
     ]);
     bookmarksArrow = el("span", { class: "xvt-bookmarks-arrow", "aria-hidden": "true", text: "▾" });
     bookmarksToggle = el("button", {
-      class: "xvt-bookmarks-toggle", type: "button",
+      class: "xvt-chip xvt-bookmarks-toggle", type: "button",
       "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list"
-    }, [bookmarksArrow, el("span", { text: "Bookmarks" })]);
+    }, [el("span", { text: "Bookmarks" }), bookmarksArrow]);
     bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
+    bookmarksLeft = el("button", {
+      class: "xvt-bookmark-nudge", type: "button", text: "‹",
+      title: "Scroll folders left", "aria-label": "Scroll folders left", hidden: ""
+    });
+    bookmarksRight = el("button", {
+      class: "xvt-bookmark-nudge", type: "button", text: "›",
+      title: "Scroll folders right", "aria-label": "Scroll folders right", hidden: ""
+    });
+    bookmarksLeft.addEventListener("click", () => scrollBookmarkRow(-1));
+    bookmarksRight.addEventListener("click", () => scrollBookmarkRow(1));
     const bookmarksActions = el("div", { class: "xvt-bookmarks-actions" });
     bookmarksList = el("div", { id: "xvt-bookmarks-list", class: "xvt-bookmarks-list" });
+    bookmarksList.addEventListener("scroll", () => updateBookmarkScroll(), { passive: true });
+    bookmarksList.addEventListener("wheel", (e) => {
+      if (bookmarksCollapsed) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      bookmarksList.scrollLeft += e.deltaY;
+      updateBookmarkScroll();
+      e.preventDefault();
+    }, { passive: false });
+    bookmarksList.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      bookmarkDrag = { x: e.clientX, left: bookmarksList.scrollLeft, moved: false, pointer: e.pointerId };
+    });
+    bookmarksList.addEventListener("pointermove", (e) => {
+      if (!bookmarkDrag || bookmarkDrag.pointer !== e.pointerId) return;
+      const dx = e.clientX - bookmarkDrag.x;
+      if (Math.abs(dx) > 4) bookmarkDrag.moved = true;
+      bookmarksList.scrollLeft = bookmarkDrag.left - dx;
+      updateBookmarkScroll();
+    });
+    const endBookmarkDrag = (e) => {
+      if (!bookmarkDrag || (e && bookmarkDrag.pointer !== e.pointerId)) return;
+      const moved = bookmarkDrag.moved;
+      bookmarkDrag = null;
+      if (moved) bookmarksList.dataset.xvtDragged = "1";
+    };
+    bookmarksList.addEventListener("pointerup", endBookmarkDrag);
+    bookmarksList.addEventListener("pointercancel", endBookmarkDrag);
     bookmarksBanner = el("div", { class: "xvt-bookmarks-banner", hidden: "" });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
       bookmarksBanner,
-      el("div", { class: "xvt-bookmarks-head" }, [bookmarksToggle, bookmarksActions]),
-      bookmarksList
+      el("div", { class: "xvt-bookmarks-row" }, [
+        bookmarksToggle,
+        bookmarksLeft,
+        bookmarksList,
+        bookmarksRight,
+        bookmarksActions
+      ])
     ]);
     bookmarksSection._actions = bookmarksActions;
 
@@ -1388,6 +1478,7 @@
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
       if (sleepMenuOpen && sleepBtn) placeFloating(sleepMenu, sleepBtn);
+      updateBookmarkScroll();
     });
     renderSavedBar();
   }
@@ -3370,32 +3461,64 @@
     );
   }
 
+  function scrollBookmarkRow(direction) {
+    if (!bookmarksList) return;
+    bookmarksList.scrollBy({ left: direction * Math.max(180, bookmarksList.clientWidth * 0.7), behavior: "smooth" });
+    setTimeout(updateBookmarkScroll, 250);
+  }
+
+  function updateBookmarkScroll() {
+    if (!bookmarksList || !bookmarksLeft || !bookmarksRight) return;
+    if (bookmarksCollapsed) {
+      bookmarksLeft.hidden = true;
+      bookmarksRight.hidden = true;
+      return;
+    }
+    const overflow = bookmarksList.scrollWidth > bookmarksList.clientWidth + 2;
+    const left = bookmarksList.scrollLeft;
+    bookmarksLeft.hidden = !(overflow && left > 2);
+    bookmarksRight.hidden = !(overflow && left + bookmarksList.clientWidth < bookmarksList.scrollWidth - 2);
+  }
+
+  function bookmarkChip(label, selected, onClick, color) {
+    const kids = [];
+    if (color) {
+      const dot = el("span", { class: "xvt-folder-dot", "aria-hidden": "true" });
+      dot.style.background = color;
+      kids.push(dot);
+    }
+    kids.push(el("span", { text: label }));
+    const chip = el("button", {
+      class: "xvt-chip xvt-bookmark-chip" + (selected ? " xvt-chip-active" : ""),
+      type: "button",
+      title: label
+    }, kids);
+    if (color) chip.style.borderColor = color;
+    chip.addEventListener("click", (e) => {
+      if (bookmarksList && bookmarksList.dataset.xvtDragged === "1") {
+        delete bookmarksList.dataset.xvtDragged;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      onClick();
+    });
+    return chip;
+  }
+
   function renderBookmarks() {
     if (!bookmarksList) return;
     setBookmarksCollapsed(bookmarksCollapsed);
     bookmarksList.replaceChildren();
-    const allOn = xFolderView === "all";
-    const allBtn = el("button", {
-      class: "xvt-bookmark-row" + (allOn ? " xvt-on" : ""),
-      type: "button", text: "All Bookmarks"
-    });
-    allBtn.addEventListener("click", () => openBookmarkList("all", ""));
-    bookmarksList.append(allBtn);
-    for (const folder of xFolders) {
-      const on = xFolderView === "folder" && xFolderId === folder.id;
-      const dot = el("span", { class: "xvt-folder-dot", "aria-hidden": "true" });
-      if (folder.color) dot.style.background = folder.color;
-      else dot.classList.add("xvt-folder-dot-plain");
-      const row = el("button", {
-        class: "xvt-bookmark-row" + (on ? " xvt-on" : ""),
-        type: "button", title: folder.name
-      }, [dot, el("span", { class: "xvt-bookmark-name", text: folder.name })]);
-      row.addEventListener("click", () => openBookmarkList("folder", folder.id));
-      bookmarksList.append(row);
+    if (!bookmarksCollapsed) {
+      bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", "")));
+      for (const folder of xFolders) {
+        const on = xFolderView === "folder" && xFolderId === folder.id;
+        bookmarksList.append(bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folder.color));
+      }
+      bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder()));
     }
-    const create = el("button", { class: "xvt-bookmark-row xvt-bookmark-new", type: "button", text: "+ New folder" });
-    create.addEventListener("click", () => createXFolder());
-    bookmarksList.append(create);
+    requestAnimationFrame(updateBookmarkScroll);
   }
 
   function clearXFolderView() {
@@ -3515,6 +3638,11 @@
       }
       xFolderMode = true;
       xFolders = plan.folders;
+      if (xFolders.length && xFolders.every((folder) => !folder.color)) {
+        try {
+          console.info("X Video Tube: bookmark folders did not include a color, media palette, or icon color. Folder chips are shown without a color dot.");
+        } catch { /* ignore */ }
+      }
       applyXFolderChrome();
     } catch {
       logXFolderFallback("request");

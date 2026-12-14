@@ -959,6 +959,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   border-bottom: 1px solid var(--xvt-border);
   background: var(--xvt-bg);
 }
+.xvt-saved-bar[hidden] { display: none !important; }
 .xvt-saved-list {
   display: flex;
   flex-direction: row;
@@ -1002,81 +1003,78 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px 16px 12px;
+  gap: 8px;
+  padding: 8px 16px;
   border-bottom: 1px solid var(--xvt-border);
   background: var(--xvt-bg);
+  min-width: 0;
 }
-.xvt-bookmarks[hidden] { display: none; }
-.xvt-bookmarks-head {
+.xvt-bookmarks[hidden] { display: none !important; }
+.xvt-bookmarks-row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.xvt-bookmarks-toggle {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: #f1f1f1;
-  cursor: pointer;
+.xvt-bookmarks-toggle { flex: 0 0 auto; gap: 6px; }
+.xvt-bookmarks-arrow { color: inherit; }
+.xvt-bookmarks.xvt-collapsed .xvt-bookmarks-list,
+.xvt-bookmarks.xvt-collapsed .xvt-bookmark-nudge { display: none; }
+.xvt-bookmarks-list {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.xvt-bookmarks-list::-webkit-scrollbar { display: none; }
+.xvt-bookmark-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 700;
-  padding: 6px 4px;
-  min-height: 44px;
+  border: 1px solid transparent;
 }
-.xvt-bookmarks-arrow { width: 1em; text-align: center; color: #aaa; }
+.xvt-bookmark-nudge {
+  appearance: none;
+  border: 1px solid #3a3a3a;
+  background: #212121;
+  color: #f1f1f1;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  cursor: pointer;
+  padding: 0;
+}
+.xvt-bookmark-nudge[hidden] { display: none !important; }
+.xvt-bookmark-nudge:hover { background: #333; }
 .xvt-bookmarks-actions {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  min-width: 0;
+  flex: 0 0 auto;
 }
-.xvt-bookmarks-list { display: flex; flex-direction: column; gap: 2px; }
-.xvt-bookmarks.xvt-collapsed .xvt-bookmarks-list { display: none; }
-.xvt-bookmark-row {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: #f1f1f1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  font: inherit;
-  font-size: 14px;
-  text-align: left;
-}
-.xvt-bookmark-row:hover { background: #272727; }
-.xvt-bookmark-row.xvt-on { background: #f1f1f1; color: #0f0f0f; }
-.xvt-bookmark-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xvt-folder-dot {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   flex: 0 0 auto;
-  background: #8b98a5;
 }
-.xvt-folder-dot-plain { background: #3a3a3a; }
-.xvt-bookmark-new { color: #aaa; }
 .xvt-bookmarks-banner {
-  margin: 0 0 8px;
-  padding: 12px;
+  margin: 0;
+  padding: 10px 12px;
   border: 1px solid #3a3a3a;
   border-radius: 10px;
   background: #212121;
 }
-.xvt-bookmarks-banner[hidden] { display: none; }
-.xvt-bookmarks-banner p { margin: 0 0 10px; line-height: 1.4; }
+.xvt-bookmarks-banner[hidden] { display: none !important; }
+.xvt-bookmarks-banner p { margin: 0 0 8px; line-height: 1.4; }
 .xvt-bookmarks-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 #xvt-save-menu {

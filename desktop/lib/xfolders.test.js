@@ -69,6 +69,12 @@ test("Premium bookmark folders replace local saves only when X returns a folder 
   assert.equal(premium.folders[0].color, "#f91880");
   assert.equal(premium.folders[1].color, "");
   assert.equal(premium.folders[2].color, "#00ba7c");
+  const fromMedia = api.parseBookmarkFolders([{
+    id: "20",
+    name: "AI Film",
+    media: { color_info: { palette: [{ rgb: { red: 255, green: 122, blue: 0 } }] } }
+  }]);
+  assert.equal(fromMedia[0].color, "#ff7a00");
 
   const empty = api.xFolderAccessPlan({
     httpStatus: 200,
@@ -143,8 +149,8 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.equal(api.bookmarkAddOk({ data: {} }), false);
 
   assert.match(content, /text: "Bookmarks"/);
-  assert.match(content, /text: "All Bookmarks"/);
-  assert.match(content, /text: "\+ New folder"/);
+  assert.match(content, /bookmarkChip\("All Bookmarks"/);
+  assert.match(content, /bookmarkChip\("\+ New folder"/);
   assert.match(content, /xvtBookmarksCollapsed/);
   assert.match(content, /if \(xFolderView\) return xFolderVideos\.slice\(\)/);
 });
