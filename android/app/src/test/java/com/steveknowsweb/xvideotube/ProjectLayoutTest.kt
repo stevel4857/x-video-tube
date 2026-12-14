@@ -24,13 +24,13 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.js"))
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
-        assertTrue(gradle.contains("versionName = \"1.5.5\""))
-        assertTrue(gradle.contains("versionCode = 155"))
+        assertTrue(gradle.contains("versionName = \"1.5.6\""))
+        assertTrue(gradle.contains("versionCode = 156"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
         val manifest = File(repoRoot, "manifest.json").readText()
-        assertTrue(manifest.contains("\"version\": \"1.5.0\""))
+        assertTrue(manifest.contains("\"version\": \"1.5.1\""))
     }
 
     @Test
