@@ -225,6 +225,12 @@ function contrast(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+function luminance(hex) {
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * lin((n >> 16) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
+}
+
 test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.equal(api.folderChipMark("folder"), "folder");
   assert.equal(api.folderChipMark("all"), "");
@@ -234,13 +240,16 @@ test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.match(content, /folderChipMark\("new"\)/);
   assert.doesNotMatch(content, /xvt-folder-dot/);
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
-  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*background:\s*#fde8e6/);
-  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#1a1a1a/);
-  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border:\s*1px solid #e52d27/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*background:\s*#7a1a17/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border:\s*1\.5px solid #e52d27/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#d92722/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#ffffff/);
-  assert.ok(contrast("#1a1a1a", "#fde8e6") >= 4.5);
+  assert.ok(contrast("#ffffff", "#7a1a17") >= 4.5);
+  assert.ok(contrast("#ffffff", "#9a2822") >= 4.5);
   assert.ok(contrast("#ffffff", "#d92722") >= 4.5);
+  assert.ok(luminance("#d92722") > luminance("#9a2822"));
+  assert.ok(luminance("#9a2822") > luminance("#7a1a17"));
   assert.ok(contrast("#e52d27", "#0f0f0f") >= 3);
   assert.ok(contrast("#e52d27", "#ffffff") >= 3);
 });

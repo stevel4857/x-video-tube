@@ -1081,12 +1081,12 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   border: 1px solid transparent;
 }
 .xvt-folder-chip {
-  background: #fde8e6;
-  color: #1a1a1a;
-  border: 1px solid #e52d27;
+  background: #7a1a17;
+  color: #ffffff;
+  border: 1.5px solid #e52d27;
   font-weight: 600;
 }
-.xvt-folder-chip:hover { background: #f8d0cc; color: #1a1a1a; }
+.xvt-folder-chip:hover { background: #9a2822; color: #ffffff; }
 .xvt-folder-chip.xvt-chip-active,
 .xvt-folder-chip.xvt-chip-active:hover {
   background: #d92722;
