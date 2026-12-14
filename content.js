@@ -992,6 +992,188 @@
     if (value === "Done") return true;
     return !!(value && typeof value === "object");
   }
+
+  function studioCount(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.round(value);
+    const text = String(value).replace(/,/g, "").trim();
+    if (!/^\d+$/.test(text)) return null;
+    const n = Number(text);
+    return Number.isSafeInteger(n) ? n : null;
+  }
+
+  function formatStudioCount(value) {
+    if (typeof value !== "number" || !Number.isFinite(value)) return "Not available";
+    const digits = String(Math.round(Math.abs(value)));
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  function formatStudioRate(rate) {
+    if (typeof rate !== "number" || !Number.isFinite(rate)) return "Not available";
+    const pct = Math.round(rate * 1000) / 10;
+    return (pct % 1 === 0 ? String(pct) : pct.toFixed(1)) + "%";
+  }
+
+  function studioWhen(created) {
+    const time = Date.parse(String(created || ""));
+    if (!Number.isFinite(time)) return { time: 0, label: "" };
+    const date = new Date(time);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return {
+      time,
+      label: months[date.getUTCMonth()] + " " + date.getUTCDate() + ", " + date.getUTCFullYear()
+    };
+  }
+
+  function studioIsRepost(tweet) {
+    if (!tweet || typeof tweet !== "object") return false;
+    const legacy = tweet.legacy;
+    if (tweet.retweeted_status_result) return true;
+    if (legacy && (legacy.retweeted_status_result || legacy.retweeted_status || legacy.retweeted_status_id_str)) return true;
+    return false;
+  }
+
+  function studioAuthoredBy(tweet, handle) {
+    const mine = String(handle || "").replace(/^@+/, "").toLowerCase();
+    if (!mine) return false;
+    if (studioIsRepost(tweet)) return false;
+    const author = screenNameOf(tweet).toLowerCase();
+    if (!author) return true;
+    return author === mine;
+  }
+
+  function studioViews(tweet) {
+    const views = tweet && tweet.views;
+    if (views && typeof views === "object" && views.count != null) return studioCount(views.count);
+    if (tweet && tweet.view_count != null) return studioCount(tweet.view_count);
+    const legacy = tweet && tweet.legacy;
+    if (legacy && legacy.view_count != null) return studioCount(legacy.view_count);
+    return null;
+  }
+
+  function studioEngagement(video) {
+    const parts = [video.likes, video.reposts, video.replies, video.quotes, video.bookmarks];
+    if (parts.every((n) => n == null)) return { engagements: null, rate: null };
+    const engagements = parts.reduce((sum, n) => sum + (typeof n === "number" ? n : 0), 0);
+    const rate = typeof video.views === "number" && video.views > 0 ? engagements / video.views : null;
+    return { engagements, rate };
+  }
+
+  function studioVideoFromTweet(tweet, handle) {
+    if (!studioAuthoredBy(tweet, handle)) return null;
+    const base = videoFromTweet(tweet);
+    if (!base) return null;
+    const legacy = tweet.legacy || {};
+    const when = studioWhen(legacy.created_at);
+    const row = {
+      id: base.id,
+      url: base.url,
+      handle: base.handle,
+      name: base.name,
+      text: base.caption,
+      poster: base.poster,
+      avatar: base.avatar,
+      duration: base.duration,
+      date: when.label,
+      time: when.time,
+      views: studioViews(tweet),
+      likes: studioCount(legacy.favorite_count),
+      reposts: studioCount(legacy.retweet_count),
+      replies: studioCount(legacy.reply_count),
+      quotes: studioCount(legacy.quote_count),
+      bookmarks: studioCount(legacy.bookmark_count)
+    };
+    const engage = studioEngagement(row);
+    row.engagements = engage.engagements;
+    row.engagementRate = engage.rate;
+    return row;
+  }
+
+  function studioVideosFromTimeline(body, handle) {
+    const videos = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && unwrapTweet(packed.result);
+      if (tweet) {
+        const video = studioVideoFromTweet(tweet, handle);
+        if (video && !seen.has(video.id)) {
+          seen.add(video.id);
+          videos.push(video);
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return videos;
+  }
+
+  function studioProfileFromBody(body) {
+    const result = body && body.data && body.data.user && body.data.user.result;
+    const user = result && (result.legacy || result.core || result.rest_id) ? result : (result && result.result) || null;
+    if (!user || typeof user !== "object") return { userId: "", handle: "", name: "", followers: null };
+    const legacy = user.legacy || {};
+    const core = user.core || {};
+    const userId = String(user.rest_id || "").trim();
+    const handle = String(legacy.screen_name || core.screen_name || "").replace(/^@+/, "");
+    const name = String(legacy.name || core.name || "").replace(/\s+/g, " ").trim();
+    const followers = studioCount(legacy.followers_count != null ? legacy.followers_count : user.followers_count);
+    if (!/^\d{1,30}$/.test(userId)) return { userId: "", handle, name, followers };
+    return { userId, handle, name, followers };
+  }
+
+  function studioSummary(videos, followers) {
+    const list = Array.isArray(videos) ? videos : [];
+    let views = 0;
+    let viewsKnown = false;
+    let engagements = 0;
+    let engageKnown = false;
+    for (const video of list) {
+      if (!video) continue;
+      if (typeof video.views === "number") { viewsKnown = true; views += video.views; }
+      if (typeof video.engagements === "number") { engageKnown = true; engagements += video.engagements; }
+    }
+    return {
+      videos: list.length,
+      views: viewsKnown ? views : null,
+      averageViews: viewsKnown && list.length ? views / list.length : null,
+      engagementRate: viewsKnown && views > 0 && engageKnown ? engagements / views : null,
+      followers: typeof followers === "number" ? followers : null
+    };
+  }
+
+  function studioSort(videos, key) {
+    const list = (Array.isArray(videos) ? videos : []).filter(Boolean).slice();
+    const num = (video, name) => typeof video[name] === "number" ? video[name] : -1;
+    list.sort((a, b) => {
+      if (key === "views") return num(b, "views") - num(a, "views") || (b.time || 0) - (a.time || 0);
+      if (key === "likes") return num(b, "likes") - num(a, "likes") || (b.time || 0) - (a.time || 0);
+      if (key === "engagement") return num(b, "engagementRate") - num(a, "engagementRate") || (b.time || 0) - (a.time || 0);
+      return (b.time || 0) - (a.time || 0);
+    });
+    return list;
+  }
+
+  function studioTopVideo(videos) {
+    const list = Array.isArray(videos) ? videos.filter(Boolean) : [];
+    if (!list.length) return null;
+    const byViews = studioSort(list, "views");
+    if (typeof byViews[0].views === "number") return byViews[0];
+    return studioSort(list, "date")[0];
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -1095,6 +1277,17 @@
   let updateMenuNote = null;
   let updateMenuText = null;
   let updateRemote = "";
+  let studioRoot = null;
+  let studioBody = null;
+  let studioOpen = false;
+  let studioToken = 0;
+  let studioVideos = [];
+  let studioFollowers = null;
+  let studioHandle = "";
+  let studioName = "";
+  let studioStatus = "loading";
+  let studioError = "";
+  let studioSortKey = "date";
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
@@ -1181,6 +1374,7 @@
         tip
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
+      menuAction("Creator Studio", () => openCreatorStudio()),
       feedback,
       website,
       loadMoreBtn,
@@ -1666,7 +1860,8 @@
     document.documentElement.append(helpModal, appMenu, sleepMenu);
 
     document.documentElement.append(upNextCard);
-    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer);
+    buildCreatorStudio();
+    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     window.addEventListener("resize", () => {
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
@@ -2166,7 +2361,7 @@
     closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) { stopHarvest(); closeHelp(); }
+    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -3496,6 +3691,9 @@
     BookmarkFoldersSlice: ["i78YDd0Tza-dV4SYs58kRg"],
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
+    UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
+    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w"],
+    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"]
   };
@@ -5052,6 +5250,265 @@
       if (plan.action === "exit-api") { exitStageFullscreen(); return; }
       if (plan.action === "enter-api") requestStageFullscreen(fullscreenTarget(article));
     } catch { /* ignore */ }
+  }
+
+  function closeCreatorStudio() {
+    studioOpen = false;
+    studioToken++;
+    if (studioRoot) studioRoot.hidden = true;
+  }
+
+  function studioMetric(label, text) {
+    return el("div", { class: "xvt-studio-stat" }, [
+      el("span", { class: "xvt-studio-stat-value", text: text }),
+      el("span", { class: "xvt-studio-stat-label", text: label })
+    ]);
+  }
+
+  function studioCard(video, featured) {
+    const thumb = el("img", {
+      class: "xvt-studio-thumb", alt: "", referrerpolicy: "no-referrer"
+    });
+    if (video.poster) thumb.src = video.poster;
+    const stats = [
+      ["Views", video.views],
+      ["Likes", video.likes],
+      ["Reposts", video.reposts],
+      ["Replies", video.replies],
+      ["Quotes", video.quotes],
+      ["Bookmarks", video.bookmarks]
+    ].map((pair) => el("span", { text: pair[0] + " " + formatStudioCount(pair[1]) }));
+    const link = el("a", {
+      class: "xvt-studio-link", href: video.url, target: "_blank", rel: "noopener noreferrer", text: "Open post"
+    });
+    link.addEventListener("click", (e) => e.stopPropagation());
+    const card = el("article", {
+      class: "xvt-studio-card" + (featured ? " xvt-studio-card-top" : ""),
+      role: "button", tabindex: "0"
+    }, [
+      el("div", { class: "xvt-studio-thumb-wrap" }, [
+        thumb,
+        video.duration ? el("span", { class: "xvt-studio-duration", text: video.duration }) : null
+      ]),
+      el("div", { class: "xvt-studio-card-body" }, [
+        el("p", { class: "xvt-studio-snippet", text: video.text || "Video" }),
+        el("p", { class: "xvt-studio-date", text: video.date || "" }),
+        el("div", { class: "xvt-studio-metrics" }, stats),
+        el("p", { class: "xvt-studio-rate", text: "Engagement " + formatStudioRate(video.engagementRate) }),
+        link
+      ])
+    ]);
+    const play = () => {
+      closeCreatorStudio();
+      openTheater({
+        id: video.id,
+        url: video.url,
+        handle: video.handle,
+        name: video.name,
+        caption: video.text,
+        poster: video.poster,
+        avatar: video.avatar,
+        duration: video.duration
+      });
+    };
+    card.addEventListener("click", play);
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); }
+    });
+    return card;
+  }
+
+  function renderCreatorStudio() {
+    if (!studioBody) return;
+    studioBody.replaceChildren();
+    if (studioStatus === "loading") {
+      studioBody.append(el("p", { class: "xvt-studio-note", text: "Loading your videos..." }));
+      return;
+    }
+    if (studioStatus === "need-handle") {
+      const ask = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Enter @handle" });
+      ask.addEventListener("click", () => {
+        const entered = window.prompt("Enter your X @handle:", "");
+        if (!entered) return;
+        const handle = entered.replace(/^@+/, "").trim();
+        if (!handle) return;
+        try { localStorage.setItem("xvt_my_handle", handle); } catch { /* ignore */ }
+        loadCreatorStudio();
+      });
+      studioBody.append(
+        el("p", { class: "xvt-studio-note", text: "Sign in on X so Video Tube can read your handle, or enter it." }),
+        ask
+      );
+      return;
+    }
+    if (studioStatus === "error") {
+      const retry = el("button", { class: "xvt-btn", type: "button", text: "Try again" });
+      retry.addEventListener("click", () => loadCreatorStudio());
+      studioBody.append(
+        el("p", { class: "xvt-studio-note", text: studioError || "Could not load your videos." }),
+        retry
+      );
+      return;
+    }
+    const summary = studioSummary(studioVideos, studioFollowers);
+    const tiles = el("div", { class: "xvt-studio-tiles" }, [
+      studioMetric("Total video views", formatStudioCount(summary.views)),
+      studioMetric("Average views", formatStudioCount(summary.averageViews == null ? null : Math.round(summary.averageViews))),
+      studioMetric("Engagement rate", formatStudioRate(summary.engagementRate)),
+      studioMetric("Followers", formatStudioCount(summary.followers))
+    ]);
+    const chartVideos = studioVideos.filter((video) => typeof video.views === "number");
+    let chart;
+    if (!chartVideos.length) {
+      chart = el("p", { class: "xvt-studio-note", text: "Views are not in this response yet." });
+    } else {
+      const max = Math.max.apply(null, chartVideos.map((video) => video.views).concat([1]));
+      chart = el("div", { class: "xvt-studio-chart", "aria-label": "Views per video" }, chartVideos.slice(0, 24).map((video) => {
+        const bar = el("div", { class: "xvt-studio-bar", title: formatStudioCount(video.views) + " views" });
+        bar.style.height = Math.max(4, Math.round((video.views / max) * 100)) + "%";
+        return el("div", { class: "xvt-studio-bar-col" }, [bar]);
+      }));
+    }
+    const top = studioTopVideo(studioVideos);
+    const sorted = studioSort(studioVideos, studioSortKey);
+    const sort = el("select", { class: "xvt-studio-sort", "aria-label": "Sort videos" }, [
+      el("option", { value: "date", text: "Date" }),
+      el("option", { value: "views", text: "Views" }),
+      el("option", { value: "likes", text: "Likes" }),
+      el("option", { value: "engagement", text: "Engagement" })
+    ]);
+    sort.value = studioSortKey;
+    sort.addEventListener("change", () => {
+      studioSortKey = sort.value;
+      renderCreatorStudio();
+    });
+    const cards = el("div", { class: "xvt-studio-cards" }, sorted.map((video) => studioCard(video, false)));
+    studioBody.append(
+      el("p", { class: "xvt-studio-handle", text: studioName ? studioName + " @" + studioHandle : "@" + studioHandle }),
+      tiles,
+      el("h3", { class: "xvt-studio-heading", text: "Views per video" }),
+      chart,
+      el("h3", { class: "xvt-studio-heading", text: "Top video" }),
+      top ? studioCard(top, true) : el("p", { class: "xvt-studio-note", text: "No videos yet." }),
+      el("div", { class: "xvt-studio-sort-row" }, [
+        el("span", { text: "Sort" }),
+        sort
+      ]),
+      cards,
+      el("section", { class: "xvt-studio-cover", "aria-label": "Cover click-through" }, [
+        el("h3", { class: "xvt-studio-heading", text: "Cover click-through" }),
+        el("p", { class: "xvt-studio-note", text: "Coming with custom covers" })
+      ])
+    );
+    if (studioStatus === "empty") {
+      studioBody.replaceChildren(
+        el("p", { class: "xvt-studio-handle", text: studioName ? studioName + " @" + studioHandle : "@" + studioHandle }),
+        el("p", { class: "xvt-studio-note", text: "No videos on this account yet." }),
+        tiles,
+        el("section", { class: "xvt-studio-cover", "aria-label": "Cover click-through" }, [
+          el("h3", { class: "xvt-studio-heading", text: "Cover click-through" }),
+          el("p", { class: "xvt-studio-note", text: "Coming with custom covers" })
+        ])
+      );
+    }
+  }
+
+  function buildCreatorStudio() {
+    const back = el("button", {
+      class: "xvt-btn", type: "button", text: "Back", "aria-label": "Back to Video Tube"
+    });
+    back.addEventListener("click", () => closeCreatorStudio());
+    studioBody = el("div", { class: "xvt-studio-body" });
+    studioRoot = el("div", { id: "xvt-studio", hidden: "", role: "dialog", "aria-label": "Creator Studio" }, [
+      el("div", { class: "xvt-studio-head" }, [
+        back,
+        el("h2", { class: "xvt-studio-title", text: "Creator Studio" }),
+        el("span", { class: "xvt-studio-preview", text: "Preview" })
+      ]),
+      studioBody
+    ]);
+  }
+
+  async function loadCreatorStudio() {
+    const token = ++studioToken;
+    studioStatus = "loading";
+    studioError = "";
+    studioVideos = [];
+    renderCreatorStudio();
+    const handle = detectMyHandle();
+    if (!handle) {
+      studioStatus = "need-handle";
+      renderCreatorStudio();
+      return;
+    }
+    studioHandle = handle;
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    let profileRes = null;
+    try {
+      profileRes = await gql("UserByScreenName", { screen_name: handle, withSafetyModeUserFields: true }, "GET");
+    } catch { profileRes = null; }
+    if (token !== studioToken) return;
+    const profile = studioProfileFromBody(profileRes && profileRes.body);
+    if (!profile.userId) {
+      studioStatus = "error";
+      studioError = "X did not return this account.";
+      renderCreatorStudio();
+      return;
+    }
+    studioHandle = profile.handle || handle;
+    studioName = profile.name || "";
+    studioFollowers = profile.followers;
+    const videos = [];
+    const seen = new Set();
+    let cursor = "";
+    let op = "UserMedia";
+    for (let page = 0; page < 8; page++) {
+      if (token !== studioToken) return;
+      const variables = {
+        userId: profile.userId,
+        count: 20,
+        includePromotedContent: false,
+        withVoice: true,
+        withV2Timeline: true
+      };
+      if (cursor) variables.cursor = cursor;
+      let res = null;
+      try { res = await gql(op, variables, "GET"); } catch { res = null; }
+      if (page === 0 && res && (res.httpStatus === 404 || res.httpStatus === 422) && op === "UserMedia") {
+        op = "UserTweets";
+        page -= 1;
+        continue;
+      }
+      if (!res || res.httpStatus >= 400 || res.httpStatus === 0) {
+        if (!videos.length) {
+          studioStatus = "error";
+          studioError = "Could not load posts from X.";
+          renderCreatorStudio();
+          return;
+        }
+        break;
+      }
+      for (const video of studioVideosFromTimeline(res.body, studioHandle)) {
+        if (seen.has(video.id)) continue;
+        seen.add(video.id);
+        videos.push(video);
+      }
+      const next = nextBookmarkCursor(res.body);
+      if (!next || next === cursor) break;
+      cursor = next;
+    }
+    if (token !== studioToken) return;
+    studioVideos = videos;
+    studioStatus = videos.length ? "ready" : "empty";
+    renderCreatorStudio();
+  }
+
+  function openCreatorStudio() {
+    closeAppMenu();
+    if (!studioRoot) return;
+    studioOpen = true;
+    studioRoot.hidden = false;
+    loadCreatorStudio();
   }
 
   function openTheater(item) {
