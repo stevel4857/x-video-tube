@@ -58,6 +58,18 @@ const FALLBACK_SHIM = `
       removeListener(fn) { messageListeners.delete(fn); }
     };
   }
+  chrome.runtime = chrome.runtime || {};
+  if (typeof chrome.runtime.getManifest !== "function") {
+    chrome.runtime.getManifest = function () { return { version: "0.0.0" }; };
+  }
+  chrome.management = chrome.management || {};
+  if (typeof chrome.management.getSelf !== "function") {
+    chrome.management.getSelf = function (callback) {
+      const info = { installType: "normal" };
+      if (typeof callback === "function") callback(info);
+      return Promise.resolve(info);
+    };
+  }
   if (root && root.dataset) root.dataset.xvtDesktopShim = "1";
   return true;
 })();

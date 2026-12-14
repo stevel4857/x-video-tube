@@ -635,7 +635,7 @@
   // X does not send folder colors. Every folder chip uses one accent mark.
   // All Bookmarks and New folder stay unmarked.
   function folderChipMark(kind) {
-    return kind === "folder" ? "accent" : "";
+    return kind === "folder" ? "folder" : "";
   }
 
   function parseBookmarkFolders(items) {
@@ -689,11 +689,24 @@
 
   function unwrapTweet(result) {
     let node = result;
-    for (let i = 0; i < 4 && node && typeof node === "object"; i++) {
-      if (node.tweet && typeof node.tweet === "object") { node = node.tweet; continue; }
+    let withId = null;
+    let withVideo = null;
+    for (let i = 0; i < 5 && node && typeof node === "object"; i++) {
+      if (node.rest_id) {
+        withId = node;
+        if (tweetMedia(node).some(isVideoMedia)) withVideo = node;
+      }
+      if (!node.rest_id && node.result && typeof node.result === "object") {
+        node = node.result;
+        continue;
+      }
+      if (node.tweet && typeof node.tweet === "object" && node.tweet !== node) {
+        node = node.tweet;
+        continue;
+      }
       break;
     }
-    return node && node.rest_id ? node : null;
+    return withVideo || (withId && withId.rest_id ? withId : null);
   }
 
   function tweetMedia(tweet) {
@@ -780,7 +793,8 @@
         for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
         continue;
       }
-      const tweet = node.tweet_results && unwrapTweet(node.tweet_results.result);
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && unwrapTweet(packed.result);
       if (tweet) {
         const video = videoFromTweet(tweet);
         if (video && !seen.has(video.id)) {
@@ -797,8 +811,33 @@
     return videos;
   }
 
-  function nextTimelineCursor(body) {
-    let cursor = "";
+  function cursorKind(node) {
+    const raw = String(node && (node.cursorType || node.cursor_type) || "").replace(/[_-]+/g, "").toLowerCase();
+    if (raw === "bottom") return "Bottom";
+    if (raw === "showmore") return "ShowMore";
+    const entry = String(node && node.entryId || "").toLowerCase();
+    if (entry.indexOf("cursor-bottom") === 0) return "Bottom";
+    if (entry.indexOf("cursor-showmore") === 0 || entry.indexOf("cursor-show-more") === 0) return "ShowMore";
+    return "";
+  }
+
+  function cursorValueOf(node) {
+    if (!node || typeof node !== "object") return "";
+    if (typeof node.value === "string" && node.value) return node.value;
+    if (typeof node.cursorValue === "string" && node.cursorValue) return node.cursorValue;
+    const nested = [node.itemContent, node.content, node.cursor];
+    for (const child of nested) {
+      if (!child || typeof child !== "object") continue;
+      if (typeof child.value === "string" && child.value) return child.value;
+      if (child.itemContent && typeof child.itemContent.value === "string" && child.itemContent.value) return child.itemContent.value;
+    }
+    return "";
+  }
+
+  // All Bookmarks is paged. The bottom cursor is often cursorType on the entry
+  // and value on a child, so both have to count. Prefer the last Bottom cursor.
+  function nextBookmarkCursor(body) {
+    const found = [];
     const visited = new Set();
     const stack = [body];
     while (stack.length) {
@@ -806,14 +845,42 @@
       if (!node || typeof node !== "object" || visited.has(node)) continue;
       visited.add(node);
       if (Array.isArray(node)) {
-        for (const item of node) stack.push(item);
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
         continue;
       }
-      const kind = String(node.cursorType || "");
-      if ((kind === "Bottom" || kind === "ShowMore") && node.value) cursor = String(node.value);
-      for (const key of Object.keys(node)) stack.push(node[key]);
+      const kind = cursorKind(node);
+      const value = cursorValueOf(node);
+      if (kind && value) found.push({ kind, value });
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push(node[keys[i]]);
     }
-    return cursor;
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === "Bottom") return found[i].value;
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === "ShowMore") return found[i].value;
+    return "";
+  }
+
+  function nextTimelineCursor(body) {
+    return nextBookmarkCursor(body);
+  }
+
+  function followBookmarkPages(firstBody, pagesByCursor) {
+    const videos = [];
+    const seen = new Set();
+    let body = firstBody;
+    let cursor = "";
+    const pages = pagesByCursor || {};
+    for (let page = 0; page < 20 && body; page++) {
+      for (const video of bookmarkVideosFromTimeline(body)) {
+        if (!video || seen.has(video.id)) continue;
+        seen.add(video.id);
+        videos.push(video);
+      }
+      const next = nextBookmarkCursor(body);
+      if (!next || next === cursor) break;
+      cursor = next;
+      body = pages[cursor];
+    }
+    return videos;
   }
 
   function localSaveMovePlan(state) {
@@ -825,6 +892,72 @@
 
   function bookmarksCollapsedPlan(stored) {
     return stored === true || stored === "1" || stored === "true";
+  }
+
+  function bookmarkFoldersOpenPlan(stored, legacyCollapsed) {
+    if (stored === true || stored === "1" || stored === "true") return true;
+    if (stored === false || stored === "0" || stored === "false") return false;
+    if (legacyCollapsed === true || legacyCollapsed === "1" || legacyCollapsed === "true") return false;
+    return true;
+  }
+
+  function bookmarksToggleTip(open) {
+    return open ? "Click to hide" : "Click to show folders";
+  }
+
+  const UPDATE_CHECK_MS = 24 * 60 * 60 * 1000;
+  const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json";
+  const UPDATE_STORE_URL = "https://chromewebstore.google.com/detail/x-video-tube/fkjfopempcongdjgdneopahiaokjmege";
+  const UPDATE_ZIP_URL = "https://steveknowsweb.com/downloads/x-video-tube-latest.zip";
+
+  function parseExtensionVersion(value) {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(value == null ? "" : value).trim());
+    if (!match) return null;
+    const parts = [match[1], match[2], match[3]].map((part) => Number(part));
+    if (parts.some((part) => !Number.isSafeInteger(part))) return null;
+    return parts;
+  }
+
+  function isNewerVersion(remote, local) {
+    const next = parseExtensionVersion(remote);
+    const current = parseExtensionVersion(local);
+    if (!next || !current) return false;
+    for (let i = 0; i < 3; i++) {
+      if (next[i] !== current[i]) return next[i] > current[i];
+    }
+    return false;
+  }
+
+  function versionFromManifestText(text) {
+    try {
+      const data = JSON.parse(String(text || ""));
+      const parsed = parseExtensionVersion(data && data.version);
+      return parsed ? parsed.join(".") : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function manualInstallPlan(info) {
+    if (!info || info.desktop) return false;
+    if (typeof info.installType === "string" && info.installType) return info.installType === "development";
+    return !info.updateUrl;
+  }
+
+  function shouldCheckForUpdate(state) {
+    if (!state || !state.manual) return false;
+    const checkedAt = Number(state.checkedAt);
+    if (!Number.isFinite(checkedAt) || checkedAt <= 0) return true;
+    return Number(state.now) - checkedAt >= UPDATE_CHECK_MS;
+  }
+
+  function updateNoticePlan(state) {
+    if (!state || !state.manual) return { show: false, text: "" };
+    if (!isNewerVersion(state.remoteVersion, state.runningVersion)) return { show: false, text: "" };
+    if (state.dismissedVersion && !isNewerVersion(state.remoteVersion, state.dismissedVersion)) {
+      return { show: false, text: "" };
+    }
+    return { show: true, text: "New version " + state.remoteVersion + " available" };
   }
 
   function moveToXFoldersPlan(lib, folders) {
@@ -954,6 +1087,14 @@
   let xFolderBanner = "";
   let bookmarksCollapsed = false;
   let bookmarksSection, bookmarksList, bookmarksToggle, bookmarksBanner, bookmarksArrow, bookmarksLeft, bookmarksRight;
+  let bookmarkCursor = "";
+  let bookmarkLoading = null;
+  let bookmarkLoadToken = 0;
+  let updateBanner = null;
+  let updateBannerText = null;
+  let updateMenuNote = null;
+  let updateMenuText = null;
+  let updateRemote = "";
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
@@ -963,7 +1104,10 @@
     const btn = el("button", {
       class: "xvt-menu-btn", type: "button",
       "aria-label": "Menu", "aria-haspopup": "true", "aria-expanded": "false", title: "Menu"
-    }, [el("span", { class: "xvt-menu-glyph", "aria-hidden": "true", text: "☰" })]);
+    }, [
+      el("span", { class: "xvt-menu-glyph", "aria-hidden": "true", text: "☰" }),
+      el("span", { class: "xvt-update-badge", "aria-hidden": "true" })
+    ]);
     btn.addEventListener("click", (e) => { e.stopPropagation(); toggleAppMenu(btn); });
     return btn;
   }
@@ -1012,10 +1156,26 @@
       theaterOpenLink,
       watchPinBtn
     ]);
+    updateMenuText = el("p", { class: "xvt-update-text", text: "" });
+    const updateStoreMenu = el("a", {
+      class: "xvt-update-link", href: UPDATE_STORE_URL, target: "_blank", rel: "noopener noreferrer", text: "Chrome Web Store"
+    });
+    const updateZipMenu = el("a", {
+      class: "xvt-update-link", href: UPDATE_ZIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Download zip"
+    });
+    const updateDismissMenu = el("button", {
+      class: "xvt-update-dismiss", type: "button", text: "Dismiss", "aria-label": "Dismiss update notice"
+    });
+    updateDismissMenu.addEventListener("click", (e) => { e.stopPropagation(); dismissUpdateNotice(); });
+    updateMenuNote = el("div", { class: "xvt-update-menu", hidden: "" }, [
+      updateMenuText,
+      el("div", { class: "xvt-update-actions" }, [updateStoreMenu, updateZipMenu, updateDismissMenu])
+    ]);
     const menu = el("div", {
       id: "xvt-app-menu", class: "xvt-float-panel xvt-app-menu", hidden: "",
       role: "menu", "aria-label": "X Video Tube menu"
     }, [
+      updateMenuNote,
       el("div", { class: "xvt-menu-tip-wrap" }, [
         el("div", { class: "xvt-menu-tip-note", text: "Enjoying X Video Tube?" }),
         tip
@@ -1168,6 +1328,23 @@
     ]);
 
     gridMenuBtn = menuButton();
+    updateBannerText = el("span", { class: "xvt-update-text", text: "" });
+    const updateStore = el("a", {
+      class: "xvt-update-link", href: UPDATE_STORE_URL, target: "_blank", rel: "noopener noreferrer", text: "Chrome Web Store"
+    });
+    const updateZip = el("a", {
+      class: "xvt-update-link", href: UPDATE_ZIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Download zip"
+    });
+    const updateDismiss = el("button", {
+      class: "xvt-update-dismiss", type: "button", text: "Dismiss", "aria-label": "Dismiss update notice"
+    });
+    updateDismiss.addEventListener("click", () => dismissUpdateNotice());
+    updateBanner = el("div", { class: "xvt-update", hidden: "", role: "status" }, [
+      updateBannerText,
+      updateStore,
+      updateZip,
+      updateDismiss
+    ]);
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       searchForm,
@@ -1229,7 +1406,8 @@
     bookmarksArrow = el("span", { class: "xvt-bookmarks-arrow", "aria-hidden": "true", text: "▾" });
     bookmarksToggle = el("button", {
       class: "xvt-chip xvt-bookmarks-toggle", type: "button",
-      "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list"
+      "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list",
+      title: bookmarksToggleTip(true), "aria-label": bookmarksToggleTip(true)
     }, [el("span", { text: "Bookmarks" }), bookmarksArrow]);
     bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
     bookmarksLeft = el("button", {
@@ -1294,7 +1472,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, statusRow, subbar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -2410,7 +2588,10 @@
     }
   }
 
-  function startPlayAll(shuffle) {
+  async function startPlayAll(shuffle) {
+    if (xFolderView && bookmarkCursor) {
+      try { await continueBookmarkPages(); } catch { /* ignore */ }
+    }
     const plan = playAllPlan(currentPlayList(), { shuffle, seed: Date.now() });
     if (!plan.playAll) return;
     playAll = true;
@@ -3446,12 +3627,15 @@
     if (!bookmarksSection || !bookmarksToggle || !bookmarksArrow) return;
     bookmarksSection.classList.toggle("xvt-collapsed", bookmarksCollapsed);
     bookmarksToggle.setAttribute("aria-expanded", bookmarksCollapsed ? "false" : "true");
+    const tip = bookmarksToggleTip(!bookmarksCollapsed);
+    bookmarksToggle.title = tip;
+    bookmarksToggle.setAttribute("aria-label", tip);
     bookmarksArrow.textContent = bookmarksCollapsed ? "▸" : "▾";
   }
 
   function toggleBookmarksCollapsed() {
     setBookmarksCollapsed(!bookmarksCollapsed);
-    chrome.storage.local.set({ xvtBookmarksCollapsed: bookmarksCollapsed });
+    chrome.storage.local.set({ xvt_bookmark_folders_open: !bookmarksCollapsed });
   }
 
   function syncMoveBanner() {
@@ -3499,21 +3683,11 @@
   }
 
   function bookmarkChip(label, selected, onClick, mark) {
-    const kids = [];
-    if (mark === "accent") {
-      kids.push(el("span", { class: "xvt-folder-dot xvt-folder-dot-accent", "aria-hidden": "true" }));
-    } else if (mark) {
-      const dot = el("span", { class: "xvt-folder-dot", "aria-hidden": "true" });
-      dot.style.background = mark;
-      kids.push(dot);
-    }
-    kids.push(el("span", { text: label }));
     const chip = el("button", {
-      class: "xvt-chip xvt-bookmark-chip" + (selected ? " xvt-chip-active" : ""),
+      class: "xvt-chip xvt-bookmark-chip" + (mark === "folder" ? " xvt-folder-chip" : "") + (selected ? " xvt-chip-active" : ""),
       type: "button",
       title: label
-    }, kids);
-    if (mark && mark !== "accent") chip.style.borderColor = mark;
+    }, [el("span", { text: label })]);
     chip.addEventListener("click", (e) => {
       if (bookmarksList && bookmarksList.dataset.xvtDragged === "1") {
         delete bookmarksList.dataset.xvtDragged;
@@ -3578,37 +3752,77 @@
     syncCardActions();
   }
 
-  async function loadBookmarkVideos(kind, folderId) {
-    const videos = [];
-    const seen = new Set();
-    let cursor = "";
-    for (let page = 0; page < 4; page++) {
-      const variables = kind === "folder"
-        ? { bookmark_collection_id: folderId, count: 40, includePromotedContent: false }
-        : { count: 40, includePromotedContent: false };
-      if (cursor) variables.cursor = cursor;
-      const op = kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks";
-      const res = await gql(op, variables, "GET");
-      const plan = xFolderAccessPlan(res);
-      if (res.httpStatus === 404 || res.httpStatus === 422 || plan.reason === "endpoint") {
-        if (plan.log) logXFolderFallback(plan.reason || "endpoint");
-        leaveXFolders();
-        return;
-      }
-      const batch = bookmarkVideosFromTimeline(res.body);
-      for (const video of batch) {
-        if (seen.has(video.id)) continue;
-        seen.add(video.id);
-        videos.push(video);
-      }
-      const next = nextTimelineCursor(res.body);
-      if (!next || next === cursor) break;
-      cursor = next;
+  function bookmarkRequest(kind, folderId, cursor) {
+    const variables = kind === "folder"
+      ? { bookmark_collection_id: folderId, count: 20, includePromotedContent: false }
+      : { count: 20, includePromotedContent: false };
+    if (cursor) variables.cursor = cursor;
+    const op = kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks";
+    return gql(op, variables, "GET");
+  }
+
+  function appendBookmarkPage(body, prevCursor) {
+    const seen = new Set(xFolderVideos.map((video) => video.id));
+    for (const video of bookmarkVideosFromTimeline(body)) {
+      if (!video || seen.has(video.id)) continue;
+      seen.add(video.id);
+      xFolderVideos.push(video);
     }
-    if (xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
-    xFolderVideos = videos;
+    const next = nextBookmarkCursor(body);
+    bookmarkCursor = next && next !== prevCursor ? next : "";
     savedSig = "";
     renderXFolderGrid();
+  }
+
+  function continueBookmarkPages() {
+    if (bookmarkLoading) return bookmarkLoading;
+    if (!bookmarkCursor || !xFolderView) return Promise.resolve();
+    const token = bookmarkLoadToken;
+    const kind = xFolderView;
+    const folderId = xFolderId;
+    bookmarkLoading = (async () => {
+      let pages = 0;
+      while (bookmarkCursor && pages < 30) {
+        if (token !== bookmarkLoadToken || xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
+        const prev = bookmarkCursor;
+        let res = null;
+        try { res = await bookmarkRequest(kind, folderId, prev); } catch { res = null; }
+        if (token !== bookmarkLoadToken) return;
+        if (!res || res.httpStatus === 404 || res.httpStatus === 422 || res.httpStatus >= 500 || res.httpStatus === 0) {
+          bookmarkCursor = "";
+          return;
+        }
+        appendBookmarkPage(res.body, prev);
+        pages++;
+      }
+    })();
+    const pending = bookmarkLoading;
+    pending.finally(() => { if (bookmarkLoading === pending) bookmarkLoading = null; });
+    return pending;
+  }
+
+  async function loadBookmarkVideos(kind, folderId) {
+    const token = ++bookmarkLoadToken;
+    bookmarkCursor = "";
+    bookmarkLoading = null;
+    let res = null;
+    try { res = await bookmarkRequest(kind, folderId, ""); } catch { res = null; }
+    if (token !== bookmarkLoadToken || xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
+    if (!res || res.httpStatus === 404 || res.httpStatus === 422) {
+      if (res && (res.httpStatus === 404 || res.httpStatus === 422)) {
+        logXFolderFallback("endpoint");
+        leaveXFolders();
+      } else {
+        xFolderVideos = [];
+        savedSig = "";
+        renderXFolderGrid();
+      }
+      return;
+    }
+    xFolderVideos = [];
+    appendBookmarkPage(res.body, "");
+    if (token !== bookmarkLoadToken) return;
+    await continueBookmarkPages();
   }
 
   function openBookmarkList(kind, folderId) {
@@ -3636,6 +3850,9 @@
   }
 
   function leaveXFolders() {
+    bookmarkLoadToken++;
+    bookmarkCursor = "";
+    bookmarkLoading = null;
     xFolderMode = false;
     xFolders = [];
     xFolderView = "";
@@ -5144,6 +5361,10 @@
   function onGridScroll(e) {
     const w = e.target;
     if (!w || harvesting || !enabled || mode !== "grid") return;
+    if (xFolderView) {
+      if (bookmarkCursor && w.scrollTop + w.clientHeight >= w.scrollHeight - 240) continueBookmarkPages();
+      return;
+    }
     if (w.scrollHeight <= w.clientHeight + 1) return; // nothing to scroll yet
     if (w.scrollTop + w.clientHeight >= w.scrollHeight - 200) {
       if (onGridScroll.cooldown) return;
@@ -5183,6 +5404,107 @@
     if (!currentStatusId()) scheduleAutoFill(2500);
   }
 
+  function applyUpdateNotice(plan) {
+    const show = !!(plan && plan.show);
+    const text = plan && plan.text || "";
+    if (updateBanner) updateBanner.hidden = !show;
+    if (updateMenuNote) updateMenuNote.hidden = !show;
+    if (updateBannerText) updateBannerText.textContent = text;
+    if (updateMenuText) updateMenuText.textContent = text;
+    for (const btn of [gridMenuBtn, watchMenuBtn]) {
+      if (btn) btn.classList.toggle("xvt-update-pending", show);
+    }
+  }
+
+  function dismissUpdateNotice() {
+    if (!updateRemote) {
+      applyUpdateNotice({ show: false, text: "" });
+      return;
+    }
+    try { chrome.storage.local.set({ xvtUpdateDismissed: updateRemote }); } catch { /* ignore */ }
+    applyUpdateNotice({ show: false, text: "" });
+  }
+
+  function extensionManifest() {
+    try {
+      const getManifest = chrome.runtime.getManifest;
+      return typeof getManifest === "function" ? getManifest() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function readManualInstall() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (manual) => { if (!settled) { settled = true; resolve(!!manual); } };
+      const manifest = extensionManifest();
+      const updateUrl = manifest && manifest.update_url || "";
+      if (typeof window !== "undefined" && window.xvtDesktop) { finish(false); return; }
+      let getSelf = null;
+      try { getSelf = chrome.management.getSelf; } catch { getSelf = null; }
+      if (typeof getSelf !== "function") {
+        finish(manualInstallPlan({ updateUrl: updateUrl }));
+        return;
+      }
+      try {
+        const pending = getSelf((info) => {
+          if (!info || !info.installType) finish(manualInstallPlan({ updateUrl: updateUrl }));
+          else finish(manualInstallPlan({ installType: info.installType, updateUrl: updateUrl }));
+        });
+        if (pending && typeof pending.then === "function") {
+          pending.then((info) => finish(manualInstallPlan({ installType: info && info.installType, updateUrl: updateUrl })))
+            .catch(() => finish(manualInstallPlan({ updateUrl: updateUrl })));
+        }
+      } catch {
+        finish(manualInstallPlan({ updateUrl: updateUrl }));
+      }
+    });
+  }
+
+  async function fetchRemoteVersion() {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+    try {
+      const res = await fetch(UPDATE_MANIFEST_URL, ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" });
+      if (!res || !res.ok) return "";
+      return versionFromManifestText(await res.text());
+    } catch {
+      return "";
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async function checkExtensionUpdate(stored) {
+    try {
+      const saved = stored || {};
+      const manual = await readManualInstall();
+      const runningManifest = extensionManifest();
+      const running = runningManifest && runningManifest.version || "";
+      const remote = String(saved.xvtUpdateRemote || "");
+      const dismissed = String(saved.xvtUpdateDismissed || "");
+      updateRemote = remote;
+      applyUpdateNotice(updateNoticePlan({
+        manual: manual,
+        remoteVersion: remote,
+        runningVersion: running,
+        dismissedVersion: dismissed
+      }));
+      if (!shouldCheckForUpdate({ manual: manual, checkedAt: Number(saved.xvtUpdateCheckedAt) || 0, now: Date.now() })) return;
+      const latest = await fetchRemoteVersion();
+      if (!latest) return;
+      updateRemote = latest;
+      try { chrome.storage.local.set({ xvtUpdateCheckedAt: Date.now(), xvtUpdateRemote: latest }); } catch { /* ignore */ }
+      applyUpdateNotice(updateNoticePlan({
+        manual: manual,
+        remoteVersion: latest,
+        runningVersion: running,
+        dismissedVersion: dismissed
+      }));
+    } catch { /* ignore */ }
+  }
+
   // ---------------------------------------------------------------- init
   function init() {
     buildUI();
@@ -5195,13 +5517,18 @@
       xvtAutoplay: true,
       xvtSleepChoice: "off",
       xvtBookmarksCollapsed: false,
-      xvtXFolderBanner: ""
+      xvt_bookmark_folders_open: null,
+      xvtXFolderBanner: "",
+      xvtUpdateCheckedAt: 0,
+      xvtUpdateRemote: "",
+      xvtUpdateDismissed: ""
     }, (s) => {
       enabled = s.xvtEnabled !== false;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
-      bookmarksCollapsed = bookmarksCollapsedPlan(s.xvtBookmarksCollapsed);
+      bookmarksCollapsed = !bookmarkFoldersOpenPlan(s.xvt_bookmark_folders_open, s.xvtBookmarksCollapsed);
+      checkExtensionUpdate(s);
       xFolderBanner = String(s.xvtXFolderBanner || "");
       refreshXFolders();
       const handed = takeSleepHandoff();

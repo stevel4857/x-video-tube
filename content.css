@@ -85,6 +85,46 @@
 }
 .xvt-menu-btn:hover, .xvt-menu-btn[aria-expanded="true"] { background: var(--xvt-hover); }
 .xvt-menu-glyph { font-size: 20px; line-height: 1; }
+.xvt-menu-btn { position: relative; }
+.xvt-update-badge {
+  display: none;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--xvt-accent);
+}
+.xvt-menu-btn.xvt-update-pending .xvt-update-badge { display: block; }
+.xvt-update, .xvt-update-menu {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 16px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--xvt-border);
+  border-radius: 10px;
+  background: var(--xvt-surface);
+  color: var(--xvt-text);
+  font-size: 13px;
+}
+.xvt-update[hidden], .xvt-update-menu[hidden] { display: none !important; }
+.xvt-update-menu { margin: 0 0 8px; }
+.xvt-update-text { margin: 0; }
+.xvt-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.xvt-update-link, .xvt-update-dismiss {
+  color: var(--xvt-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
 .xvt-status-row { display: none; flex: 0 0 auto; padding: 6px 12px 0; }
 .xvt-status-row:has(.xvt-harvest:not([hidden])) { display: flex; }
 .xvt-count {
@@ -1040,6 +1080,20 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   gap: 8px;
   border: 1px solid transparent;
 }
+.xvt-folder-chip {
+  background: #fde8e6;
+  color: #1a1a1a;
+  border: 1px solid #e52d27;
+  font-weight: 600;
+}
+.xvt-folder-chip:hover { background: #f8d0cc; color: #1a1a1a; }
+.xvt-folder-chip.xvt-chip-active,
+.xvt-folder-chip.xvt-chip-active:hover {
+  background: #d92722;
+  color: #ffffff;
+  border-color: #d92722;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9);
+}
 .xvt-bookmark-nudge {
   appearance: none;
   border: 1px solid #3a3a3a;
@@ -1060,13 +1114,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   gap: 8px;
   flex: 0 0 auto;
 }
-.xvt-folder-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-}
-.xvt-folder-dot-accent { background: var(--xvt-accent); }
 .xvt-bookmarks-banner {
   margin: 0;
   padding: 10px 12px;

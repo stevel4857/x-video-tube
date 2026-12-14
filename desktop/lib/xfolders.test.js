@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -214,14 +214,164 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.match(content, /if \(xFolderView\) return xFolderVideos\.slice\(\)/);
 });
 
-test("every folder chip uses the accent mark and the utility chips stay plain", () => {
-  assert.equal(api.folderChipMark("folder"), "accent");
+function contrast(fg, bg) {
+  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const lum = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return 0.2126 * lin((n >> 16) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
+  };
+  const hi = Math.max(lum(fg), lum(bg));
+  const lo = Math.min(lum(fg), lum(bg));
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+test("folder chips are tinted buttons and utility chips stay neutral", () => {
+  assert.equal(api.folderChipMark("folder"), "folder");
   assert.equal(api.folderChipMark("all"), "");
   assert.equal(api.folderChipMark("new"), "");
-  assert.match(content, /folderChipMark\("folder"\)/);
+  assert.match(content, /xvt-folder-chip/);
   assert.match(content, /folderChipMark\("all"\)/);
   assert.match(content, /folderChipMark\("new"\)/);
-  assert.match(content, /xvt-folder-dot xvt-folder-dot-accent/);
+  assert.doesNotMatch(content, /xvt-folder-dot/);
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
-  assert.match(css, /\.xvt-folder-dot-accent\s*\{\s*background:\s*var\(--xvt-accent\)/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*background:\s*#fde8e6/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#1a1a1a/);
+  assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border:\s*1px solid #e52d27/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#d92722/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#ffffff/);
+  assert.ok(contrast("#1a1a1a", "#fde8e6") >= 4.5);
+  assert.ok(contrast("#ffffff", "#d92722") >= 4.5);
+  assert.ok(contrast("#e52d27", "#0f0f0f") >= 3);
+  assert.ok(contrast("#e52d27", "#ffffff") >= 3);
+});
+
+test("the bookmarks row tooltip follows the saved open state", () => {
+  assert.equal(api.bookmarksToggleTip(true), "Click to hide");
+  assert.equal(api.bookmarksToggleTip(false), "Click to show folders");
+  assert.equal(api.bookmarkFoldersOpenPlan(undefined, undefined), true);
+  assert.equal(api.bookmarkFoldersOpenPlan(null, false), true);
+  assert.equal(api.bookmarkFoldersOpenPlan(false, true), false);
+  assert.equal(api.bookmarkFoldersOpenPlan(true, false), true);
+  assert.equal(api.bookmarkFoldersOpenPlan(null, true), false);
+  assert.match(content, /xvt_bookmark_folders_open/);
+  assert.match(content, /bookmarksToggle\.title = tip/);
+  assert.match(content, /setAttribute\("aria-label", tip\)/);
+});
+
+function bookmarkEntry(result) {
+  return { content: { itemContent: { tweet_results: { result } } } };
+}
+
+function videoTweet(id, handle) {
+  return {
+    rest_id: id,
+    legacy: {
+      full_text: "video " + id,
+      extended_entities: {
+        media: [{ type: "video", media_url_https: "https://pbs.twimg.com/" + id + ".jpg", video_info: { duration_millis: 2000 } }]
+      }
+    },
+    core: { user_results: { result: { legacy: { screen_name: handle, name: handle } } } }
+  };
+}
+
+test("All Bookmarks follows cursors across pages and keeps every video", () => {
+  const page1 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              bookmarkEntry(videoTweet("111", "ada")),
+              {
+                content: {
+                  items: [{
+                    item: {
+                      itemContent: {
+                        tweet_results: {
+                          result: { __typename: "TweetWithVisibilityResults", tweet: videoTweet("222", "bea") }
+                        }
+                      }
+                    }
+                  }]
+                }
+              },
+              { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", itemContent: { value: "page-2" } } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page2 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            entries: [
+              bookmarkEntry(videoTweet("111", "ada")),
+              bookmarkEntry(videoTweet("333", "cy")),
+              { content: { cursorType: "Bottom", value: "page-3" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page3 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{ entries: [bookmarkEntry(videoTweet("444", "dee"))] }]
+        }
+      }
+    }
+  };
+  assert.equal(api.nextBookmarkCursor(page1), "page-2");
+  assert.equal(api.nextBookmarkCursor(page2), "page-3");
+  assert.equal(api.nextBookmarkCursor(page3), "");
+  const videos = api.followBookmarkPages(page1, { "page-2": page2, "page-3": page3 });
+  assert.deepEqual(videos.map((item) => item.id), ["111", "222", "333", "444"]);
+  assert.match(content, /continueBookmarkPages\(/);
+  assert.match(content, /if \(xFolderView && bookmarkCursor\)/);
+});
+
+test("manual installs can see a newer version and store installs stay quiet", () => {
+  assert.equal(api.manualInstallPlan({ installType: "development", updateUrl: "" }), true);
+  assert.equal(api.manualInstallPlan({ installType: "normal", updateUrl: "https://clients2.google.com/service/update2/crx" }), false);
+  assert.equal(api.manualInstallPlan({ installType: "normal", updateUrl: "" }), false);
+  assert.equal(api.manualInstallPlan({ updateUrl: "" }), true);
+  assert.equal(api.manualInstallPlan({ updateUrl: "https://clients2.google.com/service/update2/crx" }), false);
+  assert.equal(api.manualInstallPlan({ desktop: true, updateUrl: "" }), false);
+  assert.equal(api.shouldCheckForUpdate({ manual: true, checkedAt: 0, now: 10 }), true);
+  assert.equal(api.shouldCheckForUpdate({ manual: true, checkedAt: 1_000, now: 1_000 + api.UPDATE_CHECK_MS - 1 }), false);
+  assert.equal(api.shouldCheckForUpdate({ manual: false, checkedAt: 0, now: 10 }), false);
+  assert.equal(api.versionFromManifestText('{"version":"1.6.0"}'), "1.6.0");
+  assert.equal(api.versionFromManifestText("nope"), "");
+  const show = api.updateNoticePlan({
+    manual: true, remoteVersion: "1.6.0", runningVersion: "1.5.1", dismissedVersion: ""
+  });
+  assert.equal(show.show, true);
+  assert.equal(show.text, "New version 1.6.0 available");
+  assert.equal(api.updateNoticePlan({
+    manual: true, remoteVersion: "1.6.0", runningVersion: "1.5.1", dismissedVersion: "1.6.0"
+  }).show, false);
+  assert.equal(api.updateNoticePlan({
+    manual: true, remoteVersion: "1.6.1", runningVersion: "1.5.1", dismissedVersion: "1.6.0"
+  }).show, true);
+  assert.equal(api.updateNoticePlan({
+    manual: false, remoteVersion: "9.0.0", runningVersion: "1.5.1", dismissedVersion: ""
+  }).show, false);
+  assert.equal(api.isNewerVersion("1.5.1", "1.5.1"), false);
+  assert.equal(api.isNewerVersion("1.10.0", "1.9.0"), true);
+  const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
+  assert.deepEqual(manifest.permissions, ["storage"]);
+  assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
+  assert.equal(manifest.version, "1.5.1");
+  assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
+  assert.match(content, /text: "Chrome Web Store"/);
+  assert.match(content, /text: "Download zip"/);
+  assert.equal(api.UPDATE_ZIP_URL, "https://steveknowsweb.com/downloads/x-video-tube-latest.zip");
+  assert.match(api.UPDATE_STORE_URL, /chromewebstore\.google\.com\/detail\/x-video-tube\//);
 });

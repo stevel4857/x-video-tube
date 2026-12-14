@@ -93,6 +93,8 @@ function lookup(root, dotted) {
 test("fallback shim covers every chrome.* API content.js calls, even when window.chrome has no storage", async () => {
   const refs = chromeRefs(CONTENT_JS);
   assert.deepEqual(refs, [
+    "chrome.management.getSelf",
+    "chrome.runtime.getManifest",
     "chrome.runtime.onMessage.addListener",
     "chrome.storage.local.get",
     "chrome.storage.local.set",
