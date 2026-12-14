@@ -1292,6 +1292,45 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-studio-date, .xvt-studio-rate { margin: 0; color: #aaa; font-size: 13px; }
 .xvt-studio-metrics { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 13px; }
 .xvt-studio-link { color: #e52d27; font-weight: 600; font-size: 13px; }
+.xvt-studio-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xvt-studio-trash {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #f1f1f1;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.xvt-studio-trash:hover { background: rgba(229, 45, 39, 0.18); color: #e52d27; }
+.xvt-studio-trash svg { width: 18px; height: 18px; fill: currentColor; }
+.xvt-studio-error { margin: 0; color: #ff8a84; }
+.xvt-studio-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  padding: 16px;
+}
+.xvt-studio-confirm {
+  background: #212121;
+  color: #f1f1f1;
+  border-radius: 12px;
+  padding: 16px;
+  max-width: 380px;
+  width: 100%;
+}
+.xvt-studio-confirm p { margin: 0 0 14px; line-height: 1.4; }
+.xvt-studio-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.xvt-studio-delete-confirm, .xvt-studio-delete-confirm:hover { background: #e52d27; color: #fff; }
 .xvt-studio-cover {
   border: 1px solid #3a3a3a;
   border-radius: 12px;

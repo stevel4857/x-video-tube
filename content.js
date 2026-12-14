@@ -1414,6 +1414,40 @@
       hourCount: hourCounts[hour]
     };
   }
+
+  function studioCanDelete(video, handle) {
+    const mine = String(handle || "").replace(/^@+/, "").toLowerCase();
+    const author = String(video && video.handle || "").replace(/^@+/, "").toLowerCase();
+    if (!mine || !author || mine !== author) return false;
+    return /^\d{1,30}$/.test(String(video && video.id || ""));
+  }
+
+  function deleteTweetPlan(id) {
+    return {
+      operation: "DeleteTweet",
+      method: "POST",
+      variables: { tweet_id: String(id || "").trim(), dark_request: false }
+    };
+  }
+
+  function deleteTweetResult(response) {
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    if (!(body && body.data && body.data.delete_tweet)) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    return { ok: true, error: "" };
+  }
+
+  function studioWithoutVideo(videos, id) {
+    const key = String(id || "");
+    return (videos || []).filter((video) => video && String(video.id) !== key);
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -1529,6 +1563,7 @@
   let studioName = "";
   let studioStatus = "loading";
   let studioError = "";
+  let studioDeleteError = "";
   let studioSortKey = "date";
   let studioPage = 1;
   let studioPageSize = 30;
@@ -3939,6 +3974,7 @@
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
     UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
+    DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"]
   };
@@ -5549,6 +5585,62 @@
     ]);
   }
 
+  function studioDeleteButton(video) {
+    const btn = el("button", {
+      class: "xvt-studio-trash", type: "button",
+      title: "Delete video", "aria-label": "Delete video"
+    }, [svg(["M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"])]);
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+    btn.addEventListener("click", (e) => { stop(e); confirmDeleteStudio(video); });
+    btn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") stop(e); });
+    return btn;
+  }
+
+  function confirmDeleteStudio(video) {
+    if (!studioRoot || !studioCanDelete(video, studioHandle)) return;
+    const existing = studioRoot.querySelector(".xvt-studio-confirm-backdrop");
+    if (existing) existing.remove();
+    const cancel = el("button", { class: "xvt-btn", type: "button", text: "Cancel" });
+    const ok = el("button", { class: "xvt-btn xvt-studio-delete-confirm", type: "button", text: "Delete" });
+    const dialog = el("div", {
+      class: "xvt-studio-confirm", role: "dialog", "aria-modal": "true",
+      "aria-label": "Delete this post"
+    }, [
+      el("p", { text: "Delete this post? This removes it from X permanently." }),
+      el("div", { class: "xvt-studio-confirm-actions" }, [cancel, ok])
+    ]);
+    const backdrop = el("div", { class: "xvt-studio-confirm-backdrop" }, [dialog]);
+    const close = () => backdrop.remove();
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      deleteStudioVideo(video);
+    });
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); }
+    });
+    studioRoot.append(backdrop);
+    cancel.focus();
+  }
+
+  async function deleteStudioVideo(video) {
+    if (!studioCanDelete(video, studioHandle)) return;
+    const plan = deleteTweetPlan(video.id);
+    let res = null;
+    try { res = await gql(plan.operation, plan.variables, plan.method); }
+    catch { res = { httpStatus: 0, body: null }; }
+    const result = deleteTweetResult(res);
+    if (!result.ok) {
+      studioDeleteError = result.error || "Could not delete that post.";
+      renderCreatorStudio();
+      return;
+    }
+    studioDeleteError = "";
+    studioVideos = studioWithoutVideo(studioVideos, video.id);
+    renderCreatorStudio();
+  }
+
   function studioCard(video, featured) {
     const thumb = el("img", {
       class: "xvt-studio-thumb", alt: "", referrerpolicy: "no-referrer"
@@ -5579,7 +5671,7 @@
         el("p", { class: "xvt-studio-date", text: video.date || "" }),
         el("div", { class: "xvt-studio-metrics" }, stats),
         el("p", { class: "xvt-studio-rate", text: "Engagement " + formatStudioRate(video.engagementRate) }),
-        link
+        el("div", { class: "xvt-studio-actions" }, [link, studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null])
       ])
     ]);
     const play = () => {
@@ -5707,6 +5799,7 @@
     prev.addEventListener("click", () => { if (plan.hasPrev) { studioPage -= 1; renderCreatorStudio(); } });
     next.addEventListener("click", () => { if (plan.hasNext) { studioPage += 1; renderCreatorStudio(); } });
     return el("div", { class: "xvt-studio-panel" }, [
+      studioDeleteError ? el("p", { class: "xvt-studio-error", text: studioDeleteError }) : null,
       el("div", { class: "xvt-studio-sort-row" }, [
         el("span", { text: "Sort" }),
         sort,
@@ -5814,6 +5907,7 @@
     studioPage = 1;
     studioStatus = "loading";
     studioError = "";
+    studioDeleteError = "";
     studioVideos = [];
     renderCreatorStudio();
     const handle = detectMyHandle();
