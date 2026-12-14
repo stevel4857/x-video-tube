@@ -1,5 +1,10 @@
 // X Video Tube - background service worker.
 // Sets the default (Video Mode ON) on first install and relays the Alt+V shortcut.
+// Firefox also runs this file. It exposes browser.* and usually chrome.*.
+
+if (typeof globalThis.chrome === "undefined" && typeof globalThis.browser !== "undefined") {
+  globalThis.chrome = globalThis.browser;
+}
 
 const DEFAULTS = { xvtEnabled: true, xvtDefaultApplied: false };
 

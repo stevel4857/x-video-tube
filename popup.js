@@ -1,6 +1,9 @@
 // X Video Tube - popup: Video Mode toggle + quick video search.
 (() => {
   "use strict";
+  if (typeof globalThis.chrome === "undefined" && typeof globalThis.browser !== "undefined") {
+    globalThis.chrome = globalThis.browser;
+  }
   const toggle = document.getElementById("toggle");
   const state = document.getElementById("state");
   const form = document.getElementById("search-form");

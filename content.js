@@ -18,6 +18,12 @@
 (() => {
   "use strict";
 
+  // Firefox's WebExtension API is browser.*. Current Firefox also provides
+  // chrome.* with callbacks. Fill chrome only when it is missing.
+  if (typeof globalThis.chrome === "undefined" && typeof globalThis.browser !== "undefined") {
+    globalThis.chrome = globalThis.browser;
+  }
+
   if (window.__xvtLoaded) return;
   window.__xvtLoaded = true;
 
