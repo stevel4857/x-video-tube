@@ -30,7 +30,7 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
         val manifest = File(repoRoot, "manifest.json").readText()
-        assertTrue(manifest.contains("\"version\": \"1.5.1\""))
+        assertTrue(manifest.contains("\"version\": \"1.6.0\""))
     }
 
     @Test

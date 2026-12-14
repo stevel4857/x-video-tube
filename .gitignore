@@ -17,6 +17,8 @@ desktop.ini
 node_modules/
 desktop/dist/
 desktop/build/
+/chrome-edge/
+/firefox/
 
 # Android
 android/.gradle/

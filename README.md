@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.5.1**
+Current version: **1.6.0**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -14,9 +14,9 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.5.1 (Play All, Shuffle, the sleep timer, the red and gray Autoplay toggle, and the Suggestions and bugs and Website menu items).
+Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.6.0 (Play All, Shuffle, the sleep timer, the red and gray Autoplay toggle, and the Suggestions and bugs and Website menu items).
 
-- **Chrome and Edge**: extension version **1.5.1**. Unzip it and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Chrome and Edge**: extension version **1.6.0**. Unzip `x-video-tube-chrome-edge-1.6.0.zip` and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
 - **Windows installer**: [X-Video-Tube-Setup-1.5.4.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-Setup-1.5.4.exe) on the [v1.5.4 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.5.4-desktop).
 - **Windows portable**: [X-Video-Tube-1.5.4-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-1.5.4-portable.exe) on that same release.
 - **macOS**: [X-Video-Tube-1.5.4.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.5.4-desktop/X-Video-Tube-1.5.4.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
