@@ -1,5 +1,5 @@
 // Syntax-check the desktop shell, run unit tests, and confirm the extension
-// manifest at the repo root is still MV3 1.5.0. The desktop package has its
+// manifest at the repo root is still MV3 1.5.1. The desktop package has its
 // own version because desktop releases are tagged separately from the extension.
 const { spawnSync } = require("child_process");
 const crypto = require("crypto");
@@ -39,7 +39,8 @@ if (tests.status !== 0) fail("Unit tests failed");
 
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, "manifest.json"), "utf8"));
 if (manifest.manifest_version !== 3) fail("manifest.json is not MV3");
-if (manifest.version !== "1.5.0") fail("manifest.json version changed: " + manifest.version);
+if (manifest.version !== "1.5.1") fail("manifest.json version changed: " + manifest.version);
+if (manifest.homepage_url !== "https://usemorphx.com") fail("manifest.json homepage_url changed: " + manifest.homepage_url);
 if (!manifest.content_scripts || manifest.content_scripts[0].js[0] !== "content.js") fail("content script entry changed");
 if (manifest.content_scripts[0].css[0] !== "content.css") fail("content css entry changed");
 const perms = manifest.permissions || [];

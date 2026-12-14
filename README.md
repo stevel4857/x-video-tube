@@ -2,9 +2,11 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.5.0**
+Current version: **1.5.1**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
+
+MorphX is the future brand name. The website is [usemorphx.com](https://usemorphx.com). It is not live yet.
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
@@ -20,6 +22,8 @@ Everything is on the [latest GitHub Release](https://github.com/stevel4857/x-vid
 - **macOS** — `X-Video-Tube-<version>.dmg`
 - **Linux** — `X-Video-Tube-<version>.AppImage`
 - **Android** — `X-Video-Tube-<version>.apk`
+
+The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
 
 Open the release page and download the file for your platform. Notes for SmartScreen, macOS, and sideloading the APK are in the Desktop and Android sections below.
 

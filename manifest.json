@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "X Video Tube",
-  "version": "1.5.0",
+  "version": "1.5.1",
+  "homepage_url": "https://usemorphx.com",
   "description": "Turns x.com into a YouTube-style, video-only viewer with a one-click toggle.",
   "icons": {
     "16": "icons/icon16.png",

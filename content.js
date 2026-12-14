@@ -681,6 +681,14 @@
       target: "_blank", rel: "noopener", text: "Suggestions & bugs"
     });
     feedback.addEventListener("click", () => closeAppMenu());
+    const website = el("a", {
+      class: "xvt-menu-item", role: "menuitem",
+      href: "https://usemorphx.com",
+      target: "_blank", rel: "noopener",
+      title: "MorphX website",
+      text: "Website"
+    });
+    website.addEventListener("click", () => closeAppMenu());
     const importInput = el("input", {
       class: "xvt-saved-file", type: "file", accept: "application/json,.json",
       hidden: "", "aria-label": "Import saved categories JSON"
@@ -705,6 +713,7 @@
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
       feedback,
+      website,
       loadMoreBtn,
       countBadge,
       el("div", { class: "xvt-menu-sep", "aria-hidden": "true" }),

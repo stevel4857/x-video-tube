@@ -33,7 +33,7 @@ body:
     id: extension-version
     attributes:
       label: Extension version
-      description: The version shown on chrome://extensions. The store build is 1.5.0.
-      placeholder: "1.5.0"
+      description: The version shown on chrome://extensions.
+      placeholder: "1.5.1"
     validations:
       required: true
