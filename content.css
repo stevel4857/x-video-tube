@@ -1211,7 +1211,50 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   border-radius: 4px 4px 0 0;
   min-height: 4px;
 }
-.xvt-studio-sort-row { display: flex; align-items: center; gap: 8px; }
+.xvt-studio-tabs { display: flex; gap: 8px; }
+.xvt-studio-tab {
+  appearance: none;
+  border: 1px solid #303030;
+  background: #272727;
+  color: #f1f1f1;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.xvt-studio-tab-on { background: #e52d27; border-color: #e52d27; color: #fff; }
+.xvt-studio-panel { display: flex; flex-direction: column; gap: 14px; }
+.xvt-studio-sort-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.xvt-studio-page-btn {
+  appearance: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid #3a3a3a;
+  background: #272727;
+  color: #f1f1f1;
+  cursor: pointer;
+  font: inherit;
+}
+.xvt-studio-page-btn:disabled { opacity: 0.4; cursor: default; }
+.xvt-studio-page-label { color: #aaa; font-size: 13px; min-width: 7em; }
+.xvt-studio-bar-label { font-size: 10px; color: #aaa; text-align: center; white-space: nowrap; }
+.xvt-studio-top { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.xvt-studio-top li { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.xvt-studio-top-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  color: #f1f1f1;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.xvt-studio-break { display: flex; flex-direction: column; gap: 8px; }
+.xvt-studio-break-row { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; }
 .xvt-studio-sort {
   background: #272727;
   color: #f1f1f1;

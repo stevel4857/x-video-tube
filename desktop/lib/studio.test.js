@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime };"
   )();
 }
 
@@ -154,4 +154,77 @@ test("studio profile reads followers and the screen has no invented cover number
   assert.equal((content.match(/Coming with custom covers/g) || []).length >= 1, true);
   assert.doesNotMatch("Coming with custom covers", /\d/);
   assert.doesNotMatch("Cover click-through", /—/);
+  assert.match(content, /studioTabButton\("content", "Content"\)/);
+  assert.match(content, /studioTabButton\("analytics", "Analytics"\)/);
+  assert.match(content, /xvtStudioPageSize/);
+  assert.match(content, /xvtStudioTab/);
+});
+
+test("studio pages the full sorted list and builds analytics from every video", () => {
+  const videos = [];
+  for (let i = 0; i < 45; i++) {
+    const day = 1 + (i % 7);
+    videos.push({
+      id: String(1000 + i),
+      text: "video " + i,
+      time: Date.parse("2026-06-" + String(day).padStart(2, "0") + "T" + String(i % 24).padStart(2, "0") + ":00:00Z"),
+      date: "Jun " + day + ", 2026",
+      views: i + 1,
+      likes: i % 5,
+      reposts: 1,
+      replies: 0,
+      quotes: 0,
+      bookmarks: 0,
+      engagementRate: (i % 5 + 1) / (i + 1)
+    });
+  }
+  assert.equal(api.studioRowsPlan(undefined), 30);
+  assert.equal(api.studioRowsPlan("10"), 10);
+  assert.equal(api.studioRowsPlan(50), 50);
+  assert.equal(api.studioRowsPlan(12), 30);
+  assert.equal(api.studioTabPlan("analytics"), "analytics");
+  assert.equal(api.studioTabPlan("nope"), "content");
+
+  const sorted = api.studioSort(videos, "views");
+  const first = api.studioPagePlan(sorted.length, 1, 30);
+  assert.equal(first.label, "1-30 of 45");
+  assert.equal(first.hasPrev, false);
+  assert.equal(first.hasNext, true);
+  assert.equal(sorted[first.startIndex].id, sorted[0].id);
+  assert.equal(sorted[0].views, 45);
+  const second = api.studioPagePlan(sorted.length, 2, 30);
+  assert.equal(second.label, "31-45 of 45");
+  assert.equal(second.hasPrev, true);
+  assert.equal(second.hasNext, false);
+  assert.deepEqual(sorted.slice(second.startIndex, second.endIndex).map((video) => video.id), sorted.slice(30).map((video) => video.id));
+  assert.equal(api.studioPagePlan(0, 3, 30).label, "0 of 0");
+
+  const summary = api.studioSummary(videos, 12);
+  assert.equal(summary.videos, 45);
+  assert.equal(summary.views, videos.reduce((sum, video) => sum + video.views, 0));
+  const timeline = api.studioTimeline(videos);
+  assert.equal(timeline.length, 45);
+  assert.ok(timeline[0].time <= timeline[timeline.length - 1].time);
+  const top = api.studioTopVideos(videos, 5);
+  assert.equal(top.length, 5);
+  assert.equal(top[0].views, 45);
+  assert.ok(top[0].views >= top[4].views);
+  const breakdown = api.studioBreakdown(videos);
+  const shareSum = ["likes", "reposts", "replies", "quotes", "bookmarks"]
+    .reduce((sum, key) => sum + breakdown.shares[key], 0);
+  assert.ok(Math.abs(shareSum - 1) < 0.0001);
+  assert.equal(breakdown.totals.replies, 0);
+  const missing = api.studioBreakdown([{ likes: null, reposts: null, replies: null, quotes: null, bookmarks: null }]);
+  assert.equal(missing.totals.likes, null);
+  assert.equal(missing.shares.likes, null);
+  const best = api.studioBestTime(videos.slice(0, 2), 0);
+  assert.equal(best.enough, false);
+  const enough = api.studioBestTime([
+    { time: Date.parse("2026-06-03T20:00:00Z") },
+    { time: Date.parse("2026-06-10T20:00:00Z") },
+    { time: Date.parse("2026-06-17T09:00:00Z") }
+  ], 0);
+  assert.equal(enough.enough, true);
+  assert.equal(enough.day, "Wednesday");
+  assert.equal(enough.hour, "8 PM");
 });
