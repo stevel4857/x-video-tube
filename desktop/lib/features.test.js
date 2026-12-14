@@ -271,4 +271,6 @@ test("the download list keeps Chrome and Edge first", () => {
   const section = readme.slice(readme.indexOf("## Downloads"), readme.indexOf("## Desktop App"));
   const items = section.split("\n").filter((line) => line.startsWith("- "));
   assert.match(items[0], /Chrome and Edge/);
+  assert.match(items[1], /Firefox/);
+  assert.match(items[1], /about:debugging/);
 });
