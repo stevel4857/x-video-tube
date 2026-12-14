@@ -772,6 +772,23 @@
     return url.slice(0, 500);
   }
 
+  function snowflakeMs(id) {
+    try {
+      const n = BigInt(String(id || "0"));
+      if (n <= 0n) return 0;
+      return Number((n >> 22n) + 1288834974657n);
+    } catch {
+      return 0;
+    }
+  }
+
+  function tweetPostedAt(tweet) {
+    const legacy = tweet && tweet.legacy;
+    const parsed = Date.parse(String((legacy && legacy.created_at) || ""));
+    if (Number.isFinite(parsed)) return parsed;
+    return snowflakeMs(tweet && tweet.rest_id);
+  }
+
   function videoFromTweet(tweet) {
     const id = String(tweet.rest_id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
@@ -790,7 +807,8 @@
       poster: String(clip.media_url_https || ""),
       avatar: avatarOf(tweet),
       duration: formatMediaDuration(ms),
-      timeText: ""
+      timeText: "",
+      postedAt: tweetPostedAt(tweet)
     };
   }
 
@@ -1501,6 +1519,98 @@
     const key = String(id || "");
     return (videos || []).filter((video) => video && String(video.id) !== key);
   }
+
+  function unionBookmarkVideos(groups) {
+    const byId = new Map();
+    for (const group of groups || []) {
+      for (const video of (group && group.videos) || []) {
+        if (!video || !video.id || byId.has(String(video.id))) continue;
+        byId.set(String(video.id), video);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const at = Number(a && a.postedAt) || 0;
+      const bt = Number(b && b.postedAt) || 0;
+      if (at !== bt) return bt - at;
+      return 0;
+    });
+  }
+
+  async function bookmarkPool(items, limit, worker) {
+    const list = Array.isArray(items) ? items : [];
+    const cap = Math.max(1, Number(limit) || 1);
+    let next = 0;
+    let active = 0;
+    let peak = 0;
+    async function run() {
+      while (next < list.length) {
+        const item = list[next++];
+        active += 1;
+        if (active > peak) peak = active;
+        try { await worker(item); }
+        finally { active -= 1; }
+      }
+    }
+    const workers = Math.min(cap, list.length);
+    if (workers > 0) await Promise.all(Array.from({ length: workers }, () => run()));
+    return { peak };
+  }
+
+  function showRemoveBookmark(state) {
+    const id = String(state && state.id || "");
+    if (!/^\d{1,30}$/.test(id)) return false;
+    if (state.removed) return false;
+    if (state.view === "all" || state.view === "folder") return true;
+    return !!(state.inCache || state.bookmarked);
+  }
+
+  function removeBookmarkPlan(id) {
+    return { operation: "DeleteBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+  }
+
+  function createBookmarkPlan(id) {
+    return { operation: "CreateBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+  }
+
+  function bookmarkMutationResult(response, field) {
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) return { ok: false };
+    const data = body && body.data;
+    if (!data || typeof data !== "object" || data[field] == null) return { ok: false };
+    return { ok: true };
+  }
+
+  async function runBookmarkMutation(plan, transport) {
+    const response = await transport({
+      operation: plan.operation,
+      method: plan.method,
+      variables: plan.variables
+    });
+    const field = plan.operation === "CreateBookmark" ? "tweet_bookmark_put" : "tweet_bookmark_delete";
+    return bookmarkMutationResult(response, field);
+  }
+
+  function bookmarkCacheWithout(cache, id) {
+    const key = String(id || "");
+    const folders = {};
+    const source = (cache && cache.folders) || {};
+    for (const folderId of Object.keys(source)) {
+      folders[folderId] = (source[folderId] || []).filter((video) => video && String(video.id) !== key);
+    }
+    return {
+      timeline: ((cache && cache.timeline) || []).filter((video) => video && String(video.id) !== key),
+      folders
+    };
+  }
+
+  function bookmarkListAfterRemove(videos, id, result) {
+    if (!result || !result.ok) return videos || [];
+    const key = String(id || "");
+    return (videos || []).filter((video) => video && String(video.id) !== key);
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -1601,6 +1711,17 @@
   let bookmarkLoadToken = 0;
   let bookmarkSeenEntries = new Set();
   let bookmarkPagesFetched = 0;
+  let bookmarkCache = { timeline: null, folders: new Map() };
+  let bookmarkTimelinePending = null;
+  let bookmarksLoadNote = null;
+  let bookmarkToast = null;
+  let bookmarkToastText = null;
+  let bookmarkToastUndo = null;
+  let bookmarkToastTimer = null;
+  let bookmarkUndo = null;
+  const removedBookmarkIds = new Set();
+  let cardMenu = null;
+  let cardMenuAnchor = null;
   let updateBanner = null;
   let updateBannerText = null;
   let updateMenuNote = null;
@@ -1624,7 +1745,7 @@
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
-  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
+  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn;
 
   function menuButton() {
     const btn = el("button", {
@@ -1708,7 +1829,7 @@
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
       menuAction("Creator Studio", () => openCreatorStudio()),
-      menuAction("Save bookmarks debug file", () => saveBookmarksDebugFile()),
+      menuAction("Save debug file", () => saveBookmarksDebugFile()),
       feedback,
       website,
       loadMoreBtn,
@@ -1793,6 +1914,7 @@
     if (appMenuOpen) closeAppMenu();
     if (savedOpen) closeSavedPanel();
     if (sleepMenuOpen) closeSleepMenu();
+    closeCardMenu();
   }
 
   function updateSavedToggle() {
@@ -1978,6 +2100,7 @@
     bookmarksList.addEventListener("pointerup", endBookmarkDrag);
     bookmarksList.addEventListener("pointercancel", endBookmarkDrag);
     bookmarksBanner = el("div", { class: "xvt-bookmarks-banner", hidden: "" });
+    bookmarksLoadNote = el("div", { class: "xvt-bookmarks-load", hidden: "", "aria-live": "polite" });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
       bookmarksBanner,
       el("div", { class: "xvt-bookmarks-row" }, [
@@ -1986,7 +2109,8 @@
         bookmarksList,
         bookmarksRight,
         bookmarksActions
-      ])
+      ]),
+      bookmarksLoadNote
     ]);
     bookmarksSection._actions = bookmarksActions;
 
@@ -2129,7 +2253,16 @@
       "aria-pressed": "false", "aria-label": "Bookmark on X", title: "Bookmark on X"
     }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Bookmark on X" })]);
     watchBookmarkBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchBookmark(); });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn]);
+    watchRemoveBtn = el("button", {
+      id: "xvt-watch-remove", class: "xvt-watch-action xvt-watch-remove", type: "button", hidden: "",
+      "aria-label": "Remove bookmark", title: "Remove bookmark"
+    }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Remove bookmark" })]);
+    watchRemoveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = currentWatchItem();
+      if (item) removeKnownBookmark(item);
+    });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -2191,7 +2324,18 @@
 
     helpModal = buildHelpModal(searchInput, searchForm);
     appMenu = buildAppMenu();
-    document.documentElement.append(helpModal, appMenu, sleepMenu);
+    bookmarkToastText = el("span", { text: "" });
+    bookmarkToastUndo = el("button", { class: "xvt-toast-undo", type: "button", text: "Undo" });
+    bookmarkToastUndo.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const job = bookmarkUndo;
+      bookmarkUndo = null;
+      if (bookmarkToast) bookmarkToast.hidden = true;
+      if (bookmarkToastTimer) clearTimeout(bookmarkToastTimer);
+      if (job) job();
+    });
+    bookmarkToast = el("div", { id: "xvt-toast", role: "status", hidden: "" }, [bookmarkToastText, bookmarkToastUndo]);
+    document.documentElement.append(helpModal, appMenu, sleepMenu, bookmarkToast);
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
@@ -2643,7 +2787,15 @@
       title: "Bookmark on X", "aria-label": "Bookmark on X", "aria-pressed": "false"
     }, [iconBookmark()]);
     markBtn.addEventListener("click", (e) => { e.stopPropagation(); bookmarkItem(item); });
-    thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn]));
+    const moreBtn = el("button", {
+      class: "xvt-card-action xvt-card-more", type: "button", hidden: "",
+      title: "More actions", "aria-label": "More actions", "aria-haspopup": "menu"
+    }, [el("span", { class: "xvt-more-dots", text: "⋮", "aria-hidden": "true" })]);
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openCardMenu(moreBtn, item);
+    });
+    thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn, moreBtn]));
 
     const card = el("div", {
       class: "xvt-card" + (badge ? " xvt-card-featured" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
@@ -4030,7 +4182,9 @@
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
-    bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"]
+    bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
+    CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q"],
+    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"]
   };
   const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
   const X_GQL_FEATURES = {
@@ -4348,50 +4502,29 @@
 
   async function saveBookmarksDebugFile() {
     try { discoverXFolderOps(); } catch { /* ignore */ }
-    const seen = new Set();
-    const pages = [];
-    let cursor = "";
-    let stoppedBecause = "";
-    const maxPages = 31;
-    for (let page = 1; page <= maxPages; page++) {
-      const prevCursor = cursor;
-      const variables = bookmarkVariables(prevCursor);
-      let res = null;
-      try { res = await gql("Bookmarks", variables, "GET"); }
-      catch { res = { httpStatus: 0, body: null, operation: "Bookmarks", queryId: "", variables }; }
-      const part = readBookmarkPage(res && res.body);
-      let newEntries = 0;
-      for (const id of part.entryIds || []) {
-        if (!seen.has(id)) { seen.add(id); newEntries++; }
-      }
-      const summary = bookmarkPageLog(part, (part.videos || []).length, {
-        page,
-        httpStatus: res ? res.httpStatus : 0,
-        operation: "Bookmarks",
-        queryId: res && res.queryId || "",
-        variables
+    const timeline = await collectBookmarkSource("all", "", { rawLimit: 3 });
+    const folders = [];
+    await bookmarkPool(xFolders.slice(), 3, async (folder) => {
+      const result = await collectBookmarkSource("folder", folder.id, { rawLimit: 0 });
+      folders.push({
+        id: folder.id,
+        name: folder.name,
+        videosKept: result.videosKept,
+        tweetsParsed: result.tweetsParsed,
+        entries: result.entries,
+        pages: result.pages.length,
+        stoppedBecause: result.stoppedBecause
       });
-      const record = { summary };
-      if (page <= 3) record.raw = res ? res.body : null;
-      pages.push(record);
-      console.info("X Video Tube bookmarks:", summary);
-      const next = part.cursor || nextBookmarkCursor(res && res.body);
-      const stop = bookmarkFetchStop({
-        httpStatus: res ? res.httpStatus : 0,
-        cursor: next,
-        prevCursor,
-        newEntries,
-        entryIdsLength: (part.entryIds || []).length,
-        page,
-        maxPages
-      });
-      if (stop) { stoppedBecause = stop; break; }
-      cursor = next;
-    }
-    if (!stoppedBecause) stoppedBecause = "page cap";
+    });
     let version = "";
     try { version = (extensionManifest() && extensionManifest().version) || ""; } catch { version = ""; }
-    const report = { version, operation: "Bookmarks", stoppedBecause, pages };
+    const report = {
+      version,
+      operation: "Bookmarks",
+      stoppedBecause: timeline.stoppedBecause,
+      pages: timeline.pages,
+      folders
+    };
     console.info("X Video Tube bookmarks:", report);
     downloadBookmarksDebug(report);
   }
@@ -4403,6 +4536,186 @@
     if (cursor) variables.cursor = cursor;
     const op = kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks";
     return gql(op, variables, "GET");
+  }
+
+  function setFolderLoadNote(done, total) {
+    if (!bookmarksLoadNote) return;
+    if (xFolderView !== "all" || !(total > 0) || done >= total) {
+      bookmarksLoadNote.hidden = true;
+      bookmarksLoadNote.textContent = "";
+      return;
+    }
+    bookmarksLoadNote.hidden = false;
+    bookmarksLoadNote.textContent = "Loading folders " + done + " of " + total;
+  }
+
+  function resetBookmarkCache() {
+    bookmarkCache = { timeline: null, folders: new Map() };
+    bookmarkTimelinePending = null;
+  }
+
+  function folderCacheEntry(folderId) {
+    return bookmarkCache.folders.get(String(folderId || ""));
+  }
+
+  function keptBookmarkVideos(videos) {
+    return (videos || []).filter((video) => video && !removedBookmarkIds.has(String(video.id)));
+  }
+
+  function cachedAllVideos(folders) {
+    const groups = [{ videos: keptBookmarkVideos(bookmarkCache.timeline || []) }];
+    for (const folder of folders || []) {
+      const hit = folderCacheEntry(folder.id);
+      if (hit && hit.done) groups.push({ videos: keptBookmarkVideos(hit.videos || []) });
+    }
+    return unionBookmarkVideos(groups);
+  }
+
+  function publishBookmarkVideos(videos) {
+    xFolderVideos = videos;
+    savedSig = "";
+    renderXFolderGrid();
+    if (!videos.length && xFolderView === "all" && bookmarksLoadNote && !bookmarksLoadNote.hidden && emptyMsg) {
+      const title = emptyMsg.querySelector(".xvt-empty-title");
+      const sub = emptyMsg.querySelector(".xvt-empty-sub");
+      if (title) title.textContent = "Loading bookmarks...";
+      if (sub) sub.textContent = bookmarksLoadNote.textContent;
+      emptyMsg.hidden = false;
+    }
+  }
+
+  async function collectBookmarkSource(kind, folderId, options) {
+    const opts = options || {};
+    const rawLimit = opts.rawLimit || 0;
+    const videos = [];
+    const seenEntries = new Set();
+    const seen = new Set();
+    const pages = [];
+    let cursor = "";
+    let stoppedBecause = "";
+    let tweetsParsed = 0;
+    let entries = 0;
+    const maxPages = 31;
+    for (let page = 1; page <= maxPages; page++) {
+      const prevCursor = cursor;
+      let res = null;
+      try { res = await bookmarkRequest(kind, folderId, prevCursor); } catch { res = null; }
+      const status = res ? res.httpStatus : 0;
+      const part = readBookmarkPage(res && res.body);
+      const batch = part.fallback ? bookmarkVideosFromTimeline(res && res.body) : (part.videos || []);
+      tweetsParsed += part.tweetsParsed || 0;
+      entries += (part.entryIds || []).length;
+      let newEntries = 0;
+      for (const id of part.entryIds || []) {
+        if (!seenEntries.has(id)) { seenEntries.add(id); newEntries++; }
+      }
+      for (const video of batch) {
+        if (!video || seen.has(video.id)) continue;
+        seen.add(video.id);
+        videos.push(video);
+      }
+      const next = part.cursor || nextBookmarkCursor(res && res.body);
+      const summary = bookmarkPageLog(part, videos.length, {
+        page,
+        httpStatus: status,
+        operation: (res && res.operation) || (kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks"),
+        queryId: (res && res.queryId) || "",
+        variables: (res && res.variables) || bookmarkVariables(prevCursor)
+      });
+      const record = { summary };
+      if (page <= rawLimit) record.raw = res ? res.body : null;
+      pages.push(record);
+      console.info("X Video Tube bookmarks:", summary);
+      const stop = bookmarkFetchStop({
+        httpStatus: status,
+        cursor: next,
+        prevCursor,
+        newEntries,
+        entryIdsLength: (part.entryIds || []).length,
+        page,
+        maxPages
+      });
+      if (stop) { stoppedBecause = stop; break; }
+      cursor = next;
+    }
+    if (!stoppedBecause) stoppedBecause = "page cap";
+    return { videos, stoppedBecause, tweetsParsed, entries, pages, videosKept: videos.length };
+  }
+
+  function sourceStatus(result) {
+    const first = result && result.pages && result.pages[0] && result.pages[0].summary;
+    return first ? first.httpStatus : 0;
+  }
+
+  function ensureTimeline() {
+    if (Array.isArray(bookmarkCache.timeline)) return Promise.resolve({ videos: bookmarkCache.timeline, status: 200 });
+    if (bookmarkTimelinePending) return bookmarkTimelinePending;
+    bookmarkTimelinePending = collectBookmarkSource("all", "", { rawLimit: 0 }).then((result) => {
+      bookmarkTimelinePending = null;
+      const status = sourceStatus(result);
+      if (status >= 200 && status < 300) bookmarkCache.timeline = keptBookmarkVideos(result.videos);
+      return { videos: result.videos, status };
+    }).catch(() => {
+      bookmarkTimelinePending = null;
+      return { videos: [], status: 0 };
+    });
+    return bookmarkTimelinePending;
+  }
+
+  function ensureFolderVideos(folderId) {
+    const key = String(folderId || "");
+    const hit = bookmarkCache.folders.get(key);
+    if (hit && hit.done) return Promise.resolve(hit.videos || []);
+    if (hit && hit.pending) return hit.pending;
+    const pending = collectBookmarkSource("folder", key, { rawLimit: 0 }).then((result) => {
+      const status = sourceStatus(result);
+      if (status < 200 || status >= 300) {
+        const current = bookmarkCache.folders.get(key);
+        if (current && current.pending === pending) bookmarkCache.folders.delete(key);
+        return [];
+      }
+      bookmarkCache.folders.set(key, { done: true, videos: keptBookmarkVideos(result.videos) });
+      return result.videos;
+    }).catch(() => {
+      bookmarkCache.folders.delete(key);
+      return [];
+    });
+    bookmarkCache.folders.set(key, { done: false, videos: [], pending });
+    return pending;
+  }
+
+  async function loadAllBookmarkVideos(token) {
+    const request = () => liveBookmarkRequest(token, "all", "");
+    const folders = xFolders.slice();
+    const doneCount = () => folders.filter((folder) => {
+      const hit = folderCacheEntry(folder.id);
+      return !!(hit && hit.done);
+    }).length;
+    const show = () => {
+      if (!bookmarkPageApplies(request())) return;
+      setFolderLoadNote(doneCount(), folders.length);
+      publishBookmarkVideos(cachedAllVideos(folders));
+    };
+    if (Array.isArray(bookmarkCache.timeline)) show();
+    const timeline = await ensureTimeline();
+    if (!bookmarkPageApplies(request())) return;
+    if (timeline.status === 404 || timeline.status === 422) {
+      logXFolderFallback("endpoint");
+      leaveXFolders();
+      return;
+    }
+    show();
+    const pending = folders.filter((folder) => {
+      const hit = folderCacheEntry(folder.id);
+      return !(hit && hit.done);
+    });
+    await bookmarkPool(pending, 3, async (folder) => {
+      await ensureFolderVideos(folder.id);
+      show();
+    });
+    if (!bookmarkPageApplies(request())) return;
+    setFolderLoadNote(folders.length, folders.length);
+    show();
   }
 
   function appendBookmarkPage(body, prevCursor, request) {
@@ -4472,9 +4785,20 @@
     bookmarkLoading = null;
     bookmarkSeenEntries = new Set();
     bookmarkPagesFetched = 0;
+    if (kind === "all") {
+      await loadAllBookmarkVideos(token);
+      return;
+    }
+    setFolderLoadNote(0, 0);
+    const cached = folderCacheEntry(folderId);
+    if (cached && (cached.done || cached.pending)) {
+      const videos = cached.done ? (cached.videos || []) : await cached.pending;
+      if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+      publishBookmarkVideos(videos.slice());
+      return;
+    }
     let res = null;
     try { res = await bookmarkRequest(kind, folderId, ""); } catch { res = null; }
-    if (kind === "all") logBookmarksPage(res, "");
     if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
     if (!res || res.httpStatus === 404 || res.httpStatus === 422) {
       if (res && (res.httpStatus === 404 || res.httpStatus === 422)) {
@@ -4491,6 +4815,8 @@
     appendBookmarkPage(res.body, "", liveBookmarkRequest(token, kind, folderId));
     if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
     await continueBookmarkPages();
+    if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+    bookmarkCache.folders.set(String(folderId || ""), { done: true, videos: keptBookmarkVideos(xFolderVideos) });
   }
 
   function openBookmarkList(kind, folderId) {
@@ -4521,6 +4847,8 @@
     bookmarkLoadToken++;
     bookmarkCursor = "";
     bookmarkLoading = null;
+    resetBookmarkCache();
+    setFolderLoadNote(0, 0);
     xFolderMode = false;
     xFolders = [];
     xFolderView = "";
@@ -4923,6 +5251,147 @@
     return clickNativeControl(article, plan.testid, flags.node);
   }
 
+  function closeCardMenu() {
+    if (!cardMenu) return;
+    cardMenu.hidden = true;
+    cardMenuAnchor = null;
+  }
+
+  function openCardMenu(anchor, item) {
+    if (!item || !removeBookmarkVisible(item.id)) return;
+    closeSaveMenu();
+    if (!cardMenu) {
+      cardMenu = el("div", {
+        id: "xvt-card-menu", class: "xvt-float-panel xvt-card-menu", hidden: "",
+        role: "menu", "aria-label": "Video actions"
+      });
+      cardMenu.addEventListener("click", (e) => e.stopPropagation());
+      document.documentElement.append(cardMenu);
+    }
+    cardMenuAnchor = anchor;
+    cardMenu.replaceChildren();
+    const remove = el("button", {
+      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Remove bookmark"
+    });
+    remove.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeCardMenu();
+      removeKnownBookmark(item);
+    });
+    cardMenu.append(remove);
+    cardMenu.hidden = false;
+    const rect = anchor.getBoundingClientRect();
+    const width = 220;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    let top = rect.bottom + 6;
+    if (top + 64 > window.innerHeight - 8) top = Math.max(8, rect.top - 64);
+    cardMenu.style.left = left + "px";
+    cardMenu.style.top = top + "px";
+  }
+
+  function bookmarkIdInCache(id) {
+    const key = String(id || "");
+    if (Array.isArray(bookmarkCache.timeline) && bookmarkCache.timeline.some((video) => video && video.id === key)) return true;
+    for (const entry of bookmarkCache.folders.values()) {
+      if (entry && entry.done && (entry.videos || []).some((video) => video && video.id === key)) return true;
+    }
+    return false;
+  }
+
+  function removeBookmarkVisible(id) {
+    const key = String(id || "");
+    const article = typeof findArticleById === "function" ? findArticleById(key) : null;
+    const flags = article ? readBookmarkFlags(article) : null;
+    const inView = (xFolderView === "all" || xFolderView === "folder") && xFolderVideos.some((video) => video && video.id === key);
+    return showRemoveBookmark({
+      id: key,
+      view: inView ? xFolderView : "",
+      inCache: bookmarkIdInCache(key),
+      bookmarked: !!(flags && bookmarkControlPlan(flags).bookmarked),
+      removed: removedBookmarkIds.has(key)
+    });
+  }
+
+  function showBookmarkToast(message, undo) {
+    if (!bookmarkToast || !bookmarkToastText || !bookmarkToastUndo) return;
+    bookmarkToastText.textContent = message;
+    bookmarkToastUndo.hidden = !undo;
+    bookmarkUndo = undo || null;
+    bookmarkToast.hidden = false;
+    if (bookmarkToastTimer) clearTimeout(bookmarkToastTimer);
+    bookmarkToastTimer = setTimeout(() => {
+      if (bookmarkToast) bookmarkToast.hidden = true;
+      bookmarkUndo = null;
+    }, undo ? 6000 : 2800);
+  }
+
+  function dropCachedBookmark(id) {
+    const next = bookmarkCacheWithout({
+      timeline: bookmarkCache.timeline || [],
+      folders: folderCachePlain()
+    }, id);
+    if (Array.isArray(bookmarkCache.timeline)) bookmarkCache.timeline = next.timeline;
+    for (const [folderId, entry] of bookmarkCache.folders) {
+      if (entry && entry.done) entry.videos = next.folders[folderId] || [];
+    }
+  }
+
+  function folderCachePlain() {
+    const folders = {};
+    for (const [folderId, entry] of bookmarkCache.folders) {
+      if (entry && entry.done) folders[folderId] = entry.videos || [];
+    }
+    return folders;
+  }
+
+  function restoreUnfolderedBookmark(video) {
+    if (!video || !video.id) return;
+    removedBookmarkIds.delete(String(video.id));
+    if (Array.isArray(bookmarkCache.timeline)) {
+      bookmarkCache.timeline = unionBookmarkVideos([{ videos: bookmarkCache.timeline }, { videos: [video] }]);
+    }
+    if (xFolderView === "all") {
+      publishBookmarkVideos(unionBookmarkVideos([{ videos: xFolderVideos }, { videos: [video] }]));
+    }
+  }
+
+  async function removeKnownBookmark(item) {
+    const id = String(item && item.id || "");
+    const plan = removeBookmarkPlan(id);
+    if (!/^\d{1,30}$/.test(plan.variables.tweet_id)) return;
+    closeCardMenu();
+    const result = await runBookmarkMutation(plan, async (request) => {
+      try { return await gql(request.operation, request.variables, request.method); }
+      catch { return { httpStatus: 0, body: null }; }
+    });
+    if (!result.ok) {
+      showBookmarkToast("Could not remove that bookmark.");
+      return;
+    }
+    removedBookmarkIds.add(id);
+    dropCachedBookmark(id);
+    if (xFolderView === "all" || xFolderView === "folder") {
+      publishBookmarkVideos(bookmarkListAfterRemove(xFolderVideos, id, result));
+    }
+    const video = item;
+    showBookmarkToast("Removed from bookmarks", async () => {
+      const undo = createBookmarkPlan(id);
+      const restored = await runBookmarkMutation(undo, async (request) => {
+        try { return await gql(request.operation, request.variables, request.method); }
+        catch { return { httpStatus: 0, body: null }; }
+      });
+      if (!restored.ok) {
+        showBookmarkToast("Could not restore that bookmark.");
+        return;
+      }
+      restoreUnfolderedBookmark(video);
+      syncCardActions();
+      if (mode === "theater") syncWatchActions();
+    });
+    syncCardActions();
+    if (mode === "theater") syncWatchActions();
+  }
+
   function bookmarkItem(item) {
     const article = item && findArticleById(String(item.id));
     const ok = activateBookmark(article);
@@ -4953,6 +5422,8 @@
       btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
       btn.setAttribute("aria-label", view.label);
       btn.title = view.available ? view.label : "Bookmark on X isn't on this post yet";
+      const more = card.querySelector(".xvt-card-more");
+      if (more) more.hidden = !removeBookmarkVisible(id);
     }
   }
 
@@ -5009,6 +5480,8 @@
     paintLikeButton(watchLikeBtn, likeButtonView(likePlan.liked, likePlan.available));
     const bookmarkPlan = bookmarkControlPlan(readBookmarkFlags(article));
     paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
+    const watchItem = currentWatchItem();
+    if (watchRemoveBtn) watchRemoveBtn.hidden = !removeBookmarkVisible(theaterId || (watchItem && watchItem.id));
     if (watchSaveBtn) {
       const on = !!(theaterId && categoryIdsForVideo(library, theaterId).length);
       watchSaveBtn.classList.toggle("xvt-on", on);

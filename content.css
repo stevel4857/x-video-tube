@@ -188,6 +188,9 @@
 .xvt-card-save.xvt-on { background: #f1f1f1; color: #0f0f0f; }
 .xvt-card-xbookmark.xvt-on { color: #1d9bf0; }
 .xvt-card-action.xvt-unavailable { opacity: 0.55; }
+.xvt-card-action[hidden] { display: none !important; }
+.xvt-more-dots { font-size: 18px; line-height: 1; font-weight: 700; }
+.xvt-card-menu { width: 220px; }
 @media (hover: none) {
   .xvt-card-actions { opacity: 1; }
 }
@@ -450,6 +453,7 @@ html.xvt-theater body { padding-top: 0 !important; }
 .xvt-watch-bookmark.xvt-on,
 .xvt-watch-bookmark.xvt-on svg { color: #1d9bf0; fill: #1d9bf0; }
 .xvt-watch-action.xvt-unavailable { opacity: 0.55; }
+.xvt-watch-action[hidden] { display: none !important; }
 @media (max-width: 720px) {
   .xvt-watch-action-label { display: none; }
   .xvt-watch-action { padding: 8px; }
@@ -1124,6 +1128,24 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-bookmarks-banner[hidden] { display: none !important; }
 .xvt-bookmarks-banner p { margin: 0 0 8px; line-height: 1.4; }
 .xvt-bookmarks-banner-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.xvt-bookmarks-load { color: var(--xvt-muted); font-size: 12px; }
+.xvt-bookmarks-load[hidden] { display: none !important; }
+
+#xvt-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  z-index: 2147483026; display: flex; align-items: center; gap: 12px;
+  padding: 10px 12px 10px 16px; background: #282828; color: #f1f1f1;
+  border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+#xvt-toast[hidden] { display: none !important; }
+html.xvt-theater #xvt-toast { bottom: 92px; }
+.xvt-toast-undo {
+  appearance: none; border: 0; background: transparent; color: #8ab4f8;
+  font: inherit; font-weight: 600; cursor: pointer; padding: 4px 8px;
+}
+.xvt-toast-undo[hidden] { display: none !important; }
+.xvt-toast-undo:hover { text-decoration: underline; }
 
 #xvt-save-menu {
   position: fixed; z-index: 2147483016; width: 260px; max-height: 320px; overflow: auto;

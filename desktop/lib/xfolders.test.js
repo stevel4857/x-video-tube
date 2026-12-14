@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -499,9 +499,140 @@ test("bookmarks debug records why a tweet was dropped and why paging stopped", (
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "next", prevCursor: "", newEntries: 2, entryIdsLength: 2, page: 1, maxPages: 31 }), "");
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "", prevCursor: "", newEntries: 1, entryIdsLength: 1, page: 1, maxPages: 31 }), "no cursor");
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "same", prevCursor: "same", newEntries: 1, entryIdsLength: 1, page: 2, maxPages: 31 }), "cursor repeated");
-  assert.match(content, /Save bookmarks debug file/);
+  assert.match(content, /Save debug file/);
   assert.match(content, /x-video-tube-bookmarks-debug\.json/);
   assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
+});
+
+function datedTweet(id, handle, created) {
+  const tweet = videoTweet(id, handle);
+  tweet.legacy.created_at = created;
+  return tweet;
+}
+
+function textTweet(id, handle, created) {
+  return {
+    rest_id: id,
+    legacy: { full_text: "text " + id, created_at: created },
+    core: { user_results: { result: { legacy: { screen_name: handle, name: handle } } } }
+  };
+}
+
+function timelineBody(entries) {
+  return {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{ type: "TimelineAddEntries", entries }]
+        }
+      }
+    }
+  };
+}
+
+test("All Bookmarks unions folder timelines and sorts videos newest first", () => {
+  const cursor = "bottom-same";
+  const page1 = timelineBody([
+    bookmarkEntry(datedTweet("1612576476183908369", "araminta_k", "Sun Jan 08 15:00:00 +0000 2023")),
+    bookmarkEntry(textTweet("1466797158737268743", "elonmusk", "Fri Dec 03 12:00:00 +0000 2021")),
+    { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: cursor } }
+  ]);
+  const page2 = timelineBody([
+    { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: cursor } }
+  ]);
+  const parsed = api.readBookmarkPage(page1);
+  assert.deepEqual(parsed.videos.map((item) => item.id), ["1612576476183908369"]);
+  assert.equal(parsed.dropped.length, 1);
+  assert.equal(parsed.dropped[0].id, "1466797158737268743");
+  assert.match(parsed.dropped[0].reason, /no media/);
+  assert.equal(parsed.videos[0].postedAt, Date.parse("Sun Jan 08 15:00:00 +0000 2023"));
+  const timeline = api.followBookmarkPages(page1, { [cursor]: page2 });
+  assert.deepEqual(timeline.map((item) => item.id), ["1612576476183908369"]);
+  const clips = api.readBookmarkPage(timelineBody([
+    bookmarkEntry(datedTweet("1800000000000000001", "bea", "Wed Dec 10 12:00:00 +0000 2025")),
+    bookmarkEntry(datedTweet("1612576476183908369", "araminta_k", "Sun Jan 08 15:00:00 +0000 2023"))
+  ])).videos;
+  const older = api.readBookmarkPage(timelineBody([
+    bookmarkEntry(datedTweet("1000000000000000001", "cy", "Tue Jan 01 12:00:00 +0000 2019"))
+  ])).videos;
+  const union = api.unionBookmarkVideos([
+    { videos: timeline },
+    { videos: clips },
+    { videos: older }
+  ]);
+  assert.deepEqual(union.map((item) => item.id), ["1800000000000000001", "1612576476183908369", "1000000000000000001"]);
+  assert.match(content, /Loading folders /);
+  assert.match(content, /bookmarkPool\(pending, 3/);
+});
+
+test("folder fetches stay at three at a time", async () => {
+  let active = 0;
+  let peak = 0;
+  const result = await api.bookmarkPool([1, 2, 3, 4, 5, 6], 3, async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    active -= 1;
+  });
+  assert.equal(peak, 3);
+  assert.equal(result.peak, 3);
+});
+
+test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async () => {
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "all" }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "folder" }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "", inCache: true }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "", bookmarked: true }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "all", removed: true }), false);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "" }), false);
+  assert.equal(api.showRemoveBookmark({ id: "nope", view: "all" }), false);
+
+  const calls = [];
+  const removed = await api.runBookmarkMutation(api.removeBookmarkPlan("1612576476183908369"), async (request) => {
+    calls.push(request);
+    assert.equal(request.authorization, undefined);
+    assert.equal(request.headers, undefined);
+    return { httpStatus: 200, body: { data: { tweet_bookmark_delete: "Done" } } };
+  });
+  assert.equal(removed.ok, true);
+  assert.equal(calls[0].operation, "DeleteBookmark");
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].variables, { tweet_id: "1612576476183908369" });
+
+  const failed = await api.runBookmarkMutation(api.removeBookmarkPlan("1612576476183908369"), async () => {
+    return { httpStatus: 200, body: { errors: [{ message: "no" }] } };
+  });
+  assert.equal(failed.ok, false);
+  const videos = [{ id: "1612576476183908369" }, { id: "1800000000000000001" }];
+  assert.deepEqual(api.bookmarkListAfterRemove(videos, "1612576476183908369", failed).map((item) => item.id), ["1612576476183908369", "1800000000000000001"]);
+  assert.deepEqual(api.bookmarkListAfterRemove(videos, "1612576476183908369", removed).map((item) => item.id), ["1800000000000000001"]);
+
+  const cache = {
+    timeline: videos.slice(),
+    folders: { clips: videos.slice(), old: [{ id: "1000000000000000001" }] }
+  };
+  const next = api.bookmarkCacheWithout(cache, "1612576476183908369");
+  assert.deepEqual(next.timeline.map((item) => item.id), ["1800000000000000001"]);
+  assert.deepEqual(next.folders.clips.map((item) => item.id), ["1800000000000000001"]);
+  assert.deepEqual(next.folders.old.map((item) => item.id), ["1000000000000000001"]);
+  assert.equal(cache.timeline.length, 2);
+
+  const undoCalls = [];
+  const restored = await api.runBookmarkMutation(api.createBookmarkPlan("1612576476183908369"), async (request) => {
+    undoCalls.push(request);
+    return { httpStatus: 200, body: { data: { tweet_bookmark_put: "Done" } } };
+  });
+  assert.equal(restored.ok, true);
+  assert.equal(undoCalls[0].operation, "CreateBookmark");
+  assert.deepEqual(undoCalls[0].variables, { tweet_id: "1612576476183908369" });
+  assert.equal(api.bookmarkMutationResult({ httpStatus: 500, body: null }, "tweet_bookmark_delete").ok, false);
+
+  assert.match(content, /text: "Remove bookmark"/);
+  assert.match(content, /Removed from bookmarks/);
+  assert.match(content, /text: "Undo"/);
+  assert.match(content, /DeleteBookmark: \["Wlmlj2-xzyS1GN3a6cj-mQ"\]/);
+  assert.match(content, /CreateBookmark: \["aoDbu3RHznuiSkQ9aNM67Q"\]/);
+  assert.match(content, /folders/);
 });
 
 test("manual installs can see a newer version and store installs stay quiet", () => {
