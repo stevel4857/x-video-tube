@@ -79,6 +79,8 @@
 
 .xvt-topbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; margin-left: auto; }
 .xvt-normal-x, .xvt-saved-toggle, .xvt-menu-btn { flex: 0 0 auto; }
+.xvt-normal-x-short { display: none; }
+.xvt-normal-x { white-space: nowrap; }
 .xvt-saved-toggle.xvt-on { background: #f1f1f1; color: #0f0f0f; }
 .xvt-menu-btn {
   appearance: none; border: 0; cursor: pointer;
@@ -304,7 +306,7 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 @media (max-width: 900px) {
   .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
-@media (max-width: 720px) {
+@media (max-width: 1199px) {
   .xvt-topbar {
     flex-wrap: wrap;
     height: auto;
@@ -326,6 +328,14 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
   .xvt-search-btn { width: 44px; flex: 0 0 auto; }
   .xvt-search-row .xvt-normal-x,
   .xvt-search-row .xvt-menu-btn { flex: 0 0 auto; }
+}
+@media (max-width: 599px) {
+  .xvt-normal-x-label { display: none; }
+  .xvt-normal-x-short { display: inline; }
+  .xvt-search-row { gap: 6px; }
+  .xvt-search-btn { width: 40px; flex: 0 0 40px; }
+  .xvt-search-row .xvt-menu-btn { width: 40px; height: 40px; }
+  .xvt-search-row .xvt-normal-x { padding: 8px 12px; }
 }
 @media (max-width: 520px) {
   #xvt-theater-bar .xvt-logo-text,
@@ -1086,20 +1096,25 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 }
 .xvt-bookmarks-toggle { flex: 0 0 auto; gap: 6px; }
 .xvt-bookmarks-arrow { color: inherit; }
+.xvt-bookmarks.xvt-collapsed .xvt-bookmarks-folders,
 .xvt-bookmarks.xvt-collapsed .xvt-bookmarks-list,
 .xvt-bookmarks.xvt-collapsed .xvt-bookmark-nudge { display: none; }
+.xvt-bookmarks-folders {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
 .xvt-bookmarks-list {
   display: flex;
   flex-direction: row;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-width: 0;
-  flex: 1 1 auto;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  touch-action: pan-x;
+  overflow: visible;
 }
 .xvt-bookmarks-list::-webkit-scrollbar { display: none; }
 .xvt-bookmark-chip {

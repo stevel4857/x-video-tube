@@ -256,7 +256,7 @@ test("the bookmarks row tooltip follows the saved open state", () => {
   assert.equal(api.bookmarkFoldersOpenPlan(null, true), false);
   assert.match(content, /xvt_bookmark_folders_open/);
   assert.match(content, /bookmarksToggle\.title = tip/);
-  assert.match(content, /setAttribute\("aria-label", tip\)/);
+  assert.match(content, /setAttribute\("aria-label", bookmarkToggleText\(\) \+ "\. " \+ tip\)/);
 });
 
 function bookmarkEntry(result) {
@@ -600,11 +600,12 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /--xvt-stage-bottom: 168px/);
   assert.match(css, /\.xvt-search-row/);
   assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
-  assert.match(content, /Bookmark folders/);
+  assert.match(content, /xvt-bookmarks-folders/);
+  assert.match(content, /narrowBookmarkLayout/);
+  assert.doesNotMatch(content, /xvt-folder-sheet/);
+  assert.match(css, /flex-wrap: wrap/);
+  assert.match(css, /xvt-normal-x-short/);
   assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
-  const mobile = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
-  assert.match(mobile, /\.xvt-folder-sheet/);
-  assert.match(mobile, /max-height: 60vh/);
 });
 
 test("folder fetches stay at three at a time", async () => {
