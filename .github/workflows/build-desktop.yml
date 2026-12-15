@@ -68,15 +68,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download installers
         uses: actions/download-artifact@v4
         with:
           pattern: desktop-*
           path: artifacts
           merge-multiple: true
-
-      - name: Checkout
-        uses: actions/checkout@v4
 
       - name: Package the Chrome and Edge extension
         run: node scripts/package-extensions.js
