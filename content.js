@@ -2603,7 +2603,7 @@
     let postLang = article.getAttribute("lang") || "";
     const texts = $$('[data-testid="tweetText"]', article);
     if (texts.length) {
-      caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" — ");
+      caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" · ");
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
     caption = caption.replace(/\s+/g, " ").trim();
