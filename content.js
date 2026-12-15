@@ -1829,7 +1829,6 @@
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
       menuAction("Creator Studio", () => openCreatorStudio()),
-      menuAction("Save debug file", () => saveBookmarksDebugFile()),
       feedback,
       website,
       loadMoreBtn,

@@ -25,7 +25,7 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
         assertTrue(gradle.contains("versionName = \"1.6.0\""))
-        assertTrue(gradle.contains("versionCode = 160"))
+        assertTrue(gradle.contains("versionCode = 161"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
@@ -41,6 +41,7 @@ class ProjectLayoutTest {
         assertTrue(script.contains("Removed from bookmarks"))
         assertTrue(script.contains("xvt-studio-tabs"))
         assertTrue(script.contains("DeleteTweet"))
+        assertFalse(script.contains("Save debug file"))
     }
 
     @Test

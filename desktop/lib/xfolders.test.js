@@ -499,7 +499,9 @@ test("bookmarks debug records why a tweet was dropped and why paging stopped", (
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "next", prevCursor: "", newEntries: 2, entryIdsLength: 2, page: 1, maxPages: 31 }), "");
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "", prevCursor: "", newEntries: 1, entryIdsLength: 1, page: 1, maxPages: 31 }), "no cursor");
   assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "same", prevCursor: "same", newEntries: 1, entryIdsLength: 1, page: 2, maxPages: 31 }), "cursor repeated");
-  assert.match(content, /Save debug file/);
+  assert.doesNotMatch(content, /Save debug file/);
+  assert.doesNotMatch(content, /menuAction\("Save debug file"/);
+  assert.match(content, /function saveBookmarksDebugFile/);
   assert.match(content, /x-video-tube-bookmarks-debug\.json/);
   assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
 });
