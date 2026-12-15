@@ -36,7 +36,7 @@ test("remove script clears the grid nodes and the overlay classes", () => {
   const had = vm.runInNewContext(REMOVE_GRID_SCRIPT, context);
   assert.equal(had, true);
   assert.deepEqual(removed, ["xvt-fab", "xvt-overlay"]);
-  assert.deepEqual(classes, ["xvt-overlay-on", "xvt-theater", "xvt-theater-active"]);
+  assert.deepEqual(classes, ["xvt-overlay-on", "xvt-theater", "xvt-theater-active", "xvt-app-cover"]);
 });
 
 function runShim(window) {

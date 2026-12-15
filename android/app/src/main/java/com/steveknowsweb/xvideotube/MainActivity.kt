@@ -573,9 +573,15 @@ class MainActivity : ComponentActivity() {
         try {
             // Origin rules are scheme + host, not a path glob. "https://x.com/*"
             // throws and the catch below would skip the shim entirely.
+            val cover = try {
+                readAsset("app-cover.js")
+            } catch (err: Exception) {
+                Log.w(TAG, "App cover missing", err)
+                ""
+            }
             WebViewCompat.addDocumentStartJavaScript(
                 target,
-                Injector.documentStart(readAsset("xvt-shim.js")),
+                Injector.documentStart(readAsset("xvt-shim.js"), cover),
                 NavigationPolicy.documentStartOrigins()
             )
         } catch (err: Exception) {

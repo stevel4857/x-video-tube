@@ -46,6 +46,12 @@ class InjectorTest {
         assertTrue(script.contains("/account/access"))
         assertTrue(script.contains("if ("))
         assertTrue(Injector.scriptWrapper("throw new Error('nope')").contains("X Video Tube"))
+        val covered = Injector.documentStart(shim, "window.__xvtAppCoverInstalled = true;")
+        val coveredGuard = covered.indexOf("/i/flow/")
+        val coverAt = covered.indexOf("window.__xvtAppCoverInstalled = true;")
+        val shimAfter = covered.indexOf(shim, coverAt)
+        assertTrue(coverAt > coveredGuard)
+        assertTrue(shimAfter > coverAt)
     }
 
     @Test
@@ -53,6 +59,8 @@ class InjectorTest {
         val js = Injector.removeGrid()
         assertTrue(js.contains("xvt-overlay-on"))
         assertTrue(js.contains("xvt-theater"))
+        assertTrue(js.contains("xvt-app-cover"))
+        assertTrue(js.contains("xvtCover"))
         assertTrue(js.contains("[id^='xvt-']"))
         assertTrue(js.contains(".remove()"))
     }

@@ -4,6 +4,7 @@ const path = require("path");
 const { manifestsToTry, shellManifest } = require("./extension");
 
 const RUNTIME_FILES = [
+  "app-cover.js",
   "background.js",
   "content.js",
   "content.css",

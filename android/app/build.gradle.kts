@@ -6,11 +6,12 @@ plugins {
 }
 
 // The extension at the repo root is the source of truth. These tasks copy
-// content.js, content.css, and icons/icon128.png into the build. Do not
-// commit a second copy under android/.
+// content.js, content.css, app-cover.js, and icons/icon128.png into the
+// build. Do not commit a second copy under android/.
 val extensionRoot = rootProject.projectDir.parentFile
 val extensionJs = extensionRoot.resolve("content.js")
 val extensionCss = extensionRoot.resolve("content.css")
+val extensionCover = extensionRoot.resolve("app-cover.js")
 val iconPng = extensionRoot.resolve("icons/icon128.png")
 
 val sideloadKeystore = rootProject.file("keystore/x-video-tube-sideload.jks")
@@ -109,6 +110,7 @@ androidComponents {
         val syncAssets = tasks.register<SyncExtensionAssetsTask>("sync${cap}ExtensionAssets") {
             contentJs.set(extensionJs)
             contentCss.set(extensionCss)
+            appCover.set(extensionCover)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(syncAssets, SyncExtensionAssetsTask::getOutputDirectory)
 

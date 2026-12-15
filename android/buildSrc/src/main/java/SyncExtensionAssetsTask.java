@@ -11,8 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 
 /**
- * Copies content.js and content.css from the repository root into the APK
- * assets. The extension files are not duplicated under android/.
+ * Copies content.js, content.css, and app-cover.js from the repository root
+ * into the APK assets. The extension files are not duplicated under android/.
  */
 public abstract class SyncExtensionAssetsTask extends DefaultTask {
     @InputFile
@@ -21,6 +21,9 @@ public abstract class SyncExtensionAssetsTask extends DefaultTask {
     @InputFile
     public abstract RegularFileProperty getContentCss();
 
+    @InputFile
+    public abstract RegularFileProperty getAppCover();
+
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
@@ -28,11 +31,15 @@ public abstract class SyncExtensionAssetsTask extends DefaultTask {
     public void sync() throws IOException {
         File js = getContentJs().get().getAsFile();
         File css = getContentCss().get().getAsFile();
+        File cover = getAppCover().get().getAsFile();
         if (!js.isFile()) {
             throw new IllegalStateException("Missing " + js + ". Build android/ from the x-video-tube repository.");
         }
         if (!css.isFile()) {
             throw new IllegalStateException("Missing " + css + ". Build android/ from the x-video-tube repository.");
+        }
+        if (!cover.isFile()) {
+            throw new IllegalStateException("Missing " + cover + ". Build android/ from the x-video-tube repository.");
         }
         File out = getOutputDirectory().get().getAsFile();
         if (!out.isDirectory() && !out.mkdirs()) {
@@ -40,5 +47,6 @@ public abstract class SyncExtensionAssetsTask extends DefaultTask {
         }
         Files.copy(js.toPath(), new File(out, "content.js").toPath(), StandardCopyOption.REPLACE_EXISTING);
         Files.copy(css.toPath(), new File(out, "content.css").toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(cover.toPath(), new File(out, "app-cover.js").toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 }

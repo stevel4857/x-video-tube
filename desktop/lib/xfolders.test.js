@@ -213,7 +213,7 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.equal(api.bookmarksToggleAction({ path: "/i/bookmarks", view: "" }), "toggle");
   assert.equal(api.bookmarksToggleAction({ path: "/home", view: "all" }), "toggle");
   assert.equal(api.bookmarksToggleAction({ path: "/home", view: "folder" }), "toggle");
-  assert.match(content, /location\.assign\("https:\/\/x\.com\/i\/bookmarks"\)/);
+  assert.match(content, /navigateApp\("https:\/\/x\.com\/i\/bookmarks"\)/);
 });
 
 test("translation is offered only for a different language and reads X's response", () => {

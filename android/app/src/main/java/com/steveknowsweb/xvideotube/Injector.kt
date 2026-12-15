@@ -38,14 +38,16 @@ object Injector {
      * WebView's Chrome Android user agent and Android client hints are set
      * on the WebSettings before the page loads.
      */
-    fun documentStart(shimSource: String): String {
+    fun documentStart(shimSource: String, coverSource: String = ""): String {
         val guard = NavigationPolicy.loginGuardJs()
+        val cover = if (coverSource.isBlank()) "" else "try { $coverSource } catch (e) {}"
         return """
             (function(){
               try {
                 var path = (location.pathname || "").toLowerCase();
                 if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
                 if ($guard) return;
+                $cover
                 $shimSource
               } catch (e) {}
             })();
@@ -66,7 +68,9 @@ object Injector {
             (function(){
               var root = document.documentElement;
               if (!root) return;
-              root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active");
+              root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active", "xvt-app-cover");
+              try { localStorage.removeItem("xvtCover"); } catch (e) {}
+              try { sessionStorage.removeItem("xvt:coverNext"); } catch (e) {}
               var nodes = root.querySelectorAll("[id^='xvt-']");
               for (var i = nodes.length - 1; i >= 0; i--) nodes[i].remove();
             })();

@@ -368,9 +368,11 @@ test("queue hops replace history and the first leave from the grid does not", ()
   assert.doesNotMatch(switched, /location\.assign\s*\(/);
   assert.match(switched, /queueHop:\s*true/);
   assert.match(fnBody(content, "openWatchPermalink"), /queuePermalinkPlan\s*\(/);
-  assert.match(fnBody(content, "openWatchPermalink"), /location\.replace\s*\(/);
+  assert.match(fnBody(content, "openWatchPermalink"), /navigateApp\(plan\.url, "replace"\)/);
+  assert.match(fnBody(content, "navigateApp"), /location\.replace\s*\(/);
+  assert.match(fnBody(content, "navigateApp"), /rememberCoverNext\s*\(/);
   assert.match(exit, /exitTheaterPlan\s*\(/);
-  assert.match(exit, /location\.replace\s*\(/);
+  assert.match(exit, /navigateApp\(plan\.url, "replace"\)/);
   assert.doesNotMatch(exit, /history\.length\s*>\s*1/);
   assert.match(fnBody(content, "enterTheaterFromPermalink"), /gridReturnUrl\s*\(/);
 });

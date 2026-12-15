@@ -15,7 +15,7 @@ const { loadXvtExtension } = require("./lib/extension-loader");
 const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = require("./lib/inject");
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
-const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldShowGrid } = require("./lib/navigation");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
@@ -50,7 +50,18 @@ let mainWindow = null;
 let extensionRoot = "";
 let loggedExtension = false;
 let loggedFallback = false;
+let sessionReady = false;
+let appCoverSource = "";
 const store = { current: null };
+
+function readAppCoverSource(root) {
+  try {
+    return fs.readFileSync(path.join(root, "app-cover.js"), "utf8");
+  } catch (err) {
+    console.error("X Video Tube: could not read app-cover.js:", err && err.message ? err.message : err);
+    return "";
+  }
+}
 
 function boot() {
   app.on("second-instance", () => {
@@ -91,13 +102,33 @@ function boot() {
 
 async function start() {
   extensionRoot = getExtensionRoot(app.isPackaged);
-  for (const file of ["manifest.json", "content.js", "content.css"]) {
+  for (const file of ["manifest.json", "app-cover.js", "content.js", "content.css"]) {
     if (!fs.existsSync(path.join(extensionRoot, file))) {
       dialog.showErrorBox(APP_TITLE, `Missing extension file ${file} in ${extensionRoot}`);
       app.quit();
       return;
     }
   }
+
+  appCoverSource = readAppCoverSource(extensionRoot);
+  try {
+    sessionReady = hasXSession(await readSessionCookies(session.defaultSession));
+  } catch {
+    sessionReady = false;
+  }
+  session.defaultSession.cookies.on("changed", () => {
+    readSessionCookies(session.defaultSession).then((cookies) => {
+      sessionReady = hasXSession(cookies);
+    }).catch(() => {});
+  });
+  // Synchronous: preload asks this before the page paints. The cached session
+  // flag is updated from the cookie jar above, not from this handler.
+  ipcMain.on("xvt-preload-bootstrap", (event, url) => {
+    event.returnValue = {
+      cover: sessionReady && shouldInjectContent(String(url || "")),
+      source: appCoverSource
+    };
+  });
 
   store.current = new XvtStore(path.join(app.getPath("userData"), "xvt-fallback-storage.json"));
   ipcMain.handle("xvt-storage-get", (_event, defaults) => store.current.get(defaults));
@@ -133,10 +164,11 @@ async function start() {
   });
 
   // chrome.commands is not implemented, so background.js throws and the MV3
-  // service worker does not start. The loaded manifest has no content_scripts
-  // (shellManifest), so Video Mode is injected by the shell after sign-in.
-  // Alt+V is handled inside content.js. XVT_FORCE_FALLBACK skips loadExtension
-  // so the desktop shim can be tested on its own.
+  // service worker does not start. The loaded manifest keeps only the
+  // document-start cover (shellManifest), so Video Mode itself is injected by
+  // the shell after sign-in. Alt+V is handled inside content.js.
+  // XVT_FORCE_FALLBACK skips loadExtension so the desktop shim can be tested
+  // on its own.
   if (process.env.XVT_FORCE_FALLBACK === "1") {
     console.log("X Video Tube: loadExtension skipped (forced fallback).");
   } else {
@@ -169,6 +201,9 @@ async function start() {
   if (typeof global.__xvtSmokeBeforeLoad === "function") {
     await global.__xvtSmokeBeforeLoad(session.defaultSession);
   }
+  try {
+    sessionReady = hasXSession(await readSessionCookies(session.defaultSession));
+  } catch { /* keep the earlier read */ }
   await win.loadURL(HOME_URL);
   if (typeof global.__xvtSmokeAfterLoad === "function") {
     await global.__xvtSmokeAfterLoad(win);
@@ -417,6 +452,7 @@ async function syncGrid(contents, generation) {
   if (gridSyncGeneration.get(contents) !== generation) return;
   if (contents.isDestroyed() || contents.getURL() !== url) return;
   if (shouldShowGrid(url, cookies)) {
+    sessionReady = true;
     gridReloadGuard.delete(contents);
     if (await hasOverlay(contents)) return;
     if (contents.isDestroyed() || contents.getURL() !== url) return;
@@ -424,6 +460,7 @@ async function syncGrid(contents, generation) {
     return;
   }
   cancelEnsure(contents);
+  if (!hasXSession(cookies)) sessionReady = false;
   let hadGrid = false;
   try {
     hadGrid = await contents.executeJavaScript(REMOVE_GRID_SCRIPT, true);

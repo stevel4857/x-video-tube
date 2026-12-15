@@ -42,11 +42,32 @@ const PAGE_BLOCKER_SOURCE = `(() => {
   }
 })();`;
 
+let desktopCover = false;
+let appCoverSource = "";
+try {
+  const href = typeof location !== "undefined" && location ? location.href : "";
+  if (ipcRenderer && typeof ipcRenderer.sendSync === "function") {
+    const payload = ipcRenderer.sendSync("xvt-preload-bootstrap", href);
+    if (payload && typeof payload === "object") {
+      desktopCover = payload.cover === true;
+      appCoverSource = typeof payload.source === "string" ? payload.source : "";
+    }
+  }
+} catch (err) { /* the cover is optional; the storage bridge is not */ }
+
 try {
   // Page world, before X's scripts. Refuses publicKey / passkey requests so
   // Windows Security does not ask for a USB security key during login.
+  // The cover source is the same app-cover.js the extension runs at document
+  // start. It is prepended with the session decision from the main process.
   if (webFrame && typeof webFrame.executeJavaScriptInIsolatedWorld === "function") {
-    webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: PAGE_BLOCKER_SOURCE }]);
+    const scripts = [{ code: PAGE_BLOCKER_SOURCE }];
+    if (appCoverSource) {
+      scripts.push({
+        code: "window.__xvtDesktopCover=" + (desktopCover ? "true" : "false") + ";\n" + appCoverSource
+      });
+    }
+    webFrame.executeJavaScriptInIsolatedWorld(0, scripts);
   }
 } catch (err) {
   console.error("X Video Tube: could not install the passkey block:", err && err.message ? err.message : err);

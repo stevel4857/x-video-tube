@@ -1711,6 +1711,38 @@
     try { sessionStorage.removeItem(key); } catch { /* ignore */ }
   }
 
+  // The next document (My Channel, Home, Bookmarks, a topic, a post) is a full
+  // load. Tell the document-start cover to hide X before it paints. sessionStorage
+  // survives that load; localStorage covers browser Back after that.
+  function rememberCoverNext() {
+    try { sessionStorage.setItem("xvt:coverNext", "1"); } catch { /* ignore */ }
+    try {
+      localStorage.setItem("xvtCover", "1");
+      localStorage.setItem("xvtEnabled", "1");
+    } catch { /* ignore */ }
+    try { if (window.__xvtArmAppCover) window.__xvtArmAppCover(); } catch { /* ignore */ }
+  }
+
+  function navigateApp(url, method) {
+    if (enabled) rememberCoverNext();
+    if (method === "replace") location.replace(url);
+    else if (method === "href") location.href = url;
+    else location.assign(url);
+  }
+
+  function pendingWatchEntry() {
+    const id = currentStatusId();
+    if (!id) return null;
+    const pending = ssGet(SS_PENDING);
+    if (pending && String(pending.id) === String(id)) return pending;
+    try {
+      if (new URLSearchParams(location.search).get("xvt") === "theater") {
+        return { id: id, url: location.href.split("?")[0], from: null };
+      }
+    } catch { /* ignore */ }
+    return null;
+  }
+
   function isTyping(target) {
     if (!target) return false;
     const t = target.tagName;
@@ -2050,7 +2082,7 @@
       dismissSavedFilter();
       const q = searchInput.value.trim();
       const query = q ? `${q} filter:native_video` : "filter:native_video";
-      location.assign(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`);
+      navigateApp(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`);
     });
 
     countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
@@ -2078,7 +2110,7 @@
     const pills = el("div", { class: "xvt-pills" }, [
       pill("Following", () => goHomeTab("Following")),
       pill("For You", () => goHomeTab("For you")),
-      pill("Explore Videos", () => { dismissSavedFilter(); location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live"); }),
+      pill("Explore Videos", () => { dismissSavedFilter(); navigateApp("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live"); }),
       pill("My Channel", () => openMyChannel()),
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
@@ -2109,7 +2141,7 @@
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
     for (const t of TOPICS) {
       const c = el("button", { class: "xvt-chip", type: "button", text: t.label, "data-xvt-topic": t.label });
-      c.addEventListener("click", () => { dismissSavedFilter(); location.assign(topicUrl(t)); });
+      c.addEventListener("click", () => { dismissSavedFilter(); navigateApp(topicUrl(t)); });
       topics.append(c);
       topicChips.push({ def: t, node: c });
     }
@@ -2174,7 +2206,7 @@
           openBookmarkList("all", "");
           return;
         }
-        location.assign("https://x.com/i/bookmarks");
+        navigateApp("https://x.com/i/bookmarks");
         return;
       }
       toggleBookmarksCollapsed();
@@ -2526,7 +2558,7 @@
       return;
     }
     ssSet("xvt:homeTab", name);
-    location.assign("https://x.com/home");
+    navigateApp("https://x.com/home");
   }
 
   function applyPendingHomeTab() {
@@ -2679,6 +2711,7 @@
       syncWatchActions();
     }
     syncCardActions();
+    syncAppCover(enabled && pageAllowed() && mode === "grid");
   }
 
   function scheduleScan() {
@@ -2873,7 +2906,7 @@
       applyVisibility();
     }
     const q = `from:${clean} filter:native_video`;
-    location.href = `https://x.com/search?q=${encodeURIComponent(q)}&f=live`;
+    navigateApp(`https://x.com/search?q=${encodeURIComponent(q)}&f=live`, "href");
   }
 
   function buildCard(item, badge) {
@@ -3090,7 +3123,7 @@
       return;
     }
     if (translateFallback.has(item.id)) {
-      if (item.url) location.assign(item.url);
+      if (item.url) navigateApp(item.url);
       return;
     }
     if (translatePending.has(item.id)) return;
@@ -3156,6 +3189,42 @@
     document.documentElement.classList.toggle("xvt-theater", mode === "theater");
     document.documentElement.classList.toggle("xvt-theater-active", mode === "theater");
     if (mode !== "theater" && document.fullscreenElement) { try { document.exitFullscreen().catch(() => {}); } catch { /* ignore */ } }
+    syncAppCover(showOverlay);
+  }
+
+  // Keep X hidden until the grid or Watch Stage is actually up, and remember
+  // that choice for the next full navigation. Release the cover when this page
+  // should show normal X (Video Mode off, Messages, Settings, login).
+  function syncAppCover(showOverlay) {
+    const root = document.documentElement;
+    if (!root) return;
+    const showWatch = mode === "theater";
+    if (showOverlay || showWatch) {
+      if (showWatch) root.dataset.xvtWatchLive = "1";
+      else delete root.dataset.xvtWatchLive;
+      if (showOverlay) root.dataset.xvtGridLive = "1";
+      else delete root.dataset.xvtGridLive;
+      try {
+        localStorage.setItem("xvtEnabled", "1");
+        // Only a signed-in page should keep covering later navigations.
+        // The account switcher is absent on the logged-out login screen.
+        if ($('[data-testid="SideNav_AccountSwitcher_Button"]')) localStorage.setItem("xvtCover", "1");
+      } catch { /* ignore */ }
+      try { if (window.__xvtArmAppCover) window.__xvtArmAppCover(); } catch { /* ignore */ }
+      return;
+    }
+    delete root.dataset.xvtWatchLive;
+    delete root.dataset.xvtGridLive;
+    try { localStorage.setItem("xvtEnabled", enabled ? "1" : "0"); } catch { /* ignore */ }
+    const loginScreen = !pageAllowed() && (
+      /^\/(login|logout|signup|i\/flow|account)/.test(location.pathname) ||
+      (!!$('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]'))
+    );
+    if (loginScreen) {
+      try { localStorage.removeItem("xvtCover"); } catch { /* ignore */ }
+      try { sessionStorage.removeItem("xvt:coverNext"); } catch { /* ignore */ }
+    }
+    try { if (window.__xvtReleaseAppCover) window.__xvtReleaseAppCover(); } catch { /* ignore */ }
   }
 
   function setEnabled(value, persist = true) {
@@ -3444,8 +3513,8 @@
     if (plan.saveGrid) saveGridForReturn();
     if (opts.resume) savePlaybackForResume();
     saveSleepHandoff();
-    if (plan.method === "replace") location.replace(plan.url);
-    else location.assign(plan.url);
+    if (plan.method === "replace") navigateApp(plan.url, "replace");
+    else navigateApp(plan.url);
   }
 
   function switchWatchTo(entry, article) {
@@ -4369,7 +4438,7 @@
     theaterFrom = null;
     ssDel(SS_RESTORE);
     applyVisibility();
-    if (!alreadyThere && url) location.assign(url);
+    if (!alreadyThere && url) navigateApp(url);
   }
 
   // ---------------------------------------------------------------- home, likes, saved categories
@@ -4408,7 +4477,7 @@
     if (savedFilter) setSavedFilter(null);
     else renderSavedBar();
     if (plan.navigateHome) {
-      location.assign(plan.url);
+      navigateApp(plan.url);
       return;
     }
     if (!enabled) setEnabled(true);
@@ -7112,12 +7181,13 @@
         try { path = new URL(plan.url, location.href).pathname; } catch { path = null; }
         ssSet(SS_RESTORE, { path, items: restore.items });
       }
-      if (plan.method === "replace") location.replace(plan.url);
-      else location.assign(plan.url);
+      if (plan.method === "replace") navigateApp(plan.url, "replace");
+      else navigateApp(plan.url);
       setTimeout(() => { restoreGridIfNeeded(); applyVisibility(); }, 1200);
       return;
     }
     if (plan.method === "back") {
+      if (enabled) rememberCoverNext();
       history.back();
       setTimeout(() => { restoreGridIfNeeded(); applyVisibility(); }, 1200);
       return;
@@ -7422,7 +7492,23 @@
 
   // ---------------------------------------------------------------- init
   function init() {
+    let bootedWatch = false;
+    try {
+      const flag = localStorage.getItem("xvtEnabled");
+      if (flag === "0" || flag === "false") enabled = false;
+    } catch { /* ignore */ }
     buildUI();
+    // Show the grid or Watch Stage before stored settings answer. The
+    // document-start cover stays up until this adds xvt-overlay-on or xvt-theater.
+    const pendingNow = pendingWatchEntry();
+    if (pendingNow) {
+      ssDel(SS_PENDING);
+      enabled = true;
+      bootedWatch = true;
+      enterTheaterFromPermalink(pendingNow);
+    } else {
+      applyVisibility();
+    }
     loadSavedLibrary();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
@@ -7463,18 +7549,23 @@
       updateAutoplayBtn();
       updateSleepBtn();
 
-      // Arrived on a permalink from a grid card?
-      const pending = ssGet(SS_PENDING);
-      const params = new URLSearchParams(location.search);
-      if (pending && currentStatusId() === pending.id) {
-        ssDel(SS_PENDING);
+      // Arrived on a permalink from a grid card? The early path above already
+      // entered Watch Stage when the flag was in sessionStorage or the URL.
+      if (bootedWatch) {
         enabled = true;
-        enterTheaterFromPermalink(pending);
-      } else if (params.get("xvt") === "theater" && currentStatusId()) {
-        enabled = true;
-        enterTheaterFromPermalink({ id: currentStatusId(), url: location.href.split("?")[0], from: null });
       } else {
-        restoreGridIfNeeded();
+        const pending = ssGet(SS_PENDING);
+        const params = new URLSearchParams(location.search);
+        if (pending && currentStatusId() === pending.id) {
+          ssDel(SS_PENDING);
+          enabled = true;
+          enterTheaterFromPermalink(pending);
+        } else if (params.get("xvt") === "theater" && currentStatusId()) {
+          enabled = true;
+          enterTheaterFromPermalink({ id: currentStatusId(), url: location.href.split("?")[0], from: null });
+        } else {
+          restoreGridIfNeeded();
+        }
       }
       applyVisibility();
       applyPendingHomeTab();
