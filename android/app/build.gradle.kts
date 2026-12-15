@@ -25,8 +25,8 @@ android {
         applicationId = "com.steveknowsweb.xvideotube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 168
-        versionName = "1.6.1"
+        versionCode = 169
+        versionName = "1.6.2"
     }
 
     signingConfigs {

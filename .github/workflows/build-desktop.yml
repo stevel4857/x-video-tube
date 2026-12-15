@@ -63,7 +63,7 @@ jobs:
   release:
     name: Attach installers to the GitHub Release
     needs: build
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result != 'cancelled'
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,14 +75,41 @@ jobs:
           path: artifacts
           merge-multiple: true
 
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Package the Chrome and Edge extension
+        run: node scripts/package-extensions.js
+
+      - name: Collect the extension zip and write release notes
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./manifest.json').version")"
+          zip="x-video-tube-chrome-edge-${version}.zip"
+          test -f "$zip"
+          cp "$zip" artifacts/
+          {
+            echo "X Video Tube ${version}"
+            echo
+            echo "Opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page. The dark video grid is in place before X paints."
+            echo
+            echo "Right-click a bookmark folder and choose Delete folder. On a phone, long-press the folder or use the menu on that row. The app asks \"Delete this folder?\" first. Only the folder is removed. Bookmarked posts stay in All Bookmarks."
+            echo
+            echo "SHA-256"
+            echo
+            (cd artifacts && sha256sum -- *.exe *.AppImage *.dmg *.zip)
+          } > release-notes.md
+
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
           # v1.6.1 stays a draft. Later desktop tags still publish.
           draft: ${{ github.ref_name == 'v1.6.1-desktop' }}
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           fail_on_unmatched_files: true
           files: |
             artifacts/*.exe
             artifacts/*.AppImage
             artifacts/*.dmg
+            artifacts/*.zip
