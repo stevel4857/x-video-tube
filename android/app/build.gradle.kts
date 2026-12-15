@@ -24,7 +24,7 @@ android {
         applicationId = "com.steveknowsweb.xvideotube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 166
+        versionCode = 167
         versionName = "1.6.0"
     }
 
