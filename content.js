@@ -1742,6 +1742,10 @@
   let bookmarkCache = { timeline: null, folders: new Map() };
   let bookmarkTimelinePending = null;
   let bookmarksLoadNote = null;
+  let bookmarksToggleLabel = null;
+  let folderSheet = null;
+  let folderSheetBody = null;
+  let folderSheetBackdrop = null;
   let bookmarkToast = null;
   let bookmarkToastText = null;
   let bookmarkToastUndo = null;
@@ -2024,8 +2028,7 @@
     ]);
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
-      searchForm,
-      el("div", { class: "xvt-topbar-actions" }, [normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-search-row" }, [searchForm, normalBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -2081,11 +2084,12 @@
       savedNote
     ]);
     bookmarksArrow = el("span", { class: "xvt-bookmarks-arrow", "aria-hidden": "true", text: "▾" });
+    bookmarksToggleLabel = el("span", { text: "Bookmarks" });
     bookmarksToggle = el("button", {
       class: "xvt-chip xvt-bookmarks-toggle", type: "button",
       "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list",
       title: bookmarksToggleTip(true), "aria-label": bookmarksToggleTip(true)
-    }, [el("span", { text: "Bookmarks" }), bookmarksArrow]);
+    }, [bookmarksToggleLabel, bookmarksArrow]);
     bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
     bookmarksLeft = el("button", {
       class: "xvt-bookmark-nudge xvt-bookmark-nudge-left", type: "button", text: "‹",
@@ -4337,10 +4341,107 @@
     renderSavedBar();
   }
 
+  function isAndroidApp() {
+    try {
+      return document.documentElement.dataset.xvtAndroidShim === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function bookmarkToggleText() {
+    if (isAndroidApp() && xFolderView === "folder") {
+      const folder = xFolders.find((item) => String(item.id) === String(xFolderId));
+      if (folder && folder.name) return folder.name;
+    }
+    if (isAndroidApp() && xFolderView === "all") return "All Bookmarks";
+    return "Bookmarks";
+  }
+
+  function syncBookmarkToggleLabel() {
+    if (!bookmarksToggleLabel) return;
+    bookmarksToggleLabel.textContent = bookmarkToggleText();
+  }
+
+  function folderSheetIsOpen() {
+    return !!(folderSheet && !folderSheet.hidden);
+  }
+
+  function ensureFolderSheet() {
+    if (folderSheet) return;
+    folderSheetBackdrop = el("button", {
+      class: "xvt-folder-backdrop", type: "button", hidden: "",
+      "aria-label": "Close bookmark folders"
+    });
+    folderSheetBackdrop.addEventListener("click", () => closeFolderSheet());
+    const closeBtn = el("button", {
+      class: "xvt-folder-sheet-x", type: "button", text: "×", "aria-label": "Close"
+    });
+    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closeFolderSheet(); });
+    folderSheetBody = el("div", { class: "xvt-folder-sheet-body" });
+    folderSheet = el("div", {
+      id: "xvt-folder-sheet", class: "xvt-folder-sheet", hidden: "",
+      role: "dialog", "aria-label": "Bookmark folders"
+    }, [
+      el("div", { class: "xvt-folder-sheet-head" }, [
+        el("h2", { class: "xvt-folder-sheet-title", text: "Bookmark folders" }),
+        closeBtn
+      ]),
+      folderSheetBody
+    ]);
+    folderSheet.addEventListener("click", (e) => e.stopPropagation());
+    const host = document.getElementById("xvt-overlay") || document.documentElement;
+    host.append(folderSheetBackdrop, folderSheet);
+  }
+
+  function renderFolderSheet() {
+    if (!folderSheetBody) return;
+    folderSheetBody.replaceChildren();
+    const choose = (fn) => {
+      closeFolderSheet();
+      fn();
+    };
+    folderSheetBody.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => choose(() => openBookmarkList("all", "")), folderChipMark("all")));
+    for (const folder of xFolders) {
+      const on = xFolderView === "folder" && String(xFolderId) === String(folder.id);
+      folderSheetBody.append(bookmarkChip(folder.name, on, () => choose(() => openBookmarkList("folder", folder.id)), folderChipMark("folder")));
+    }
+    folderSheetBody.append(bookmarkChip("+ New folder", false, () => choose(() => createXFolder()), folderChipMark("new")));
+  }
+
+  function syncFolderSheetToggle() {
+    if (!bookmarksToggle || !bookmarksArrow) return;
+    const open = folderSheetIsOpen();
+    bookmarksToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    const tip = open ? "Click to hide" : "Click to show folders";
+    bookmarksToggle.title = tip;
+    bookmarksToggle.setAttribute("aria-label", bookmarkToggleText() + ". " + tip);
+    bookmarksArrow.textContent = open ? "▾" : "▸";
+  }
+
+  function openFolderSheet() {
+    ensureFolderSheet();
+    renderFolderSheet();
+    folderSheetBackdrop.hidden = false;
+    folderSheet.hidden = false;
+    syncFolderSheetToggle();
+  }
+
+  function closeFolderSheet() {
+    if (folderSheet) folderSheet.hidden = true;
+    if (folderSheetBackdrop) folderSheetBackdrop.hidden = true;
+    syncFolderSheetToggle();
+  }
+
   function setBookmarksCollapsed(collapsed) {
-    bookmarksCollapsed = !!collapsed;
+    bookmarksCollapsed = isAndroidApp() ? true : !!collapsed;
     if (!bookmarksSection || !bookmarksToggle || !bookmarksArrow) return;
     bookmarksSection.classList.toggle("xvt-collapsed", bookmarksCollapsed);
+    if (isAndroidApp()) {
+      syncBookmarkToggleLabel();
+      syncFolderSheetToggle();
+      return;
+    }
     bookmarksToggle.setAttribute("aria-expanded", bookmarksCollapsed ? "false" : "true");
     const tip = bookmarksToggleTip(!bookmarksCollapsed);
     bookmarksToggle.title = tip;
@@ -4349,6 +4450,11 @@
   }
 
   function toggleBookmarksCollapsed() {
+    if (isAndroidApp()) {
+      if (folderSheetIsOpen()) closeFolderSheet();
+      else openFolderSheet();
+      return;
+    }
     setBookmarksCollapsed(!bookmarksCollapsed);
     chrome.storage.local.set({ xvt_bookmark_folders_open: !bookmarksCollapsed });
   }
@@ -4418,6 +4524,7 @@
   function renderBookmarks() {
     if (!bookmarksList) return;
     setBookmarksCollapsed(bookmarksCollapsed);
+    syncBookmarkToggleLabel();
     bookmarksList.replaceChildren();
     if (!bookmarksCollapsed) {
       bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", ""), folderChipMark("all")));
@@ -4427,6 +4534,7 @@
       }
       bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder(), folderChipMark("new")));
     }
+    if (folderSheetIsOpen()) renderFolderSheet();
     requestAnimationFrame(updateBookmarkScroll);
   }
 
@@ -7219,6 +7327,12 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && folderSheetIsOpen()) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFolderSheet();
+        return;
+      }
       if (e.key === "Escape" && (appMenuOpen || savedOpen || sleepMenuOpen)) {
         e.preventDefault();
         e.stopPropagation();

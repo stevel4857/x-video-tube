@@ -32,6 +32,10 @@ class BackPolicyTest {
             BackPolicy.step(false, false, watch, true)
         )
         assertEquals(
+            BackPolicy.Step.PRESS_ESCAPE,
+            BackPolicy.step(false, false, BackPolicy.PageOverlay(foldersOpen = true), true)
+        )
+        assertEquals(
             BackPolicy.Step.WEBVIEW_BACK,
             BackPolicy.step(false, false, BackPolicy.PageOverlay(), true)
         )
@@ -43,10 +47,11 @@ class BackPolicyTest {
 
     @Test
     fun parsesProbeJsonFromEitherCallbackShape() {
-        val direct = BackPolicy.parseProbeResult("""{"help":true,"comments":false,"watch":true}""")
+        val direct = BackPolicy.parseProbeResult("""{"help":true,"comments":false,"watch":true,"folders":true}""")
         assertTrue(direct.helpOpen)
         assertFalse(direct.commentsOpen)
         assertTrue(direct.watchStage)
+        assertTrue(direct.foldersOpen)
         assertTrue(direct.open)
 
         val quoted = BackPolicy.parseProbeResult("\"{\\\"help\\\":false,\\\"comments\\\":true,\\\"watch\\\":false}\"")
@@ -65,6 +70,7 @@ class BackPolicyTest {
         assertTrue(BackPolicy.PROBE.contains("xvt-comments-drawer"))
         assertTrue(BackPolicy.PROBE.contains("xvt-open"))
         assertTrue(BackPolicy.PROBE.contains("xvt-theater"))
+        assertTrue(BackPolicy.PROBE.contains("xvt-folder-sheet"))
         assertTrue(BackPolicy.ESCAPE.contains("Escape"))
         assertTrue(BackPolicy.ESCAPE.contains("activeElement"))
     }

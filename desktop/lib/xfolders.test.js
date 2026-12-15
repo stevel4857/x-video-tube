@@ -598,9 +598,13 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
   assert.match(css, /\.xvt-menu-sheet/);
   assert.match(css, /--xvt-stage-bottom: 168px/);
-  assert.match(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
-  assert.match(css, /\.xvt-pills,\s*\n\s*\.xvt-topics \{\s*\n\s*display: flex;/);
-  assert.match(css, /#xvt-card-menu:not\(\[hidden\]\)/);
+  assert.match(css, /\.xvt-search-row/);
+  assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
+  assert.match(content, /Bookmark folders/);
+  assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
+  const mobile = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
+  assert.match(mobile, /\.xvt-folder-sheet/);
+  assert.match(mobile, /max-height: 60vh/);
 });
 
 test("folder fetches stay at three at a time", async () => {

@@ -57,6 +57,9 @@
 #xvt-theater-bar .xvt-logo { flex: 0 0 auto; }
 .xvt-logo-text { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; white-space: nowrap; }
 
+.xvt-search-row {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+}
 .xvt-search {
   display: flex; flex: 1 1 auto; min-width: 0; max-width: 640px; margin: 0; height: 40px;
 }
@@ -308,13 +311,21 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
     row-gap: 8px;
     padding: 8px 10px 10px;
   }
-  .xvt-search {
+  .xvt-search-row {
     order: 3;
     flex: 1 0 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .xvt-search {
+    flex: 1 1 auto;
+    min-width: 0;
     max-width: none;
     height: 40px;
   }
-  .xvt-search-btn { width: 44px; }
+  .xvt-search-btn { width: 44px; flex: 0 0 auto; }
+  .xvt-search-row .xvt-normal-x,
+  .xvt-search-row .xvt-menu-btn { flex: 0 0 auto; }
 }
 @media (max-width: 520px) {
   #xvt-theater-bar .xvt-logo-text,
@@ -1158,48 +1169,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
-  }
-  .xvt-bookmarks-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-  .xvt-bookmarks-toggle { flex: 0 1 auto; }
-  .xvt-bookmarks-actions {
-    flex: 1 1 auto;
-    justify-content: flex-end;
-    min-width: 0;
-    overflow-x: auto;
-  }
-  /* The open folder row was a horizontal flex scroller with overflow-y hidden,
-     which collapses to 0 height on a phone. Show it as a bottom sheet instead. */
-  .xvt-bookmarks:not(.xvt-collapsed) .xvt-bookmark-nudge { display: none !important; }
-  .xvt-bookmarks:not(.xvt-collapsed) .xvt-bookmarks-list {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    top: auto;
-    z-index: 2147483646;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    align-content: flex-start;
-    gap: 8px;
-    width: auto;
-    height: auto;
-    min-height: 72px;
-    max-height: 70vh;
-    margin: 0;
-    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
-    overflow-x: hidden;
-    overflow-y: auto;
-    background: #212121;
-    color: #f1f1f1;
-    border-top: 1px solid #3a3a3a;
-    border-radius: 16px 16px 0 0;
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
   }
   .xvt-bookmark-chip { min-height: 44px; flex: 0 0 auto; }
   #xvt-card-menu:not([hidden]),

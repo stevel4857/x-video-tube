@@ -25,7 +25,7 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
         assertTrue(gradle.contains("versionName = \"1.6.0\""))
-        assertTrue(gradle.contains("versionCode = 163"))
+        assertTrue(gradle.contains("versionCode = 164"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))
@@ -42,6 +42,13 @@ class ProjectLayoutTest {
         assertTrue(script.contains("xvt-studio-tabs"))
         assertTrue(script.contains("DeleteTweet"))
         assertFalse(script.contains("Save debug file"))
+        assertTrue(script.contains("xvt-search-row"))
+        assertTrue(script.contains("[searchForm, normalBtn, gridMenuBtn]"))
+        assertTrue(script.contains("Bookmark folders"))
+        val mobile = File(moduleDir, "src/main/assets/xvt-mobile.css").readText()
+        assertTrue(mobile.contains(".xvt-folder-sheet"))
+        assertTrue(mobile.contains("max-height: 60vh"))
+        assertTrue(mobile.contains(".xvt-search-row"))
     }
 
     @Test
