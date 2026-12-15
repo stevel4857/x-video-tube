@@ -1611,6 +1611,34 @@
     const key = String(id || "");
     return (videos || []).filter((video) => video && String(video.id) !== key);
   }
+
+  // A menu near the right or bottom edge has to flip, and a phone gets a
+  // bottom sheet so the panel cannot sit under the grid or off the screen.
+  function anchoredMenuPlan(anchor, menu, viewport) {
+    const box = anchor || { left: 0, right: 0, top: 0, bottom: 0 };
+    const size = menu || {};
+    const view = viewport || { width: 0, height: 0 };
+    const vw = Math.max(0, Number(view.width) || 0);
+    const vh = Math.max(0, Number(view.height) || 0);
+    const margin = 8;
+    const maxHeight = Math.max(56, Math.min(Math.round(vh * 0.7), vh - margin * 2));
+    if (vw > 0 && vw < 600) {
+      return { mode: "sheet", left: 0, top: 0, width: vw, maxHeight: maxHeight };
+    }
+    const width = Math.max(160, Math.min(Number(size.width) || 220, Math.max(160, vw - margin * 2)));
+    const height = Math.max(48, Math.min(Number(size.height) || 64, maxHeight));
+    let left = Number(box.left) || 0;
+    const right = Number(box.right) || left;
+    if (left + width > vw - margin) left = right - width;
+    if (left < margin) left = margin;
+    if (left + width > vw - margin) left = Math.max(margin, vw - width - margin);
+    let top = (Number(box.bottom) || 0) + 6;
+    const above = (Number(box.top) || 0) - height - 6;
+    if (top + height > vh - margin) top = above;
+    if (top < margin) top = margin;
+    if (top + height > vh - margin) top = Math.max(margin, vh - height - margin);
+    return { mode: "popup", left: left, top: top, width: width, maxHeight: Math.max(48, vh - top - margin) };
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2060,11 +2088,11 @@
     }, [el("span", { text: "Bookmarks" }), bookmarksArrow]);
     bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
     bookmarksLeft = el("button", {
-      class: "xvt-bookmark-nudge", type: "button", text: "‹",
+      class: "xvt-bookmark-nudge xvt-bookmark-nudge-left", type: "button", text: "‹",
       title: "Scroll folders left", "aria-label": "Scroll folders left", hidden: ""
     });
     bookmarksRight = el("button", {
-      class: "xvt-bookmark-nudge", type: "button", text: "›",
+      class: "xvt-bookmark-nudge xvt-bookmark-nudge-right", type: "button", text: "›",
       title: "Scroll folders right", "aria-label": "Scroll folders right", hidden: ""
     });
     bookmarksLeft.addEventListener("click", () => scrollBookmarkRow(-1));
@@ -5119,17 +5147,36 @@
     saveAnchor = null;
   }
 
-  function placeSaveMenu(anchor) {
-    if (!saveMenu || !anchor) return;
-    saveMenu.hidden = false;
+  function placeFloatingMenu(panel, anchor) {
+    if (!panel || !anchor) return;
+    panel.hidden = false;
+    document.documentElement.append(panel);
     const rect = anchor.getBoundingClientRect();
-    const width = 260;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const height = saveMenu.offsetHeight || 220;
-    let top = rect.bottom + 6;
-    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
-    saveMenu.style.left = left + "px";
-    saveMenu.style.top = top + "px";
+    const plan = anchoredMenuPlan(
+      { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+      { width: Math.max(panel.offsetWidth || 0, 220), height: Math.max(panel.offsetHeight || 0, 56) },
+      { width: window.innerWidth, height: window.innerHeight }
+    );
+    panel.classList.toggle("xvt-menu-sheet", plan.mode === "sheet");
+    panel.style.zIndex = "2147483646";
+    panel.style.maxHeight = plan.maxHeight + "px";
+    if (plan.mode === "sheet") {
+      panel.style.left = "0px";
+      panel.style.right = "0px";
+      panel.style.top = "auto";
+      panel.style.bottom = "0px";
+      panel.style.width = "100%";
+      return;
+    }
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+    panel.style.left = plan.left + "px";
+    panel.style.top = plan.top + "px";
+    panel.style.width = plan.width + "px";
+  }
+
+  function placeSaveMenu(anchor) {
+    placeFloatingMenu(saveMenu, anchor);
   }
 
   function drawSaveMenu() {
@@ -5278,14 +5325,7 @@
       removeKnownBookmark(item);
     });
     cardMenu.append(remove);
-    cardMenu.hidden = false;
-    const rect = anchor.getBoundingClientRect();
-    const width = 220;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    let top = rect.bottom + 6;
-    if (top + 64 > window.innerHeight - 8) top = Math.max(8, rect.top - 64);
-    cardMenu.style.left = left + "px";
-    cardMenu.style.top = top + "px";
+    placeFloatingMenu(cardMenu, anchor);
   }
 
   function bookmarkIdInCache(id) {

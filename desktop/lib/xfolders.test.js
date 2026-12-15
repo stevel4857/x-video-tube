@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -565,6 +565,40 @@ test("All Bookmarks unions folder timelines and sorts videos newest first", () =
   assert.deepEqual(union.map((item) => item.id), ["1800000000000000001", "1612576476183908369", "1000000000000000001"]);
   assert.match(content, /Loading folders /);
   assert.match(content, /bookmarkPool\(pending, 3/);
+});
+
+test("bookmark menus stay on screen and become a bottom sheet on a phone", () => {
+  const phone = api.anchoredMenuPlan(
+    { left: 300, right: 344, top: 20, bottom: 64 },
+    { width: 220, height: 64 },
+    { width: 390, height: 800 }
+  );
+  assert.equal(phone.mode, "sheet");
+  assert.equal(phone.left, 0);
+  assert.equal(phone.width, 390);
+  assert.ok(phone.maxHeight <= 800);
+  const rightEdge = api.anchoredMenuPlan(
+    { left: 900, right: 940, top: 40, bottom: 80 },
+    { width: 220, height: 64 },
+    { width: 1000, height: 800 }
+  );
+  assert.equal(rightEdge.mode, "popup");
+  assert.ok(rightEdge.left + rightEdge.width <= 1000 - 8);
+  assert.ok(rightEdge.left < 900);
+  const bottomEdge = api.anchoredMenuPlan(
+    { left: 40, right: 80, top: 740, bottom: 780 },
+    { width: 220, height: 120 },
+    { width: 1000, height: 800 }
+  );
+  assert.equal(bottomEdge.mode, "popup");
+  assert.ok(bottomEdge.top + 120 <= 800 - 8);
+  assert.ok(bottomEdge.top < 740);
+  assert.match(content, /xvt-menu-sheet/);
+  assert.match(content, /placeFloatingMenu\(/);
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(css, /grid-template-areas/);
+  assert.match(css, /\.xvt-menu-sheet/);
+  assert.match(css, /--xvt-stage-bottom: 168px/);
 });
 
 test("folder fetches stay at three at a time", async () => {
