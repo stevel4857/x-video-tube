@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -208,6 +208,12 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.equal(api.bookmarkAddOk({ data: {} }), false);
 
   assert.match(content, /text: "Bookmarks"/);
+  assert.doesNotMatch(content, /pill\("Bookmarks"/);
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "" }), "open");
+  assert.equal(api.bookmarksToggleAction({ path: "/i/bookmarks", view: "" }), "toggle");
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "all" }), "toggle");
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "folder" }), "toggle");
+  assert.match(content, /location\.assign\("https:\/\/x\.com\/i\/bookmarks"\)/);
   assert.match(content, /bookmarkChip\("All Bookmarks"/);
   assert.match(content, /bookmarkChip\("\+ New folder"/);
   assert.match(content, /xvtBookmarksCollapsed/);

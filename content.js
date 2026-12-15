@@ -1639,6 +1639,15 @@
     if (top + height > vh - margin) top = Math.max(margin, vh - height - margin);
     return { mode: "popup", left: left, top: top, width: width, maxHeight: Math.max(48, vh - top - margin) };
   }
+
+  // The top Bookmarks tab is gone. The inline button opens the bookmarks feed
+  // until that feed is already on screen, then it shows or hides folders.
+  function bookmarksToggleAction(state) {
+    const path = String(state && state.path || "");
+    const view = String(state && state.view || "");
+    const onBookmarks = view === "all" || view === "folder" || path === "/i/bookmarks" || path.indexOf("/i/bookmarks/") === 0;
+    return onBookmarks ? "toggle" : "open";
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2003,7 +2012,6 @@
       pill("Following", () => goHomeTab("Following")),
       pill("For You", () => goHomeTab("For you")),
       pill("Explore Videos", () => { dismissSavedFilter(); location.assign("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live"); }),
-      pill("Bookmarks", () => { dismissSavedFilter(); location.assign("https://x.com/i/bookmarks"); }),
       pill("My Channel", () => openMyChannel()),
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
@@ -2093,6 +2101,15 @@
     bookmarksToggle.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (bookmarksToggleAction({ path: location.pathname, view: xFolderView }) === "open") {
+        dismissSavedFilter();
+        if (xFolderMode) {
+          openBookmarkList("all", "");
+          return;
+        }
+        location.assign("https://x.com/i/bookmarks");
+        return;
+      }
       toggleBookmarksCollapsed();
     });
     bookmarksLeft = el("button", {
@@ -4336,10 +4353,11 @@
       syncMoveBanner();
       return;
     }
-    if (bookmarksSection) bookmarksSection.hidden = true;
+    if (bookmarksSection) bookmarksSection.hidden = false;
     if (savedBar) savedBar.hidden = false;
     const localHost = savedBar && savedBar.querySelector(".xvt-saved-list");
     if (localHost && playAllBtn) localHost.parentElement.append(playAllBtn, shuffleBtn, savedNote);
+    if (!xFolderView) setBookmarksCollapsed(true);
     renderSavedBar();
   }
 
