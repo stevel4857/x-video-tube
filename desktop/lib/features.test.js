@@ -223,6 +223,7 @@ test("the extension UI wires the home logo, like button, saved categories, and b
   assert.match(content, /text: "Back to Normal X"/);
   assert.match(content, /text: "Saved"/);
   assert.match(content, /class: "xvt-menu-item xvt-menu-tip"/);
+  assert.match(fs.readFileSync(path.join(root, "content.css"), "utf8"), /\.xvt-menu-item\.xvt-menu-tip[\s\S]*background:\s*#E0245E/);
   assert.match(content, /Help \/ Shortcuts/);
   assert.match(content, /text: "Suggestions & bugs"/);
   assert.match(content, /href: "https:\/\/usemorphx.com"/);

@@ -50,7 +50,7 @@ cd android
 The APK is written to:
 
 ```text
-android/app/build/outputs/apk/release/X-Video-Tube-1.6.0.apk
+android/app/build/outputs/apk/release/X-Video-Tube-1.6.1.apk
 ```
 
 `./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.

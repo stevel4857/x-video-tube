@@ -78,6 +78,8 @@ jobs:
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
+          # v1.6.1 stays a draft. Later desktop tags still publish.
+          draft: ${{ github.ref_name == 'v1.6.1-desktop' }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |

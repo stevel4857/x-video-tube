@@ -1002,12 +1002,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 }
 .xvt-menu-tip-wrap { padding: 4px 4px 8px; }
 .xvt-menu-tip-note { color: #bbb; font-size: 13px; margin: 4px 8px 8px; }
-.xvt-menu-tip {
-  display: flex; align-items: center; justify-content: center;
-  min-height: 44px; border-radius: 10px;
-  background: #f1f1f1; color: #0f0f0f; font-weight: 700; text-decoration: none;
-}
-.xvt-menu-tip:hover { background: #d9d9d9; }
 .xvt-menu-item {
   appearance: none; border: 0; cursor: pointer;
   display: flex; align-items: center;
@@ -1017,6 +1011,23 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   font: inherit; font-weight: 500; text-align: left; text-decoration: none;
 }
 .xvt-menu-item:hover { background: #333; }
+.xvt-menu-item.xvt-menu-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 4px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #E0245E;
+  color: #ffffff;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+.xvt-menu-item.xvt-menu-tip:hover { background: #c81e53; color: #ffffff; }
 .xvt-menu-item[hidden] { display: none; }
 .xvt-menu-sep { height: 1px; margin: 8px 4px; background: #3a3a3a; }
 .xvt-menu-label { color: #888; font-size: 12px; font-weight: 600; padding: 8px 12px 2px; }
