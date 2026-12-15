@@ -25,7 +25,7 @@ class ProjectLayoutTest {
         assertTrue(gradle.contains("content.css"))
         assertTrue(gradle.contains("icons/icon128.png"))
         assertTrue(gradle.contains("versionName = \"1.6.0\""))
-        assertTrue(gradle.contains("versionCode = 162"))
+        assertTrue(gradle.contains("versionCode = 163"))
         assertTrue(gradle.contains("minSdk = 26"))
         assertTrue(gradle.contains("targetSdk = 35"))
         assertTrue(gradle.contains("com.steveknowsweb.xvideotube"))

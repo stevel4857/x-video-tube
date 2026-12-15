@@ -214,11 +214,17 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-subbar-sep { display: none; }
   .xvt-pills,
   .xvt-topics {
+    display: flex;
+    flex: 1 1 auto;
     width: 100%;
+    min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
+    overflow-y: hidden;
     flex-wrap: nowrap;
     scrollbar-width: none;
     padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
   }
   .xvt-pills::-webkit-scrollbar,
   .xvt-topics::-webkit-scrollbar { display: none; }

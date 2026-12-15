@@ -5150,7 +5150,8 @@
   function placeFloatingMenu(panel, anchor) {
     if (!panel || !anchor) return;
     panel.hidden = false;
-    document.documentElement.append(panel);
+    const host = document.getElementById("xvt-overlay") || document.documentElement;
+    host.append(panel);
     const rect = anchor.getBoundingClientRect();
     const plan = anchoredMenuPlan(
       { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
