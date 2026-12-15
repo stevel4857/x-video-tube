@@ -1699,6 +1699,46 @@
     const onBookmarks = view === "all" || view === "folder" || path === "/i/bookmarks" || path.indexOf("/i/bookmarks/") === 0;
     return onBookmarks ? "toggle" : "open";
   }
+
+  // X's web app deletes a folder with DeleteBookmarkFolder and
+  // { bookmark_collection_id }. That call does not unbookmark the posts.
+  // Unbookmarking is a separate DeleteBookmark. The posts stay in All Bookmarks.
+  function deleteBookmarkFolderPlan(id) {
+    return {
+      operation: "DeleteBookmarkFolder",
+      method: "POST",
+      variables: { bookmark_collection_id: String(id || "").trim() }
+    };
+  }
+
+  function deleteBookmarkFolderResult(response) {
+    const error = "X couldn't delete that folder.";
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false, error: error };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) return { ok: false, error: error };
+    const value = body && body.data && body.data.bookmark_collection_delete;
+    if (value == null || value === false || value === "") return { ok: false, error: error };
+    return { ok: true, error: "" };
+  }
+
+  function folderDeleteConfirm(name) {
+    const label = String(name || "").replace(/\s+/g, " ").trim();
+    return {
+      title: "Delete this folder?",
+      detail: label
+        ? "Only the folder \"" + label + "\" is removed. Bookmarked posts are not deleted. They stay in All Bookmarks."
+        : "Only the folder is removed. Bookmarked posts are not deleted. They stay in All Bookmarks.",
+      confirm: "Delete",
+      cancel: "Cancel"
+    };
+  }
+
+  function foldersAfterDelete(folders, id) {
+    const key = String(id || "");
+    return (folders || []).filter((folder) => folder && String(folder.id) !== key);
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2051,6 +2091,7 @@
     if (savedOpen) closeSavedPanel();
     if (sleepMenuOpen) closeSleepMenu();
     closeCardMenu();
+    closeFolderMenu();
   }
 
   function updateSavedToggle() {
@@ -4569,7 +4610,8 @@
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
     CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q"],
-    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"]
+    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"],
+    DeleteBookmarkFolder: ["2UTTsO-6zs93XqlEUZPsSg"]
   };
   const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
   const X_GQL_FEATURES = {
@@ -4792,9 +4834,165 @@
         e.stopPropagation();
         return;
       }
+      if (chip.dataset.xvtLongPress === "1") {
+        delete chip.dataset.xvtLongPress;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       onClick();
     });
     return chip;
+  }
+
+  let folderMenu = null;
+
+  function closeFolderMenu() {
+    if (!folderMenu) return;
+    folderMenu.hidden = true;
+  }
+
+  function openFolderMenu(anchor, folder) {
+    if (!folder || !folder.id) return;
+    closeCardMenu();
+    closeSaveMenu();
+    closeAppMenu();
+    if (!folderMenu) {
+      folderMenu = el("div", {
+        id: "xvt-folder-menu", class: "xvt-float-panel xvt-card-menu", hidden: "",
+        role: "menu", "aria-label": "Folder actions"
+      });
+      folderMenu.addEventListener("click", (e) => e.stopPropagation());
+      folderMenu.addEventListener("contextmenu", (e) => e.preventDefault());
+      document.documentElement.append(folderMenu);
+    }
+    folderMenu.replaceChildren();
+    const del = el("button", {
+      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Delete folder"
+    });
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeFolderMenu();
+      confirmDeleteFolder(folder);
+    });
+    folderMenu.append(del);
+    placeFloatingMenu(folderMenu, anchor);
+  }
+
+  function armFolderDelete(chip, folder) {
+    chip.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFolderMenu(chip, folder);
+    });
+    let press = null;
+    const clearPress = () => {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press = null;
+    };
+    chip.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      clearPress();
+      press = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          press = null;
+          chip.dataset.xvtLongPress = "1";
+          openFolderMenu(chip, folder);
+        }, 550)
+      };
+    });
+    chip.addEventListener("pointerup", clearPress);
+    chip.addEventListener("pointercancel", clearPress);
+    chip.addEventListener("pointermove", (e) => {
+      if (!press) return;
+      if (Math.abs(e.clientX - press.x) > 8 || Math.abs(e.clientY - press.y) > 8) clearPress();
+    });
+  }
+
+  function folderRow(folder) {
+    const on = xFolderView === "folder" && String(xFolderId) === String(folder.id);
+    const chip = bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folderChipMark("folder"));
+    armFolderDelete(chip, folder);
+    const more = el("button", {
+      class: "xvt-folder-more", type: "button",
+      title: "Folder actions",
+      "aria-label": "Folder actions for " + folder.name
+    }, [el("span", { "aria-hidden": "true", text: "⋮" })]);
+    more.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFolderMenu(more, folder);
+    });
+    more.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openFolderMenu(more, folder);
+    });
+    return el("span", { class: "xvt-folder-row" }, [chip, more]);
+  }
+
+  function confirmDeleteFolder(folder) {
+    if (!folder || !folder.id) return;
+    const existing = document.getElementById("xvt-folder-confirm");
+    if (existing) existing.remove();
+    const copy = folderDeleteConfirm(folder.name);
+    const cancel = el("button", { class: "xvt-btn", type: "button", text: copy.cancel });
+    const ok = el("button", { class: "xvt-btn xvt-studio-delete-confirm", type: "button", text: copy.confirm });
+    const dialog = el("div", {
+      class: "xvt-studio-confirm", role: "dialog", "aria-modal": "true",
+      "aria-label": copy.title
+    }, [
+      el("p", { class: "xvt-folder-confirm-title", text: copy.title }),
+      el("p", { text: copy.detail }),
+      el("div", { class: "xvt-studio-confirm-actions" }, [cancel, ok])
+    ]);
+    const backdrop = el("div", { id: "xvt-folder-confirm", class: "xvt-folder-confirm-backdrop" }, [dialog]);
+    const close = () => backdrop.remove();
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      deleteXFolder(folder);
+    });
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    });
+    document.documentElement.append(backdrop);
+    cancel.focus();
+  }
+
+  async function deleteXFolder(folder) {
+    const plan = deleteBookmarkFolderPlan(folder && folder.id);
+    if (!plan.variables.bookmark_collection_id) return;
+    let res = null;
+    try { res = await gql(plan.operation, plan.variables, plan.method); }
+    catch { res = { httpStatus: 0, body: null }; }
+    const result = deleteBookmarkFolderResult(res);
+    if (!result.ok) {
+      showBookmarkToast(result.error || "X couldn't delete that folder.");
+      return;
+    }
+    const key = String(folder.id);
+    const viewingFolder = xFolderView === "folder" && String(xFolderId) === key;
+    const viewingAll = xFolderView === "all";
+    xFolders = foldersAfterDelete(xFolders, key);
+    if (bookmarkCache.folders) bookmarkCache.folders.delete(key);
+    bookmarkCache.timeline = null;
+    bookmarkTimelinePending = null;
+    renderBookmarks();
+    try {
+      const again = await gql("BookmarkFoldersSlice", {}, "GET");
+      const access = xFolderAccessPlan(again);
+      if (access.mode === "x-folders") {
+        xFolders = access.folders;
+        renderBookmarks();
+      }
+    } catch { /* the local list already dropped the folder */ }
+    if (viewingFolder || viewingAll) openBookmarkList("all", "");
   }
 
   function renderBookmarks() {
@@ -4804,10 +5002,7 @@
     bookmarksList.replaceChildren();
     if (!bookmarksCollapsed) {
       bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", ""), folderChipMark("all")));
-      for (const folder of xFolders) {
-        const on = xFolderView === "folder" && xFolderId === folder.id;
-        bookmarksList.append(bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folderChipMark("folder")));
-      }
+      for (const folder of xFolders) bookmarksList.append(folderRow(folder));
       bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder(), folderChipMark("new")));
     }
     requestAnimationFrame(updateBookmarkScroll);
@@ -7632,6 +7827,18 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.getElementById("xvt-folder-confirm")) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById("xvt-folder-confirm").remove();
+        return;
+      }
+      if (e.key === "Escape" && folderMenu && !folderMenu.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFolderMenu();
+        return;
+      }
       if (e.key === "Escape" && (appMenuOpen || savedOpen || sleepMenuOpen)) {
         e.preventDefault();
         e.stopPropagation();

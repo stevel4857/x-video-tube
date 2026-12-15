@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete };"
   )();
 }
 
@@ -642,6 +642,52 @@ test("folder fetches stay at three at a time", async () => {
   });
   assert.equal(peak, 3);
   assert.equal(result.peak, 3);
+});
+
+test("deleting a bookmark folder uses X's folder request and leaves the posts", () => {
+  const plan = api.deleteBookmarkFolderPlan("  1987654321098765432  ");
+  assert.equal(plan.operation, "DeleteBookmarkFolder");
+  assert.equal(plan.method, "POST");
+  assert.deepEqual(plan.variables, { bookmark_collection_id: "1987654321098765432" });
+  assert.notEqual(plan.operation, "DeleteBookmark");
+
+  const ok = api.deleteBookmarkFolderResult({
+    httpStatus: 200,
+    body: { data: { bookmark_collection_delete: "Done" } }
+  });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.error, "");
+  const refused = api.deleteBookmarkFolderResult({
+    httpStatus: 200,
+    body: { errors: [{ message: "User is not authorized to use bookmark collections" }] }
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.error, /couldn't delete that folder/);
+  assert.equal(api.deleteBookmarkFolderResult({ httpStatus: 403, body: null }).ok, false);
+
+  const copy = api.folderDeleteConfirm("Clips");
+  assert.equal(copy.title, "Delete this folder?");
+  assert.match(copy.detail, /not deleted/);
+  assert.match(copy.detail, /All Bookmarks/);
+  assert.match(copy.detail, /Clips/);
+  assert.equal(copy.confirm, "Delete");
+  assert.equal(copy.cancel, "Cancel");
+
+  const left = api.foldersAfterDelete([
+    { id: "1", name: "Clips" },
+    { id: "2", name: "Later" }
+  ], "1");
+  assert.deepEqual(left, [{ id: "2", name: "Later" }]);
+
+  assert.match(content, /DeleteBookmarkFolder: \["2UTTsO-6zs93XqlEUZPsSg"\]/);
+  assert.match(content, /bookmark_collection_delete/);
+  assert.match(content, /contextmenu/);
+  assert.match(content, /text: "Delete folder"/);
+  assert.match(content, /xvt-folder-more/);
+  assert.match(content, /pointerdown/);
+  assert.match(content, /openBookmarkList\("all", ""\)/);
+  assert.match(content, /text: "Remove bookmark"/);
+  assert.match(content, /text: "Undo"/);
 });
 
 test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async () => {
