@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkFoldersOpenPlan, bookmarksToggleTip, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -225,15 +225,9 @@ function contrast(fg, bg) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function luminance(hex) {
-  const lin = (c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  const n = parseInt(hex.slice(1), 16);
-  return 0.2126 * lin((n >> 16) / 255) + 0.7152 * lin(((n >> 8) & 255) / 255) + 0.0722 * lin((n & 255) / 255);
-}
-
 test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.equal(api.folderChipMark("folder"), "folder");
-  assert.equal(api.folderChipMark("all"), "");
+  assert.equal(api.folderChipMark("all"), "folder");
   assert.equal(api.folderChipMark("new"), "");
   assert.match(content, /xvt-folder-chip/);
   assert.match(content, /folderChipMark\("all"\)/);
@@ -244,14 +238,12 @@ test("folder chips are tinted buttons and utility chips stay neutral", () => {
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*color:\s*#ffffff/);
   assert.match(css, /\.xvt-folder-chip\s*\{[^}]*border-color:\s*transparent/);
   assert.doesNotMatch(css, /\.xvt-folder-chip\s*\{[^}]*#e52d27/);
-  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#d92722/);
-  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*background:\s*#f1f1f1/);
+  assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*color:\s*#0f0f0f/);
   assert.match(css, /\.xvt-folder-chip\.xvt-chip-active[\s\S]*box-shadow:\s*none/);
   assert.ok(contrast("#ffffff", "#7a1a17") >= 4.5);
   assert.ok(contrast("#ffffff", "#9a2822") >= 4.5);
-  assert.ok(contrast("#ffffff", "#d92722") >= 4.5);
-  assert.ok(luminance("#d92722") > luminance("#9a2822"));
-  assert.ok(luminance("#9a2822") > luminance("#7a1a17"));
+  assert.ok(contrast("#0f0f0f", "#f1f1f1") >= 4.5);
 });
 
 test("the bookmarks row tooltip follows the saved open state", () => {
@@ -264,7 +256,7 @@ test("the bookmarks row tooltip follows the saved open state", () => {
   assert.equal(api.bookmarkFoldersOpenPlan(null, true), false);
   assert.match(content, /xvt_bookmark_folders_open/);
   assert.match(content, /bookmarksToggle\.title = tip/);
-  assert.match(content, /setAttribute\("aria-label", tip\)/);
+  assert.match(content, /setAttribute\("aria-label", bookmarkToggleText\(\) \+ "\. " \+ tip\)/);
 });
 
 function bookmarkEntry(result) {
@@ -343,7 +335,347 @@ test("All Bookmarks follows cursors across pages and keeps every video", () => {
   const videos = api.followBookmarkPages(page1, { "page-2": page2, "page-3": page3 });
   assert.deepEqual(videos.map((item) => item.id), ["111", "222", "333", "444"]);
   assert.match(content, /continueBookmarkPages\(/);
-  assert.match(content, /if \(xFolderView && bookmarkCursor\)/);
+  assert.match(content, /bookmarkPageApplies\(/);
+  assert.match(content, /xvtDebugBookmarks/);
+});
+
+test("Bookmarks pages keep replace cursors, wrappers, modules, and stop when entries repeat", () => {
+  function videoOnlyInEntities(id) {
+    const tweet = videoTweet(id, "ada");
+    tweet.legacy.entities = tweet.legacy.extended_entities;
+    tweet.legacy.extended_entities = { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/" + id + "-thumb.jpg" }] };
+    return tweet;
+  }
+  function noteVideo(id) {
+    return {
+      rest_id: id,
+      legacy: { full_text: "note " + id, extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/p.jpg" }] } },
+      note_tweet: {
+        note_tweet_results: {
+          result: {
+            entity_set: {
+              media: [{ type: "video", media_url_https: "https://pbs.twimg.com/" + id + ".jpg", video_info: { duration_millis: 8000, variants: [{}] } }]
+            }
+          }
+        }
+      },
+      core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+    };
+  }
+  const page1 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [
+            {
+              type: "TimelineAddEntries",
+              entries: [
+                bookmarkEntry(videoTweet("111", "araminta")),
+                bookmarkEntry({ __typename: "TweetWithVisibilityResults", tweet: videoOnlyInEntities("222") }),
+                {
+                  entryId: "promoted-tweet-9",
+                  content: {
+                    promotedMetadata: { advertiser: "ad" },
+                    itemContent: { tweet_results: { result: videoTweet("999", "ads") } }
+                  }
+                },
+                {
+                  entryId: "module-1",
+                  content: {
+                    items: [{
+                      item: {
+                        itemContent: {
+                          tweet_results: { result: { __typename: "TweetWithVisibilityResults", tweet: noteVideo("333") } }
+                        }
+                      }
+                    }]
+                  }
+                }
+              ]
+            },
+            {
+              type: "TimelineReplaceEntry",
+              entry_id_to_replace: "cursor-bottom-0",
+              entry: {
+                entryId: "cursor-bottom-0",
+                content: { __typename: "TimelineTimelineCursor", cursorType: "Bottom", value: "page-2" }
+              }
+            }
+          ]
+        }
+      }
+    }
+  };
+  const page2 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-111", content: { itemContent: { tweet_results: { result: videoTweet("111", "araminta") } } } },
+              { entryId: "tweet-444", content: { itemContent: { tweet_results: { result: videoTweet("444", "bea") } } } },
+              { entryId: "cursor-bottom-1", content: { cursorType: "Bottom", value: "page-3" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page3 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-111", content: { itemContent: { tweet_results: { result: videoTweet("111", "araminta") } } } },
+              { entryId: "tweet-444", content: { itemContent: { tweet_results: { result: videoTweet("444", "bea") } } } },
+              { entryId: "cursor-bottom-2", content: { cursorType: "Bottom", value: "page-4" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const page4 = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { entryId: "tweet-555", content: { itemContent: { tweet_results: { result: videoTweet("555", "cy") } } } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const first = api.readBookmarkPage(page1);
+  assert.equal(first.cursor, "page-2");
+  assert.deepEqual(first.videos.map((item) => item.id), ["111", "222", "333"]);
+  const videos = api.followBookmarkPages(page1, { "page-2": page2, "page-3": page3, "page-4": page4 });
+  assert.deepEqual(videos.map((item) => item.id), ["111", "222", "333", "444"]);
+  assert.equal(api.bookmarkPageApplies({
+    token: 2, currentToken: 2, view: "all", requestKind: "all", viewFolder: "", requestFolder: "10"
+  }), true);
+  assert.equal(api.bookmarkPageApplies({
+    token: 1, currentToken: 2, view: "all", requestKind: "folder", viewFolder: "", requestFolder: "10"
+  }), false);
+  assert.equal(api.bookmarkPageApplies({
+    token: 2, currentToken: 2, view: "all", requestKind: "folder", viewFolder: "10", requestFolder: "10"
+  }), false);
+});
+
+test("bookmarks debug records why a tweet was dropped and why paging stopped", () => {
+  const photo = videoTweet("777", "ada");
+  photo.legacy.extended_entities.media[0].type = "photo";
+  delete photo.legacy.extended_entities.media[0].video_info;
+  const page = {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              bookmarkEntry(videoTweet("111", "araminta")),
+              bookmarkEntry(photo),
+              { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: "next" } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+  const parsed = api.readBookmarkPage(page);
+  assert.deepEqual(parsed.videos.map((item) => item.id), ["111"]);
+  assert.equal(parsed.tweetsParsed, 2);
+  assert.equal(parsed.videos.length, 1);
+  assert.equal(parsed.dropped.length, 1);
+  assert.equal(parsed.dropped[0].id, "777");
+  assert.match(parsed.dropped[0].reason, /not video/);
+  assert.equal(parsed.cursors[0].value, "next");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "next", prevCursor: "", newEntries: 2, entryIdsLength: 2, page: 1, maxPages: 31 }), "");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "", prevCursor: "", newEntries: 1, entryIdsLength: 1, page: 1, maxPages: 31 }), "no cursor");
+  assert.equal(api.bookmarkFetchStop({ httpStatus: 200, cursor: "same", prevCursor: "same", newEntries: 1, entryIdsLength: 1, page: 2, maxPages: 31 }), "cursor repeated");
+  assert.doesNotMatch(content, /Save debug file/);
+  assert.doesNotMatch(content, /menuAction\("Save debug file"/);
+  assert.match(content, /function saveBookmarksDebugFile/);
+  assert.match(content, /x-video-tube-bookmarks-debug\.json/);
+  assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
+});
+
+function datedTweet(id, handle, created) {
+  const tweet = videoTweet(id, handle);
+  tweet.legacy.created_at = created;
+  return tweet;
+}
+
+function textTweet(id, handle, created) {
+  return {
+    rest_id: id,
+    legacy: { full_text: "text " + id, created_at: created },
+    core: { user_results: { result: { legacy: { screen_name: handle, name: handle } } } }
+  };
+}
+
+function timelineBody(entries) {
+  return {
+    data: {
+      bookmark_timeline_v2: {
+        timeline: {
+          instructions: [{ type: "TimelineAddEntries", entries }]
+        }
+      }
+    }
+  };
+}
+
+test("All Bookmarks unions folder timelines and sorts videos newest first", () => {
+  const cursor = "bottom-same";
+  const page1 = timelineBody([
+    bookmarkEntry(datedTweet("1612576476183908369", "araminta_k", "Sun Jan 08 15:00:00 +0000 2023")),
+    bookmarkEntry(textTweet("1466797158737268743", "elonmusk", "Fri Dec 03 12:00:00 +0000 2021")),
+    { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: cursor } }
+  ]);
+  const page2 = timelineBody([
+    { entryId: "cursor-bottom-0", content: { cursorType: "Bottom", value: cursor } }
+  ]);
+  const parsed = api.readBookmarkPage(page1);
+  assert.deepEqual(parsed.videos.map((item) => item.id), ["1612576476183908369"]);
+  assert.equal(parsed.dropped.length, 1);
+  assert.equal(parsed.dropped[0].id, "1466797158737268743");
+  assert.match(parsed.dropped[0].reason, /no media/);
+  assert.equal(parsed.videos[0].postedAt, Date.parse("Sun Jan 08 15:00:00 +0000 2023"));
+  const timeline = api.followBookmarkPages(page1, { [cursor]: page2 });
+  assert.deepEqual(timeline.map((item) => item.id), ["1612576476183908369"]);
+  const clips = api.readBookmarkPage(timelineBody([
+    bookmarkEntry(datedTweet("1800000000000000001", "bea", "Wed Dec 10 12:00:00 +0000 2025")),
+    bookmarkEntry(datedTweet("1612576476183908369", "araminta_k", "Sun Jan 08 15:00:00 +0000 2023"))
+  ])).videos;
+  const older = api.readBookmarkPage(timelineBody([
+    bookmarkEntry(datedTweet("1000000000000000001", "cy", "Tue Jan 01 12:00:00 +0000 2019"))
+  ])).videos;
+  const union = api.unionBookmarkVideos([
+    { videos: timeline },
+    { videos: clips },
+    { videos: older }
+  ]);
+  assert.deepEqual(union.map((item) => item.id), ["1800000000000000001", "1612576476183908369", "1000000000000000001"]);
+  assert.match(content, /Loading folders /);
+  assert.match(content, /bookmarkPool\(pending, 3/);
+});
+
+test("bookmark menus stay on screen and become a bottom sheet on a phone", () => {
+  const phone = api.anchoredMenuPlan(
+    { left: 300, right: 344, top: 20, bottom: 64 },
+    { width: 220, height: 64 },
+    { width: 390, height: 800 }
+  );
+  assert.equal(phone.mode, "sheet");
+  assert.equal(phone.left, 0);
+  assert.equal(phone.width, 390);
+  assert.ok(phone.maxHeight <= 800);
+  const rightEdge = api.anchoredMenuPlan(
+    { left: 900, right: 940, top: 40, bottom: 80 },
+    { width: 220, height: 64 },
+    { width: 1000, height: 800 }
+  );
+  assert.equal(rightEdge.mode, "popup");
+  assert.ok(rightEdge.left + rightEdge.width <= 1000 - 8);
+  assert.ok(rightEdge.left < 900);
+  const bottomEdge = api.anchoredMenuPlan(
+    { left: 40, right: 80, top: 740, bottom: 780 },
+    { width: 220, height: 120 },
+    { width: 1000, height: 800 }
+  );
+  assert.equal(bottomEdge.mode, "popup");
+  assert.ok(bottomEdge.top + 120 <= 800 - 8);
+  assert.ok(bottomEdge.top < 740);
+  assert.match(content, /xvt-menu-sheet/);
+  assert.match(content, /placeFloatingMenu\(/);
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(css, /\.xvt-menu-sheet/);
+  assert.match(css, /--xvt-stage-bottom: 168px/);
+  assert.match(css, /\.xvt-search-row/);
+  assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
+  assert.match(content, /xvt-bookmarks-folders/);
+  assert.match(content, /narrowBookmarkLayout/);
+  assert.doesNotMatch(content, /xvt-folder-sheet/);
+  assert.match(css, /flex-wrap: wrap/);
+  assert.match(css, /xvt-normal-x-short/);
+  assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
+});
+
+test("folder fetches stay at three at a time", async () => {
+  let active = 0;
+  let peak = 0;
+  const result = await api.bookmarkPool([1, 2, 3, 4, 5, 6], 3, async () => {
+    active += 1;
+    peak = Math.max(peak, active);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    active -= 1;
+  });
+  assert.equal(peak, 3);
+  assert.equal(result.peak, 3);
+});
+
+test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async () => {
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "all" }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "folder" }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "", inCache: true }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "", bookmarked: true }), true);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "all", removed: true }), false);
+  assert.equal(api.showRemoveBookmark({ id: "1612576476183908369", view: "" }), false);
+  assert.equal(api.showRemoveBookmark({ id: "nope", view: "all" }), false);
+
+  const calls = [];
+  const removed = await api.runBookmarkMutation(api.removeBookmarkPlan("1612576476183908369"), async (request) => {
+    calls.push(request);
+    assert.equal(request.authorization, undefined);
+    assert.equal(request.headers, undefined);
+    return { httpStatus: 200, body: { data: { tweet_bookmark_delete: "Done" } } };
+  });
+  assert.equal(removed.ok, true);
+  assert.equal(calls[0].operation, "DeleteBookmark");
+  assert.equal(calls[0].method, "POST");
+  assert.deepEqual(calls[0].variables, { tweet_id: "1612576476183908369" });
+
+  const failed = await api.runBookmarkMutation(api.removeBookmarkPlan("1612576476183908369"), async () => {
+    return { httpStatus: 200, body: { errors: [{ message: "no" }] } };
+  });
+  assert.equal(failed.ok, false);
+  const videos = [{ id: "1612576476183908369" }, { id: "1800000000000000001" }];
+  assert.deepEqual(api.bookmarkListAfterRemove(videos, "1612576476183908369", failed).map((item) => item.id), ["1612576476183908369", "1800000000000000001"]);
+  assert.deepEqual(api.bookmarkListAfterRemove(videos, "1612576476183908369", removed).map((item) => item.id), ["1800000000000000001"]);
+
+  const cache = {
+    timeline: videos.slice(),
+    folders: { clips: videos.slice(), old: [{ id: "1000000000000000001" }] }
+  };
+  const next = api.bookmarkCacheWithout(cache, "1612576476183908369");
+  assert.deepEqual(next.timeline.map((item) => item.id), ["1800000000000000001"]);
+  assert.deepEqual(next.folders.clips.map((item) => item.id), ["1800000000000000001"]);
+  assert.deepEqual(next.folders.old.map((item) => item.id), ["1000000000000000001"]);
+  assert.equal(cache.timeline.length, 2);
+
+  const undoCalls = [];
+  const restored = await api.runBookmarkMutation(api.createBookmarkPlan("1612576476183908369"), async (request) => {
+    undoCalls.push(request);
+    return { httpStatus: 200, body: { data: { tweet_bookmark_put: "Done" } } };
+  });
+  assert.equal(restored.ok, true);
+  assert.equal(undoCalls[0].operation, "CreateBookmark");
+  assert.deepEqual(undoCalls[0].variables, { tweet_id: "1612576476183908369" });
+  assert.equal(api.bookmarkMutationResult({ httpStatus: 500, body: null }, "tweet_bookmark_delete").ok, false);
+
+  assert.match(content, /text: "Remove bookmark"/);
+  assert.match(content, /Removed from bookmarks/);
+  assert.match(content, /text: "Undo"/);
+  assert.match(content, /DeleteBookmark: \["Wlmlj2-xzyS1GN3a6cj-mQ"\]/);
+  assert.match(content, /CreateBookmark: \["aoDbu3RHznuiSkQ9aNM67Q"\]/);
+  assert.match(content, /folders/);
 });
 
 test("manual installs can see a newer version and store installs stay quiet", () => {
@@ -377,7 +709,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.5.1");
+  assert.equal(manifest.version, "1.6.0");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);
   assert.match(content, /text: "Download zip"/);

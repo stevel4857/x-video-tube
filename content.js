@@ -632,10 +632,9 @@
     return colorFromAny(raw, 0);
   }
 
-  // X does not send folder colors. Every folder chip uses one accent mark.
-  // All Bookmarks and New folder stay unmarked.
+  // All Bookmarks and folder chips share one style. New folder stays plain.
   function folderChipMark(kind) {
-    return kind === "folder" ? "folder" : "";
+    return kind === "folder" || kind === "all" ? "folder" : "";
   }
 
   function parseBookmarkFolders(items) {
@@ -709,13 +708,29 @@
     return withVideo || (withId && withId.rest_id ? withId : null);
   }
 
+  function pushMedia(lists, value) {
+    if (value && Array.isArray(value.media)) lists.push(value.media);
+    else if (Array.isArray(value)) lists.push(value);
+  }
+
   function tweetMedia(tweet) {
-    const legacy = tweet && tweet.legacy;
-    if (!legacy || typeof legacy !== "object") return [];
-    const ext = legacy.extended_entities && legacy.extended_entities.media;
-    if (Array.isArray(ext)) return ext;
-    const ent = legacy.entities && legacy.entities.media;
-    return Array.isArray(ent) ? ent : [];
+    if (!tweet || typeof tweet !== "object") return [];
+    const lists = [];
+    const legacy = tweet.legacy || {};
+    pushMedia(lists, legacy.extended_entities);
+    pushMedia(lists, legacy.entities);
+    pushMedia(lists, tweet.extended_entities);
+    const note = tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
+    if (note && note.entity_set) pushMedia(lists, note.entity_set);
+    const videos = [];
+    const other = [];
+    for (const list of lists) {
+      for (const item of list) {
+        if (isVideoMedia(item)) videos.push(item);
+        else other.push(item);
+      }
+    }
+    return videos.length ? videos : other;
   }
 
   function isVideoMedia(media) {
@@ -757,6 +772,23 @@
     return url.slice(0, 500);
   }
 
+  function snowflakeMs(id) {
+    try {
+      const n = BigInt(String(id || "0"));
+      if (n <= 0n) return 0;
+      return Number((n >> 22n) + 1288834974657n);
+    } catch {
+      return 0;
+    }
+  }
+
+  function tweetPostedAt(tweet) {
+    const legacy = tweet && tweet.legacy;
+    const parsed = Date.parse(String((legacy && legacy.created_at) || ""));
+    if (Number.isFinite(parsed)) return parsed;
+    return snowflakeMs(tweet && tweet.rest_id);
+  }
+
   function videoFromTweet(tweet) {
     const id = String(tweet.rest_id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
@@ -775,11 +807,186 @@
       poster: String(clip.media_url_https || ""),
       avatar: avatarOf(tweet),
       duration: formatMediaDuration(ms),
-      timeText: ""
+      timeText: "",
+      postedAt: tweetPostedAt(tweet)
     };
   }
 
+  function bookmarkInstructionType(node) {
+    return String((node && (node.type || node.__typename)) || "");
+  }
+
+  function bookmarkInstructions(body) {
+    const found = [];
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const type = bookmarkInstructionType(node);
+      if (/Timeline(AddEntries|ReplaceEntry|PinEntry|AddToModule)/.test(type) && (Array.isArray(node.entries) || node.entry)) {
+        found.push(node);
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push(node[keys[i]]);
+    }
+    return found;
+  }
+
+  function bookmarkEntryPromoted(entry) {
+    if (!entry || typeof entry !== "object") return false;
+    const id = String(entry.entryId || entry.entry_id || "").toLowerCase();
+    if (id.indexOf("promoted") !== -1) return true;
+    const content = entry.content || {};
+    const item = content.itemContent || content.item || {};
+    return !!(content.promotedMetadata || item.promotedMetadata || (item.itemContent && item.itemContent.promotedMetadata));
+  }
+
+  function bookmarkTweetPackets(entry) {
+    const packets = [];
+    const content = entry && (entry.content || entry.item || entry);
+    if (!content || typeof content !== "object") return packets;
+    const direct = [content.itemContent, content.item && content.item.itemContent];
+    for (const item of direct) {
+      if (item && (item.tweet_results || item.tweetResult)) packets.push(item);
+    }
+    const groups = [content.items, content.item && content.item.items];
+    for (const group of groups) {
+      if (!Array.isArray(group)) continue;
+      for (const child of group) {
+        const inner = child && (child.item || child);
+        const item = inner && (inner.itemContent || inner);
+        if (item && (item.tweet_results || item.tweetResult)) packets.push(item);
+      }
+    }
+    return packets;
+  }
+
+  function bookmarkEntryKeys(entry, index) {
+    const keys = [];
+    const id = entry && (entry.entryId || entry.entry_id);
+    if (id) keys.push(String(id));
+    for (const packet of bookmarkTweetPackets(entry)) {
+      const packed = packet.tweet_results || packet.tweetResult;
+      const tweet = packed && unwrapTweet(packed.result);
+      if (tweet && tweet.rest_id) keys.push("tweet-" + tweet.rest_id);
+    }
+    if (!keys.length) keys.push("idx-" + index);
+    return keys;
+  }
+
+  function readBookmarkPage(body) {
+    const instructions = bookmarkInstructions(body);
+    const entryIds = [];
+    const videos = [];
+    const seenVideo = new Set();
+    const dropped = [];
+    const cursors = [];
+    let tweetsParsed = 0;
+    let cursor = "";
+    const noteCursor = (kind, value) => {
+      if ((kind === "Bottom" || kind === "ShowMore") && value) {
+        cursor = value;
+        cursors.push({ kind, value });
+      }
+    };
+    const rememberCursor = (node) => {
+      if (!node || typeof node !== "object") return;
+      const kind = cursorKind(node) || cursorKind(node.content);
+      const value = cursorValueOf(node) || (node.content && cursorValueOf(node.content));
+      noteCursor(kind, value);
+      const replaceId = String(node.entry_id_to_replace || node.entryIdToReplace || "");
+      if (/cursor-(bottom|show-?more)/i.test(replaceId)) {
+        const replaced = cursorValueOf(node.entry || node);
+        if (replaced) noteCursor("Bottom", replaced);
+      }
+    };
+    const noteDrop = (tweet, reason) => {
+      tweetsParsed++;
+      dropped.push({ id: String((tweet && tweet.rest_id) || ""), reason });
+    };
+    let index = 0;
+    for (const instruction of instructions) {
+      rememberCursor(instruction);
+      const entries = [];
+      if (Array.isArray(instruction.entries)) {
+        for (const entry of instruction.entries) entries.push(entry);
+      }
+      if (instruction.entry) entries.push(instruction.entry);
+      for (const entry of entries) {
+        rememberCursor(entry);
+        const cursorOnly = cursorKind(entry) || (entry && entry.content && cursorKind(entry.content));
+        if (cursorOnly) continue;
+        for (const key of bookmarkEntryKeys(entry, index)) {
+          if (entryIds.indexOf(key) === -1) entryIds.push(key);
+        }
+        index++;
+        if (bookmarkEntryPromoted(entry)) {
+          for (const packet of bookmarkTweetPackets(entry)) {
+            const packed = packet.tweet_results || packet.tweetResult;
+            noteDrop(packed && unwrapTweet(packed.result), "promoted");
+          }
+          continue;
+        }
+        for (const packet of bookmarkTweetPackets(entry)) {
+          const packed = packet.tweet_results || packet.tweetResult;
+          if (!packed || !packed.result) { noteDrop(null, "no tweet result"); continue; }
+          const tweet = unwrapTweet(packed.result);
+          if (!tweet) { noteDrop(null, "could not unwrap tweet"); continue; }
+          const video = videoFromTweet(tweet);
+          if (!video) { noteDrop(tweet, bookmarkDropReason(tweet)); continue; }
+          if (seenVideo.has(video.id)) { noteDrop(tweet, "duplicate"); continue; }
+          seenVideo.add(video.id);
+          tweetsParsed++;
+          videos.push(video);
+        }
+      }
+    }
+    if (!instructions.length) {
+      return {
+        videos: [], entryIds: [], cursor: nextBookmarkCursor(body), entryCount: 0,
+        fallback: true, dropped: [], tweetsParsed: 0, cursors: []
+      };
+    }
+    return {
+      videos, entryIds, cursor: cursor || nextBookmarkCursor(body), entryCount: entryIds.length,
+      fallback: false, dropped, tweetsParsed, cursors
+    };
+  }
+
+  function bookmarkDropReason(tweet) {
+    const id = String((tweet && tweet.rest_id) || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return "missing rest_id";
+    const media = tweetMedia(tweet);
+    if (!media.length) return "no media";
+    const types = media.map((item) => String((item && item.type) || "unknown")).join(", ");
+    if (!media.some(isVideoMedia)) return "not video (" + (types || "unknown") + ")";
+    return "not kept";
+  }
+
+  function bookmarkFetchStop(state) {
+    const status = state && state.httpStatus;
+    if (!state || status === 0 || status == null) return "request failed";
+    if (status === 404 || status === 422) return "endpoint not found";
+    if (status >= 500) return "server error";
+    if (status < 200 || status >= 300) return "http " + status;
+    const cursor = state.cursor || "";
+    const prev = state.prevCursor || "";
+    if (!cursor) return "no cursor";
+    if (prev && cursor === prev) return "cursor repeated";
+    if (prev && state.entryIdsLength && state.newEntries === 0) return "no new entries";
+    if (state.page >= state.maxPages) return "page cap";
+    return "";
+  }
+
   function bookmarkVideosFromTimeline(body) {
+    const page = readBookmarkPage(body);
+    if (!page.fallback) return page.videos;
     const videos = [];
     const seen = new Set();
     const visited = new Set();
@@ -804,7 +1011,7 @@
       }
       const keys = Object.keys(node);
       for (let i = keys.length - 1; i >= 0; i--) {
-        if (keys[i] === "tweet_results") continue;
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
         stack.push(node[keys[i]]);
       }
     }
@@ -863,20 +1070,38 @@
     return nextBookmarkCursor(body);
   }
 
+  function bookmarkPageApplies(state) {
+    if (!state || state.token !== state.currentToken) return false;
+    if (state.view !== state.requestKind) return false;
+    if (state.requestKind === "folder" && String(state.viewFolder || "") !== String(state.requestFolder || "")) return false;
+    return true;
+  }
+
   function followBookmarkPages(firstBody, pagesByCursor) {
     const videos = [];
-    const seen = new Set();
+    const seenVideos = new Set();
+    const seenEntries = new Set();
     let body = firstBody;
     let cursor = "";
     const pages = pagesByCursor || {};
-    for (let page = 0; page < 20 && body; page++) {
-      for (const video of bookmarkVideosFromTimeline(body)) {
-        if (!video || seen.has(video.id)) continue;
-        seen.add(video.id);
+    for (let page = 0; page < 30 && body; page++) {
+      const part = readBookmarkPage(body);
+      const batch = part.fallback ? bookmarkVideosFromTimeline(body) : part.videos;
+      let newEntries = 0;
+      for (const id of part.entryIds) {
+        if (!seenEntries.has(id)) {
+          seenEntries.add(id);
+          newEntries++;
+        }
+      }
+      for (const video of batch) {
+        if (!video || seenVideos.has(video.id)) continue;
+        seenVideos.add(video.id);
         videos.push(video);
       }
-      const next = nextBookmarkCursor(body);
+      const next = part.cursor || nextBookmarkCursor(body);
       if (!next || next === cursor) break;
+      if (page > 0 && part.entryIds.length && newEntries === 0) break;
       cursor = next;
       body = pages[cursor];
     }
@@ -1174,6 +1399,246 @@
     if (typeof byViews[0].views === "number") return byViews[0];
     return studioSort(list, "date")[0];
   }
+
+  function studioRowsPlan(stored) {
+    const n = Number(stored);
+    if (n === 10 || n === 30 || n === 50) return n;
+    return 30;
+  }
+
+  function studioTabPlan(stored) {
+    return stored === "analytics" ? "analytics" : "content";
+  }
+
+  function studioPagePlan(total, page, pageSize) {
+    const size = studioRowsPlan(pageSize);
+    const count = Math.max(0, Math.floor(Number(total) || 0));
+    const pages = Math.max(1, Math.ceil(count / size));
+    let current = Math.floor(Number(page) || 1);
+    if (current < 1) current = 1;
+    if (current > pages) current = pages;
+    const startIndex = count === 0 ? 0 : (current - 1) * size;
+    const endIndex = Math.min(count, startIndex + size);
+    return {
+      page: current,
+      pageSize: size,
+      total: count,
+      pages,
+      startIndex,
+      endIndex,
+      label: count === 0 ? "0 of 0" : (startIndex + 1) + "-" + endIndex + " of " + count,
+      hasPrev: current > 1 && count > 0,
+      hasNext: current < pages && count > 0
+    };
+  }
+
+  function studioTimeline(videos) {
+    return studioSort((videos || []).filter((video) => video && typeof video.views === "number" && video.time > 0), "date").slice().reverse();
+  }
+
+  function studioTopVideos(videos, limit) {
+    const n = typeof limit === "number" && limit > 0 ? limit : 5;
+    return studioSort((videos || []).filter((video) => video && typeof video.views === "number"), "views").slice(0, n);
+  }
+
+  function studioBreakdown(videos) {
+    const keys = ["likes", "reposts", "replies", "quotes", "bookmarks"];
+    const totals = {};
+    let known = 0;
+    for (const key of keys) {
+      const nums = (videos || []).map((video) => video && video[key]).filter((n) => typeof n === "number");
+      if (!nums.length) totals[key] = null;
+      else {
+        totals[key] = nums.reduce((sum, n) => sum + n, 0);
+        known += totals[key];
+      }
+    }
+    const shares = {};
+    for (const key of keys) shares[key] = totals[key] == null || known <= 0 ? null : totals[key] / known;
+    return { totals, shares };
+  }
+
+  function studioBestTime(videos, offsetMinutes) {
+    const offset = Number(offsetMinutes);
+    const shift = Number.isFinite(offset) ? offset : 0;
+    const stamps = (videos || []).filter((video) => video && video.time > 0);
+    if (stamps.length < 3) return { enough: false, day: null, hour: null, dayCount: 0, hourCount: 0 };
+    const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dayCounts = [0, 0, 0, 0, 0, 0, 0];
+    const hourCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (const video of stamps) {
+      const local = new Date(video.time - shift * 60000);
+      dayCounts[local.getUTCDay()] += 1;
+      hourCounts[local.getUTCHours()] += 1;
+    }
+    let dayIndex = 0;
+    let hour = 0;
+    for (let i = 1; i < 7; i++) if (dayCounts[i] > dayCounts[dayIndex]) dayIndex = i;
+    for (let i = 1; i < 24; i++) if (hourCounts[i] > hourCounts[hour]) hour = i;
+    const suffix = hour < 12 ? "AM" : "PM";
+    const hour12 = hour % 12 === 0 ? 12 : hour % 12;
+    return {
+      enough: true,
+      day: days[dayIndex],
+      hour: hour12 + " " + suffix,
+      dayCount: dayCounts[dayIndex],
+      hourCount: hourCounts[hour]
+    };
+  }
+
+  function studioCanDelete(video, handle) {
+    const mine = String(handle || "").replace(/^@+/, "").toLowerCase();
+    const author = String(video && video.handle || "").replace(/^@+/, "").toLowerCase();
+    if (!mine || !author || mine !== author) return false;
+    return /^\d{1,30}$/.test(String(video && video.id || ""));
+  }
+
+  function deleteTweetPlan(id) {
+    return {
+      operation: "DeleteTweet",
+      method: "POST",
+      variables: { tweet_id: String(id || "").trim(), dark_request: false }
+    };
+  }
+
+  function deleteTweetResult(response) {
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    if (!(body && body.data && body.data.delete_tweet)) {
+      return { ok: false, error: "Could not delete that post." };
+    }
+    return { ok: true, error: "" };
+  }
+
+  function studioWithoutVideo(videos, id) {
+    const key = String(id || "");
+    return (videos || []).filter((video) => video && String(video.id) !== key);
+  }
+
+  function unionBookmarkVideos(groups) {
+    const byId = new Map();
+    for (const group of groups || []) {
+      for (const video of (group && group.videos) || []) {
+        if (!video || !video.id || byId.has(String(video.id))) continue;
+        byId.set(String(video.id), video);
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const at = Number(a && a.postedAt) || 0;
+      const bt = Number(b && b.postedAt) || 0;
+      if (at !== bt) return bt - at;
+      return 0;
+    });
+  }
+
+  async function bookmarkPool(items, limit, worker) {
+    const list = Array.isArray(items) ? items : [];
+    const cap = Math.max(1, Number(limit) || 1);
+    let next = 0;
+    let active = 0;
+    let peak = 0;
+    async function run() {
+      while (next < list.length) {
+        const item = list[next++];
+        active += 1;
+        if (active > peak) peak = active;
+        try { await worker(item); }
+        finally { active -= 1; }
+      }
+    }
+    const workers = Math.min(cap, list.length);
+    if (workers > 0) await Promise.all(Array.from({ length: workers }, () => run()));
+    return { peak };
+  }
+
+  function showRemoveBookmark(state) {
+    const id = String(state && state.id || "");
+    if (!/^\d{1,30}$/.test(id)) return false;
+    if (state.removed) return false;
+    if (state.view === "all" || state.view === "folder") return true;
+    return !!(state.inCache || state.bookmarked);
+  }
+
+  function removeBookmarkPlan(id) {
+    return { operation: "DeleteBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+  }
+
+  function createBookmarkPlan(id) {
+    return { operation: "CreateBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+  }
+
+  function bookmarkMutationResult(response, field) {
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) return { ok: false };
+    const data = body && body.data;
+    if (!data || typeof data !== "object" || data[field] == null) return { ok: false };
+    return { ok: true };
+  }
+
+  async function runBookmarkMutation(plan, transport) {
+    const response = await transport({
+      operation: plan.operation,
+      method: plan.method,
+      variables: plan.variables
+    });
+    const field = plan.operation === "CreateBookmark" ? "tweet_bookmark_put" : "tweet_bookmark_delete";
+    return bookmarkMutationResult(response, field);
+  }
+
+  function bookmarkCacheWithout(cache, id) {
+    const key = String(id || "");
+    const folders = {};
+    const source = (cache && cache.folders) || {};
+    for (const folderId of Object.keys(source)) {
+      folders[folderId] = (source[folderId] || []).filter((video) => video && String(video.id) !== key);
+    }
+    return {
+      timeline: ((cache && cache.timeline) || []).filter((video) => video && String(video.id) !== key),
+      folders
+    };
+  }
+
+  function bookmarkListAfterRemove(videos, id, result) {
+    if (!result || !result.ok) return videos || [];
+    const key = String(id || "");
+    return (videos || []).filter((video) => video && String(video.id) !== key);
+  }
+
+  // A menu near the right or bottom edge has to flip, and a phone gets a
+  // bottom sheet so the panel cannot sit under the grid or off the screen.
+  function anchoredMenuPlan(anchor, menu, viewport) {
+    const box = anchor || { left: 0, right: 0, top: 0, bottom: 0 };
+    const size = menu || {};
+    const view = viewport || { width: 0, height: 0 };
+    const vw = Math.max(0, Number(view.width) || 0);
+    const vh = Math.max(0, Number(view.height) || 0);
+    const margin = 8;
+    const maxHeight = Math.max(56, Math.min(Math.round(vh * 0.7), vh - margin * 2));
+    if (vw > 0 && vw < 600) {
+      return { mode: "sheet", left: 0, top: 0, width: vw, maxHeight: maxHeight };
+    }
+    const width = Math.max(160, Math.min(Number(size.width) || 220, Math.max(160, vw - margin * 2)));
+    const height = Math.max(48, Math.min(Number(size.height) || 64, maxHeight));
+    let left = Number(box.left) || 0;
+    const right = Number(box.right) || left;
+    if (left + width > vw - margin) left = right - width;
+    if (left < margin) left = margin;
+    if (left + width > vw - margin) left = Math.max(margin, vw - width - margin);
+    let top = (Number(box.bottom) || 0) + 6;
+    const above = (Number(box.top) || 0) - height - 6;
+    if (top + height > vh - margin) top = above;
+    if (top < margin) top = margin;
+    if (top + height > vh - margin) top = Math.max(margin, vh - height - margin);
+    return { mode: "popup", left: left, top: top, width: width, maxHeight: Math.max(48, vh - top - margin) };
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -1272,6 +1737,20 @@
   let bookmarkCursor = "";
   let bookmarkLoading = null;
   let bookmarkLoadToken = 0;
+  let bookmarkSeenEntries = new Set();
+  let bookmarkPagesFetched = 0;
+  let bookmarkCache = { timeline: null, folders: new Map() };
+  let bookmarkTimelinePending = null;
+  let bookmarksLoadNote = null;
+  let bookmarksToggleLabel = null;
+  let bookmarkToast = null;
+  let bookmarkToastText = null;
+  let bookmarkToastUndo = null;
+  let bookmarkToastTimer = null;
+  let bookmarkUndo = null;
+  const removedBookmarkIds = new Set();
+  let cardMenu = null;
+  let cardMenuAnchor = null;
   let updateBanner = null;
   let updateBannerText = null;
   let updateMenuNote = null;
@@ -1287,11 +1766,15 @@
   let studioName = "";
   let studioStatus = "loading";
   let studioError = "";
+  let studioDeleteError = "";
   let studioSortKey = "date";
+  let studioPage = 1;
+  let studioPageSize = 30;
+  let studioTab = "content";
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
-  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn;
+  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn;
 
   function menuButton() {
     const btn = el("button", {
@@ -1459,6 +1942,7 @@
     if (appMenuOpen) closeAppMenu();
     if (savedOpen) closeSavedPanel();
     if (sleepMenuOpen) closeSleepMenu();
+    closeCardMenu();
   }
 
   function updateSavedToggle() {
@@ -1507,9 +1991,12 @@
     loadMoreBtn.addEventListener("click", () => loadMore());
 
     const normalBtn = el("button", {
-      class: "xvt-btn xvt-btn-primary xvt-normal-x", type: "button", text: "Back to Normal X",
+      class: "xvt-btn xvt-btn-primary xvt-normal-x", type: "button",
       "aria-label": "Back to Normal X", title: "Turn Video Mode off (Alt+V)"
-    });
+    }, [
+      el("span", { class: "xvt-normal-x-label", text: "Back to Normal X" }),
+      el("span", { class: "xvt-normal-x-short", text: "X", "aria-hidden": "true" })
+    ]);
     normalBtn.addEventListener("click", () => setEnabled(false));
 
     const pills = el("div", { class: "xvt-pills" }, [
@@ -1541,8 +2028,7 @@
     ]);
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
-      searchForm,
-      el("div", { class: "xvt-topbar-actions" }, [normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-search-row" }, [searchForm, normalBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -1598,18 +2084,23 @@
       savedNote
     ]);
     bookmarksArrow = el("span", { class: "xvt-bookmarks-arrow", "aria-hidden": "true", text: "▾" });
+    bookmarksToggleLabel = el("span", { text: "Bookmarks" });
     bookmarksToggle = el("button", {
       class: "xvt-chip xvt-bookmarks-toggle", type: "button",
       "aria-expanded": "true", "aria-controls": "xvt-bookmarks-list",
       title: bookmarksToggleTip(true), "aria-label": bookmarksToggleTip(true)
-    }, [el("span", { text: "Bookmarks" }), bookmarksArrow]);
-    bookmarksToggle.addEventListener("click", () => toggleBookmarksCollapsed());
+    }, [bookmarksToggleLabel, bookmarksArrow]);
+    bookmarksToggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleBookmarksCollapsed();
+    });
     bookmarksLeft = el("button", {
-      class: "xvt-bookmark-nudge", type: "button", text: "‹",
+      class: "xvt-bookmark-nudge xvt-bookmark-nudge-left", type: "button", text: "‹",
       title: "Scroll folders left", "aria-label": "Scroll folders left", hidden: ""
     });
     bookmarksRight = el("button", {
-      class: "xvt-bookmark-nudge", type: "button", text: "›",
+      class: "xvt-bookmark-nudge xvt-bookmark-nudge-right", type: "button", text: "›",
       title: "Scroll folders right", "aria-label": "Scroll folders right", hidden: ""
     });
     bookmarksLeft.addEventListener("click", () => scrollBookmarkRow(-1));
@@ -1644,15 +2135,15 @@
     bookmarksList.addEventListener("pointerup", endBookmarkDrag);
     bookmarksList.addEventListener("pointercancel", endBookmarkDrag);
     bookmarksBanner = el("div", { class: "xvt-bookmarks-banner", hidden: "" });
+    bookmarksLoadNote = el("div", { class: "xvt-bookmarks-load", hidden: "", "aria-live": "polite" });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
       bookmarksBanner,
       el("div", { class: "xvt-bookmarks-row" }, [
         bookmarksToggle,
-        bookmarksLeft,
-        bookmarksList,
-        bookmarksRight,
         bookmarksActions
-      ])
+      ]),
+      el("div", { class: "xvt-bookmarks-folders" }, [bookmarksLeft, bookmarksList, bookmarksRight]),
+      bookmarksLoadNote
     ]);
     bookmarksSection._actions = bookmarksActions;
 
@@ -1795,7 +2286,16 @@
       "aria-pressed": "false", "aria-label": "Bookmark on X", title: "Bookmark on X"
     }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Bookmark on X" })]);
     watchBookmarkBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchBookmark(); });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn]);
+    watchRemoveBtn = el("button", {
+      id: "xvt-watch-remove", class: "xvt-watch-action xvt-watch-remove", type: "button", hidden: "",
+      "aria-label": "Remove bookmark", title: "Remove bookmark"
+    }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Remove bookmark" })]);
+    watchRemoveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = currentWatchItem();
+      if (item) removeKnownBookmark(item);
+    });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -1857,7 +2357,18 @@
 
     helpModal = buildHelpModal(searchInput, searchForm);
     appMenu = buildAppMenu();
-    document.documentElement.append(helpModal, appMenu, sleepMenu);
+    bookmarkToastText = el("span", { text: "" });
+    bookmarkToastUndo = el("button", { class: "xvt-toast-undo", type: "button", text: "Undo" });
+    bookmarkToastUndo.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const job = bookmarkUndo;
+      bookmarkUndo = null;
+      if (bookmarkToast) bookmarkToast.hidden = true;
+      if (bookmarkToastTimer) clearTimeout(bookmarkToastTimer);
+      if (job) job();
+    });
+    bookmarkToast = el("div", { id: "xvt-toast", role: "status", hidden: "" }, [bookmarkToastText, bookmarkToastUndo]);
+    document.documentElement.append(helpModal, appMenu, sleepMenu, bookmarkToast);
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
@@ -2309,7 +2820,15 @@
       title: "Bookmark on X", "aria-label": "Bookmark on X", "aria-pressed": "false"
     }, [iconBookmark()]);
     markBtn.addEventListener("click", (e) => { e.stopPropagation(); bookmarkItem(item); });
-    thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn]));
+    const moreBtn = el("button", {
+      class: "xvt-card-action xvt-card-more", type: "button", hidden: "",
+      title: "More actions", "aria-label": "More actions", "aria-haspopup": "menu"
+    }, [el("span", { class: "xvt-more-dots", text: "⋮", "aria-hidden": "true" })]);
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openCardMenu(moreBtn, item);
+    });
+    thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn, moreBtn]));
 
     const card = el("div", {
       class: "xvt-card" + (badge ? " xvt-card-featured" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
@@ -3694,8 +4213,11 @@
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
     UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
+    DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
-    bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"]
+    bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
+    CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q"],
+    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"]
   };
   const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
   const X_GQL_FEATURES = {
@@ -3786,10 +4308,11 @@
 
   async function gql(name, variables, method) {
     const ids = opIds(name);
-    let last = { httpStatus: 0, body: null };
+    let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
     for (const id of ids) {
       try { last = await gqlOnce(id, name, variables, method); }
       catch { last = { httpStatus: 0, body: null }; }
+      last = Object.assign({}, last, { operation: name, queryId: id, variables: variables || {} });
       if (last.httpStatus !== 404) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
         return last;
@@ -3820,14 +4343,37 @@
     renderSavedBar();
   }
 
+  function narrowBookmarkLayout() {
+    try {
+      return window.matchMedia("(max-width: 1199px)").matches;
+    } catch {
+      return false;
+    }
+  }
+
+  function bookmarkToggleText() {
+    if (xFolderView === "folder") {
+      const folder = xFolders.find((item) => String(item.id) === String(xFolderId));
+      if (folder && folder.name) return folder.name;
+    }
+    if (xFolderView === "all") return "All Bookmarks";
+    return "Bookmarks";
+  }
+
+  function syncBookmarkToggleLabel() {
+    if (!bookmarksToggleLabel) return;
+    bookmarksToggleLabel.textContent = bookmarkToggleText();
+  }
+
   function setBookmarksCollapsed(collapsed) {
     bookmarksCollapsed = !!collapsed;
     if (!bookmarksSection || !bookmarksToggle || !bookmarksArrow) return;
     bookmarksSection.classList.toggle("xvt-collapsed", bookmarksCollapsed);
+    syncBookmarkToggleLabel();
     bookmarksToggle.setAttribute("aria-expanded", bookmarksCollapsed ? "false" : "true");
     const tip = bookmarksToggleTip(!bookmarksCollapsed);
     bookmarksToggle.title = tip;
-    bookmarksToggle.setAttribute("aria-label", tip);
+    bookmarksToggle.setAttribute("aria-label", bookmarkToggleText() + ". " + tip);
     bookmarksArrow.textContent = bookmarksCollapsed ? "▸" : "▾";
   }
 
@@ -3901,6 +4447,7 @@
   function renderBookmarks() {
     if (!bookmarksList) return;
     setBookmarksCollapsed(bookmarksCollapsed);
+    syncBookmarkToggleLabel();
     bookmarksList.replaceChildren();
     if (!bookmarksCollapsed) {
       bookmarksList.append(bookmarkChip("All Bookmarks", xFolderView === "all", () => openBookmarkList("all", ""), folderChipMark("all")));
@@ -3950,6 +4497,95 @@
     syncCardActions();
   }
 
+  function bookmarkDebug(info) {
+    try {
+      const on = (typeof localStorage !== "undefined" && localStorage.getItem("xvtDebugBookmarks") === "1")
+        || (typeof window !== "undefined" && window.xvtDebugBookmarks);
+      if (!on) return;
+      console.info("X Video Tube bookmarks:", "page", info.page, "entries", info.entries, "videos kept", info.videos);
+    } catch { /* ignore */ }
+  }
+
+  function liveBookmarkRequest(token, kind, folderId) {
+    return {
+      token: token,
+      currentToken: bookmarkLoadToken,
+      view: xFolderView,
+      requestKind: kind,
+      viewFolder: xFolderId,
+      requestFolder: folderId
+    };
+  }
+
+  function bookmarkPageLog(part, videosKept, extra) {
+    const page = part || {};
+    return Object.assign({
+      entries: (page.entryIds || []).length,
+      tweetsParsed: page.tweetsParsed || 0,
+      videosKept: videosKept,
+      dropped: page.dropped || [],
+      cursors: page.cursors || [],
+      cursorUsed: page.cursor || ""
+    }, extra || {});
+  }
+
+  function logBookmarksPage(res, prevCursor) {
+    const part = readBookmarkPage(res && res.body);
+    console.info("X Video Tube bookmarks:", bookmarkPageLog(part, (part.videos || []).length, {
+      httpStatus: res ? res.httpStatus : 0,
+      operation: res && res.operation || "Bookmarks",
+      queryId: res && res.queryId || "",
+      variables: res && res.variables || bookmarkVariables(prevCursor)
+    }));
+  }
+
+  function bookmarkVariables(cursor) {
+    const variables = { count: 20, includePromotedContent: false };
+    if (cursor) variables.cursor = cursor;
+    return variables;
+  }
+
+  function downloadBookmarksDebug(report) {
+    const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "x-video-tube-bookmarks-debug.json";
+    document.documentElement.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function saveBookmarksDebugFile() {
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    const timeline = await collectBookmarkSource("all", "", { rawLimit: 3 });
+    const folders = [];
+    await bookmarkPool(xFolders.slice(), 3, async (folder) => {
+      const result = await collectBookmarkSource("folder", folder.id, { rawLimit: 0 });
+      folders.push({
+        id: folder.id,
+        name: folder.name,
+        videosKept: result.videosKept,
+        tweetsParsed: result.tweetsParsed,
+        entries: result.entries,
+        pages: result.pages.length,
+        stoppedBecause: result.stoppedBecause
+      });
+    });
+    let version = "";
+    try { version = (extensionManifest() && extensionManifest().version) || ""; } catch { version = ""; }
+    const report = {
+      version,
+      operation: "Bookmarks",
+      stoppedBecause: timeline.stoppedBecause,
+      pages: timeline.pages,
+      folders
+    };
+    console.info("X Video Tube bookmarks:", report);
+    downloadBookmarksDebug(report);
+  }
+
   function bookmarkRequest(kind, folderId, cursor) {
     const variables = kind === "folder"
       ? { bookmark_collection_id: folderId, count: 20, includePromotedContent: false }
@@ -3959,15 +4595,215 @@
     return gql(op, variables, "GET");
   }
 
-  function appendBookmarkPage(body, prevCursor) {
+  function setFolderLoadNote(done, total) {
+    if (!bookmarksLoadNote) return;
+    if (xFolderView !== "all" || !(total > 0) || done >= total) {
+      bookmarksLoadNote.hidden = true;
+      bookmarksLoadNote.textContent = "";
+      return;
+    }
+    bookmarksLoadNote.hidden = false;
+    bookmarksLoadNote.textContent = "Loading folders " + done + " of " + total;
+  }
+
+  function resetBookmarkCache() {
+    bookmarkCache = { timeline: null, folders: new Map() };
+    bookmarkTimelinePending = null;
+  }
+
+  function folderCacheEntry(folderId) {
+    return bookmarkCache.folders.get(String(folderId || ""));
+  }
+
+  function keptBookmarkVideos(videos) {
+    return (videos || []).filter((video) => video && !removedBookmarkIds.has(String(video.id)));
+  }
+
+  function cachedAllVideos(folders) {
+    const groups = [{ videos: keptBookmarkVideos(bookmarkCache.timeline || []) }];
+    for (const folder of folders || []) {
+      const hit = folderCacheEntry(folder.id);
+      if (hit && hit.done) groups.push({ videos: keptBookmarkVideos(hit.videos || []) });
+    }
+    return unionBookmarkVideos(groups);
+  }
+
+  function publishBookmarkVideos(videos) {
+    xFolderVideos = videos;
+    savedSig = "";
+    renderXFolderGrid();
+    if (!videos.length && xFolderView === "all" && bookmarksLoadNote && !bookmarksLoadNote.hidden && emptyMsg) {
+      const title = emptyMsg.querySelector(".xvt-empty-title");
+      const sub = emptyMsg.querySelector(".xvt-empty-sub");
+      if (title) title.textContent = "Loading bookmarks...";
+      if (sub) sub.textContent = bookmarksLoadNote.textContent;
+      emptyMsg.hidden = false;
+    }
+  }
+
+  async function collectBookmarkSource(kind, folderId, options) {
+    const opts = options || {};
+    const rawLimit = opts.rawLimit || 0;
+    const videos = [];
+    const seenEntries = new Set();
+    const seen = new Set();
+    const pages = [];
+    let cursor = "";
+    let stoppedBecause = "";
+    let tweetsParsed = 0;
+    let entries = 0;
+    const maxPages = 31;
+    for (let page = 1; page <= maxPages; page++) {
+      const prevCursor = cursor;
+      let res = null;
+      try { res = await bookmarkRequest(kind, folderId, prevCursor); } catch { res = null; }
+      const status = res ? res.httpStatus : 0;
+      const part = readBookmarkPage(res && res.body);
+      const batch = part.fallback ? bookmarkVideosFromTimeline(res && res.body) : (part.videos || []);
+      tweetsParsed += part.tweetsParsed || 0;
+      entries += (part.entryIds || []).length;
+      let newEntries = 0;
+      for (const id of part.entryIds || []) {
+        if (!seenEntries.has(id)) { seenEntries.add(id); newEntries++; }
+      }
+      for (const video of batch) {
+        if (!video || seen.has(video.id)) continue;
+        seen.add(video.id);
+        videos.push(video);
+      }
+      const next = part.cursor || nextBookmarkCursor(res && res.body);
+      const summary = bookmarkPageLog(part, videos.length, {
+        page,
+        httpStatus: status,
+        operation: (res && res.operation) || (kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks"),
+        queryId: (res && res.queryId) || "",
+        variables: (res && res.variables) || bookmarkVariables(prevCursor)
+      });
+      const record = { summary };
+      if (page <= rawLimit) record.raw = res ? res.body : null;
+      pages.push(record);
+      console.info("X Video Tube bookmarks:", summary);
+      const stop = bookmarkFetchStop({
+        httpStatus: status,
+        cursor: next,
+        prevCursor,
+        newEntries,
+        entryIdsLength: (part.entryIds || []).length,
+        page,
+        maxPages
+      });
+      if (stop) { stoppedBecause = stop; break; }
+      cursor = next;
+    }
+    if (!stoppedBecause) stoppedBecause = "page cap";
+    return { videos, stoppedBecause, tweetsParsed, entries, pages, videosKept: videos.length };
+  }
+
+  function sourceStatus(result) {
+    const first = result && result.pages && result.pages[0] && result.pages[0].summary;
+    return first ? first.httpStatus : 0;
+  }
+
+  function ensureTimeline() {
+    if (Array.isArray(bookmarkCache.timeline)) return Promise.resolve({ videos: bookmarkCache.timeline, status: 200 });
+    if (bookmarkTimelinePending) return bookmarkTimelinePending;
+    bookmarkTimelinePending = collectBookmarkSource("all", "", { rawLimit: 0 }).then((result) => {
+      bookmarkTimelinePending = null;
+      const status = sourceStatus(result);
+      if (status >= 200 && status < 300) bookmarkCache.timeline = keptBookmarkVideos(result.videos);
+      return { videos: result.videos, status };
+    }).catch(() => {
+      bookmarkTimelinePending = null;
+      return { videos: [], status: 0 };
+    });
+    return bookmarkTimelinePending;
+  }
+
+  function ensureFolderVideos(folderId) {
+    const key = String(folderId || "");
+    const hit = bookmarkCache.folders.get(key);
+    if (hit && hit.done) return Promise.resolve(hit.videos || []);
+    if (hit && hit.pending) return hit.pending;
+    const pending = collectBookmarkSource("folder", key, { rawLimit: 0 }).then((result) => {
+      const status = sourceStatus(result);
+      if (status < 200 || status >= 300) {
+        const current = bookmarkCache.folders.get(key);
+        if (current && current.pending === pending) bookmarkCache.folders.delete(key);
+        return [];
+      }
+      bookmarkCache.folders.set(key, { done: true, videos: keptBookmarkVideos(result.videos) });
+      return result.videos;
+    }).catch(() => {
+      bookmarkCache.folders.delete(key);
+      return [];
+    });
+    bookmarkCache.folders.set(key, { done: false, videos: [], pending });
+    return pending;
+  }
+
+  async function loadAllBookmarkVideos(token) {
+    const request = () => liveBookmarkRequest(token, "all", "");
+    const folders = xFolders.slice();
+    const doneCount = () => folders.filter((folder) => {
+      const hit = folderCacheEntry(folder.id);
+      return !!(hit && hit.done);
+    }).length;
+    const show = () => {
+      if (!bookmarkPageApplies(request())) return;
+      setFolderLoadNote(doneCount(), folders.length);
+      publishBookmarkVideos(cachedAllVideos(folders));
+    };
+    if (Array.isArray(bookmarkCache.timeline)) show();
+    const timeline = await ensureTimeline();
+    if (!bookmarkPageApplies(request())) return;
+    if (timeline.status === 404 || timeline.status === 422) {
+      logXFolderFallback("endpoint");
+      leaveXFolders();
+      return;
+    }
+    show();
+    const pending = folders.filter((folder) => {
+      const hit = folderCacheEntry(folder.id);
+      return !(hit && hit.done);
+    });
+    await bookmarkPool(pending, 3, async (folder) => {
+      await ensureFolderVideos(folder.id);
+      show();
+    });
+    if (!bookmarkPageApplies(request())) return;
+    setFolderLoadNote(folders.length, folders.length);
+    show();
+  }
+
+  function appendBookmarkPage(body, prevCursor, request) {
+    if (!bookmarkPageApplies(request)) return;
+    const part = readBookmarkPage(body);
+    const batch = part.fallback ? bookmarkVideosFromTimeline(body) : part.videos;
+    let newEntries = 0;
+    for (const id of part.entryIds) {
+      if (!bookmarkSeenEntries.has(id)) {
+        bookmarkSeenEntries.add(id);
+        newEntries++;
+      }
+    }
     const seen = new Set(xFolderVideos.map((video) => video.id));
-    for (const video of bookmarkVideosFromTimeline(body)) {
+    for (const video of batch) {
       if (!video || seen.has(video.id)) continue;
       seen.add(video.id);
       xFolderVideos.push(video);
     }
-    const next = nextBookmarkCursor(body);
-    bookmarkCursor = next && next !== prevCursor ? next : "";
+    const next = part.cursor || nextBookmarkCursor(body);
+    if (!next || next === prevCursor || (prevCursor && part.entryIds.length && newEntries === 0)) bookmarkCursor = "";
+    else bookmarkCursor = next;
+    bookmarkPagesFetched++;
+    bookmarkDebug({
+      page: bookmarkPagesFetched,
+      entries: part.entryIds.length,
+      videos: xFolderVideos.length
+    });
+    if (request && request.requestKind === "all") {
+      console.info("X Video Tube bookmarks:", bookmarkPageLog(part, xFolderVideos.length));
+    }
     savedSig = "";
     renderXFolderGrid();
   }
@@ -3981,16 +4817,17 @@
     bookmarkLoading = (async () => {
       let pages = 0;
       while (bookmarkCursor && pages < 30) {
-        if (token !== bookmarkLoadToken || xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
+        if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
         const prev = bookmarkCursor;
         let res = null;
         try { res = await bookmarkRequest(kind, folderId, prev); } catch { res = null; }
-        if (token !== bookmarkLoadToken) return;
+        if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+        if (kind === "all") logBookmarksPage(res, prev);
         if (!res || res.httpStatus === 404 || res.httpStatus === 422 || res.httpStatus >= 500 || res.httpStatus === 0) {
           bookmarkCursor = "";
           return;
         }
-        appendBookmarkPage(res.body, prev);
+        appendBookmarkPage(res.body, prev, liveBookmarkRequest(token, kind, folderId));
         pages++;
       }
     })();
@@ -4003,9 +4840,23 @@
     const token = ++bookmarkLoadToken;
     bookmarkCursor = "";
     bookmarkLoading = null;
+    bookmarkSeenEntries = new Set();
+    bookmarkPagesFetched = 0;
+    if (kind === "all") {
+      await loadAllBookmarkVideos(token);
+      return;
+    }
+    setFolderLoadNote(0, 0);
+    const cached = folderCacheEntry(folderId);
+    if (cached && (cached.done || cached.pending)) {
+      const videos = cached.done ? (cached.videos || []) : await cached.pending;
+      if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+      publishBookmarkVideos(videos.slice());
+      return;
+    }
     let res = null;
     try { res = await bookmarkRequest(kind, folderId, ""); } catch { res = null; }
-    if (token !== bookmarkLoadToken || xFolderView !== kind || (kind === "folder" && xFolderId !== folderId)) return;
+    if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
     if (!res || res.httpStatus === 404 || res.httpStatus === 422) {
       if (res && (res.httpStatus === 404 || res.httpStatus === 422)) {
         logXFolderFallback("endpoint");
@@ -4018,9 +4869,11 @@
       return;
     }
     xFolderVideos = [];
-    appendBookmarkPage(res.body, "");
-    if (token !== bookmarkLoadToken) return;
+    appendBookmarkPage(res.body, "", liveBookmarkRequest(token, kind, folderId));
+    if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
     await continueBookmarkPages();
+    if (!bookmarkPageApplies(liveBookmarkRequest(token, kind, folderId))) return;
+    bookmarkCache.folders.set(String(folderId || ""), { done: true, videos: keptBookmarkVideos(xFolderVideos) });
   }
 
   function openBookmarkList(kind, folderId) {
@@ -4031,6 +4884,10 @@
     savedFilter = null;
     xFolderView = kind;
     xFolderId = folderId || "";
+    if (narrowBookmarkLayout()) {
+      bookmarksCollapsed = true;
+      try { chrome.storage.local.set({ xvt_bookmark_folders_open: false }); } catch { /* ignore */ }
+    }
     xFolderVideos = [];
     savedSig = "";
     if (grid) {
@@ -4051,6 +4908,8 @@
     bookmarkLoadToken++;
     bookmarkCursor = "";
     bookmarkLoading = null;
+    resetBookmarkCache();
+    setFolderLoadNote(0, 0);
     xFolderMode = false;
     xFolders = [];
     xFolderView = "";
@@ -4322,17 +5181,37 @@
     saveAnchor = null;
   }
 
-  function placeSaveMenu(anchor) {
-    if (!saveMenu || !anchor) return;
-    saveMenu.hidden = false;
+  function placeFloatingMenu(panel, anchor) {
+    if (!panel || !anchor) return;
+    panel.hidden = false;
+    const host = document.getElementById("xvt-overlay") || document.documentElement;
+    host.append(panel);
     const rect = anchor.getBoundingClientRect();
-    const width = 260;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const height = saveMenu.offsetHeight || 220;
-    let top = rect.bottom + 6;
-    if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
-    saveMenu.style.left = left + "px";
-    saveMenu.style.top = top + "px";
+    const plan = anchoredMenuPlan(
+      { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
+      { width: Math.max(panel.offsetWidth || 0, 220), height: Math.max(panel.offsetHeight || 0, 56) },
+      { width: window.innerWidth, height: window.innerHeight }
+    );
+    panel.classList.toggle("xvt-menu-sheet", plan.mode === "sheet");
+    panel.style.zIndex = "2147483646";
+    panel.style.maxHeight = plan.maxHeight + "px";
+    if (plan.mode === "sheet") {
+      panel.style.left = "0px";
+      panel.style.right = "0px";
+      panel.style.top = "auto";
+      panel.style.bottom = "0px";
+      panel.style.width = "100%";
+      return;
+    }
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+    panel.style.left = plan.left + "px";
+    panel.style.top = plan.top + "px";
+    panel.style.width = plan.width + "px";
+  }
+
+  function placeSaveMenu(anchor) {
+    placeFloatingMenu(saveMenu, anchor);
   }
 
   function drawSaveMenu() {
@@ -4453,6 +5332,140 @@
     return clickNativeControl(article, plan.testid, flags.node);
   }
 
+  function closeCardMenu() {
+    if (!cardMenu) return;
+    cardMenu.hidden = true;
+    cardMenuAnchor = null;
+  }
+
+  function openCardMenu(anchor, item) {
+    if (!item || !removeBookmarkVisible(item.id)) return;
+    closeSaveMenu();
+    if (!cardMenu) {
+      cardMenu = el("div", {
+        id: "xvt-card-menu", class: "xvt-float-panel xvt-card-menu", hidden: "",
+        role: "menu", "aria-label": "Video actions"
+      });
+      cardMenu.addEventListener("click", (e) => e.stopPropagation());
+      document.documentElement.append(cardMenu);
+    }
+    cardMenuAnchor = anchor;
+    cardMenu.replaceChildren();
+    const remove = el("button", {
+      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Remove bookmark"
+    });
+    remove.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeCardMenu();
+      removeKnownBookmark(item);
+    });
+    cardMenu.append(remove);
+    placeFloatingMenu(cardMenu, anchor);
+  }
+
+  function bookmarkIdInCache(id) {
+    const key = String(id || "");
+    if (Array.isArray(bookmarkCache.timeline) && bookmarkCache.timeline.some((video) => video && video.id === key)) return true;
+    for (const entry of bookmarkCache.folders.values()) {
+      if (entry && entry.done && (entry.videos || []).some((video) => video && video.id === key)) return true;
+    }
+    return false;
+  }
+
+  function removeBookmarkVisible(id) {
+    const key = String(id || "");
+    const article = typeof findArticleById === "function" ? findArticleById(key) : null;
+    const flags = article ? readBookmarkFlags(article) : null;
+    const inView = (xFolderView === "all" || xFolderView === "folder") && xFolderVideos.some((video) => video && video.id === key);
+    return showRemoveBookmark({
+      id: key,
+      view: inView ? xFolderView : "",
+      inCache: bookmarkIdInCache(key),
+      bookmarked: !!(flags && bookmarkControlPlan(flags).bookmarked),
+      removed: removedBookmarkIds.has(key)
+    });
+  }
+
+  function showBookmarkToast(message, undo) {
+    if (!bookmarkToast || !bookmarkToastText || !bookmarkToastUndo) return;
+    bookmarkToastText.textContent = message;
+    bookmarkToastUndo.hidden = !undo;
+    bookmarkUndo = undo || null;
+    bookmarkToast.hidden = false;
+    if (bookmarkToastTimer) clearTimeout(bookmarkToastTimer);
+    bookmarkToastTimer = setTimeout(() => {
+      if (bookmarkToast) bookmarkToast.hidden = true;
+      bookmarkUndo = null;
+    }, undo ? 6000 : 2800);
+  }
+
+  function dropCachedBookmark(id) {
+    const next = bookmarkCacheWithout({
+      timeline: bookmarkCache.timeline || [],
+      folders: folderCachePlain()
+    }, id);
+    if (Array.isArray(bookmarkCache.timeline)) bookmarkCache.timeline = next.timeline;
+    for (const [folderId, entry] of bookmarkCache.folders) {
+      if (entry && entry.done) entry.videos = next.folders[folderId] || [];
+    }
+  }
+
+  function folderCachePlain() {
+    const folders = {};
+    for (const [folderId, entry] of bookmarkCache.folders) {
+      if (entry && entry.done) folders[folderId] = entry.videos || [];
+    }
+    return folders;
+  }
+
+  function restoreUnfolderedBookmark(video) {
+    if (!video || !video.id) return;
+    removedBookmarkIds.delete(String(video.id));
+    if (Array.isArray(bookmarkCache.timeline)) {
+      bookmarkCache.timeline = unionBookmarkVideos([{ videos: bookmarkCache.timeline }, { videos: [video] }]);
+    }
+    if (xFolderView === "all") {
+      publishBookmarkVideos(unionBookmarkVideos([{ videos: xFolderVideos }, { videos: [video] }]));
+    }
+  }
+
+  async function removeKnownBookmark(item) {
+    const id = String(item && item.id || "");
+    const plan = removeBookmarkPlan(id);
+    if (!/^\d{1,30}$/.test(plan.variables.tweet_id)) return;
+    closeCardMenu();
+    const result = await runBookmarkMutation(plan, async (request) => {
+      try { return await gql(request.operation, request.variables, request.method); }
+      catch { return { httpStatus: 0, body: null }; }
+    });
+    if (!result.ok) {
+      showBookmarkToast("Could not remove that bookmark.");
+      return;
+    }
+    removedBookmarkIds.add(id);
+    dropCachedBookmark(id);
+    if (xFolderView === "all" || xFolderView === "folder") {
+      publishBookmarkVideos(bookmarkListAfterRemove(xFolderVideos, id, result));
+    }
+    const video = item;
+    showBookmarkToast("Removed from bookmarks", async () => {
+      const undo = createBookmarkPlan(id);
+      const restored = await runBookmarkMutation(undo, async (request) => {
+        try { return await gql(request.operation, request.variables, request.method); }
+        catch { return { httpStatus: 0, body: null }; }
+      });
+      if (!restored.ok) {
+        showBookmarkToast("Could not restore that bookmark.");
+        return;
+      }
+      restoreUnfolderedBookmark(video);
+      syncCardActions();
+      if (mode === "theater") syncWatchActions();
+    });
+    syncCardActions();
+    if (mode === "theater") syncWatchActions();
+  }
+
   function bookmarkItem(item) {
     const article = item && findArticleById(String(item.id));
     const ok = activateBookmark(article);
@@ -4483,6 +5496,8 @@
       btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
       btn.setAttribute("aria-label", view.label);
       btn.title = view.available ? view.label : "Bookmark on X isn't on this post yet";
+      const more = card.querySelector(".xvt-card-more");
+      if (more) more.hidden = !removeBookmarkVisible(id);
     }
   }
 
@@ -4539,6 +5554,8 @@
     paintLikeButton(watchLikeBtn, likeButtonView(likePlan.liked, likePlan.available));
     const bookmarkPlan = bookmarkControlPlan(readBookmarkFlags(article));
     paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
+    const watchItem = currentWatchItem();
+    if (watchRemoveBtn) watchRemoveBtn.hidden = !removeBookmarkVisible(theaterId || (watchItem && watchItem.id));
     if (watchSaveBtn) {
       const on = !!(theaterId && categoryIdsForVideo(library, theaterId).length);
       watchSaveBtn.classList.toggle("xvt-on", on);
@@ -5265,6 +6282,62 @@
     ]);
   }
 
+  function studioDeleteButton(video) {
+    const btn = el("button", {
+      class: "xvt-studio-trash", type: "button",
+      title: "Delete video", "aria-label": "Delete video"
+    }, [svg(["M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"])]);
+    const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+    btn.addEventListener("click", (e) => { stop(e); confirmDeleteStudio(video); });
+    btn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") stop(e); });
+    return btn;
+  }
+
+  function confirmDeleteStudio(video) {
+    if (!studioRoot || !studioCanDelete(video, studioHandle)) return;
+    const existing = studioRoot.querySelector(".xvt-studio-confirm-backdrop");
+    if (existing) existing.remove();
+    const cancel = el("button", { class: "xvt-btn", type: "button", text: "Cancel" });
+    const ok = el("button", { class: "xvt-btn xvt-studio-delete-confirm", type: "button", text: "Delete" });
+    const dialog = el("div", {
+      class: "xvt-studio-confirm", role: "dialog", "aria-modal": "true",
+      "aria-label": "Delete this post"
+    }, [
+      el("p", { text: "Delete this post? This removes it from X permanently." }),
+      el("div", { class: "xvt-studio-confirm-actions" }, [cancel, ok])
+    ]);
+    const backdrop = el("div", { class: "xvt-studio-confirm-backdrop" }, [dialog]);
+    const close = () => backdrop.remove();
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      deleteStudioVideo(video);
+    });
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); }
+    });
+    studioRoot.append(backdrop);
+    cancel.focus();
+  }
+
+  async function deleteStudioVideo(video) {
+    if (!studioCanDelete(video, studioHandle)) return;
+    const plan = deleteTweetPlan(video.id);
+    let res = null;
+    try { res = await gql(plan.operation, plan.variables, plan.method); }
+    catch { res = { httpStatus: 0, body: null }; }
+    const result = deleteTweetResult(res);
+    if (!result.ok) {
+      studioDeleteError = result.error || "Could not delete that post.";
+      renderCreatorStudio();
+      return;
+    }
+    studioDeleteError = "";
+    studioVideos = studioWithoutVideo(studioVideos, video.id);
+    renderCreatorStudio();
+  }
+
   function studioCard(video, featured) {
     const thumb = el("img", {
       class: "xvt-studio-thumb", alt: "", referrerpolicy: "no-referrer"
@@ -5295,7 +6368,7 @@
         el("p", { class: "xvt-studio-date", text: video.date || "" }),
         el("div", { class: "xvt-studio-metrics" }, stats),
         el("p", { class: "xvt-studio-rate", text: "Engagement " + formatStudioRate(video.engagementRate) }),
-        link
+        el("div", { class: "xvt-studio-actions" }, [link, studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null])
       ])
     ]);
     const play = () => {
@@ -5350,27 +6423,42 @@
       );
       return;
     }
-    const summary = studioSummary(studioVideos, studioFollowers);
-    const tiles = el("div", { class: "xvt-studio-tiles" }, [
-      studioMetric("Total video views", formatStudioCount(summary.views)),
-      studioMetric("Average views", formatStudioCount(summary.averageViews == null ? null : Math.round(summary.averageViews))),
-      studioMetric("Engagement rate", formatStudioRate(summary.engagementRate)),
-      studioMetric("Followers", formatStudioCount(summary.followers))
+    const handleLine = el("p", { class: "xvt-studio-handle", text: studioName ? studioName + " @" + studioHandle : "@" + studioHandle });
+    const tabs = el("div", { class: "xvt-studio-tabs", role: "tablist", "aria-label": "Creator Studio" }, [
+      studioTabButton("content", "Content"),
+      studioTabButton("analytics", "Analytics")
     ]);
-    const chartVideos = studioVideos.filter((video) => typeof video.views === "number");
-    let chart;
-    if (!chartVideos.length) {
-      chart = el("p", { class: "xvt-studio-note", text: "Views are not in this response yet." });
-    } else {
-      const max = Math.max.apply(null, chartVideos.map((video) => video.views).concat([1]));
-      chart = el("div", { class: "xvt-studio-chart", "aria-label": "Views per video" }, chartVideos.slice(0, 24).map((video) => {
-        const bar = el("div", { class: "xvt-studio-bar", title: formatStudioCount(video.views) + " views" });
-        bar.style.height = Math.max(4, Math.round((video.views / max) * 100)) + "%";
-        return el("div", { class: "xvt-studio-bar-col" }, [bar]);
-      }));
+    studioBody.append(handleLine, tabs);
+    if (studioTab === "analytics") studioBody.append(renderStudioAnalytics());
+    else studioBody.append(renderStudioContent());
+  }
+
+  function studioTabButton(id, label) {
+    const on = studioTab === id;
+    const btn = el("button", {
+      class: "xvt-studio-tab" + (on ? " xvt-studio-tab-on" : ""),
+      type: "button",
+      role: "tab",
+      "aria-selected": on ? "true" : "false",
+      text: label
+    });
+    btn.addEventListener("click", () => {
+      if (studioTab === id) return;
+      studioTab = id;
+      try { chrome.storage.local.set({ xvtStudioTab: id }); } catch { /* ignore */ }
+      renderCreatorStudio();
+    });
+    return btn;
+  }
+
+  function renderStudioContent() {
+    if (!studioVideos.length) {
+      return el("p", { class: "xvt-studio-note", text: "No videos on this account yet." });
     }
-    const top = studioTopVideo(studioVideos);
     const sorted = studioSort(studioVideos, studioSortKey);
+    const plan = studioPagePlan(sorted.length, studioPage, studioPageSize);
+    studioPage = plan.page;
+    const pageItems = sorted.slice(plan.startIndex, plan.endIndex);
     const sort = el("select", { class: "xvt-studio-sort", "aria-label": "Sort videos" }, [
       el("option", { value: "date", text: "Date" }),
       el("option", { value: "views", text: "Views" }),
@@ -5380,37 +6468,119 @@
     sort.value = studioSortKey;
     sort.addEventListener("change", () => {
       studioSortKey = sort.value;
+      studioPage = 1;
       renderCreatorStudio();
     });
-    const cards = el("div", { class: "xvt-studio-cards" }, sorted.map((video) => studioCard(video, false)));
-    studioBody.append(
-      el("p", { class: "xvt-studio-handle", text: studioName ? studioName + " @" + studioHandle : "@" + studioHandle }),
-      tiles,
-      el("h3", { class: "xvt-studio-heading", text: "Views per video" }),
-      chart,
-      el("h3", { class: "xvt-studio-heading", text: "Top video" }),
-      top ? studioCard(top, true) : el("p", { class: "xvt-studio-note", text: "No videos yet." }),
+    const rows = el("select", { class: "xvt-studio-sort", "aria-label": "Rows per page" }, [
+      el("option", { value: "10", text: "10" }),
+      el("option", { value: "30", text: "30" }),
+      el("option", { value: "50", text: "50" })
+    ]);
+    rows.value = String(plan.pageSize);
+    rows.addEventListener("change", () => {
+      studioPageSize = studioRowsPlan(rows.value);
+      studioPage = 1;
+      try { chrome.storage.local.set({ xvtStudioPageSize: studioPageSize }); } catch { /* ignore */ }
+      renderCreatorStudio();
+    });
+    const prev = el("button", {
+      class: "xvt-studio-page-btn", type: "button", text: "‹",
+      "aria-label": "Previous page", title: "Previous page"
+    });
+    const next = el("button", {
+      class: "xvt-studio-page-btn", type: "button", text: "›",
+      "aria-label": "Next page", title: "Next page"
+    });
+    prev.disabled = !plan.hasPrev;
+    next.disabled = !plan.hasNext;
+    prev.addEventListener("click", () => { if (plan.hasPrev) { studioPage -= 1; renderCreatorStudio(); } });
+    next.addEventListener("click", () => { if (plan.hasNext) { studioPage += 1; renderCreatorStudio(); } });
+    return el("div", { class: "xvt-studio-panel" }, [
+      studioDeleteError ? el("p", { class: "xvt-studio-error", text: studioDeleteError }) : null,
       el("div", { class: "xvt-studio-sort-row" }, [
         el("span", { text: "Sort" }),
-        sort
+        sort,
+        el("span", { text: "Rows" }),
+        rows,
+        prev,
+        el("span", { class: "xvt-studio-page-label", text: plan.label }),
+        next
       ]),
-      cards,
+      el("div", { class: "xvt-studio-cards" }, pageItems.map((video) => studioCard(video, false)))
+    ]);
+  }
+
+  function renderStudioAnalytics() {
+    const summary = studioSummary(studioVideos, studioFollowers);
+    const tiles = el("div", { class: "xvt-studio-tiles" }, [
+      studioMetric("Total video views", formatStudioCount(summary.views)),
+      studioMetric("Average views", formatStudioCount(summary.averageViews == null ? null : Math.round(summary.averageViews))),
+      studioMetric("Engagement rate", formatStudioRate(summary.engagementRate)),
+      studioMetric("Followers", formatStudioCount(summary.followers))
+    ]);
+    const timeline = studioTimeline(studioVideos);
+    let chart;
+    if (!timeline.length) {
+      chart = el("p", { class: "xvt-studio-note", text: "Not available" });
+    } else {
+      const max = Math.max.apply(null, timeline.map((video) => video.views).concat([1]));
+      chart = el("div", { class: "xvt-studio-chart", "aria-label": "Views over time by post date" }, timeline.slice(0, 24).map((video) => {
+        const bar = el("div", { class: "xvt-studio-bar", title: (video.date || "Post") + ", " + formatStudioCount(video.views) + " views" });
+        bar.style.height = Math.max(4, Math.round((video.views / max) * 100)) + "%";
+        return el("div", { class: "xvt-studio-bar-col" }, [
+          bar,
+          el("span", { class: "xvt-studio-bar-label", text: video.date ? video.date.split(",")[0] : "" })
+        ]);
+      }));
+    }
+    const top = studioTopVideos(studioVideos, 5);
+    const topList = top.length
+      ? el("ol", { class: "xvt-studio-top" }, top.map((video, index) => {
+          const row = el("li", {}, [
+            el("button", { class: "xvt-studio-top-btn", type: "button", text: (index + 1) + ". " + (video.text || "Video") }),
+            el("span", { text: formatStudioCount(video.views) + " views" })
+          ]);
+          row.querySelector("button").addEventListener("click", () => {
+            closeCreatorStudio();
+            openTheater({
+              id: video.id, url: video.url, handle: video.handle, name: video.name,
+              caption: video.text, poster: video.poster, avatar: video.avatar, duration: video.duration
+            });
+          });
+          return row;
+        }))
+      : el("p", { class: "xvt-studio-note", text: "Not available" });
+    const breakdown = studioBreakdown(studioVideos);
+    const names = [
+      ["likes", "Likes"],
+      ["reposts", "Reposts"],
+      ["replies", "Replies"],
+      ["quotes", "Quotes"],
+      ["bookmarks", "Bookmarks"]
+    ];
+    const breakdownRows = el("div", { class: "xvt-studio-break" }, names.map((pair) => el("div", { class: "xvt-studio-break-row" }, [
+      el("span", { text: pair[1] }),
+      el("span", { text: formatStudioCount(breakdown.totals[pair[0]]) }),
+      el("span", { text: formatStudioRate(breakdown.shares[pair[0]]) })
+    ])));
+    const timing = studioBestTime(studioVideos, new Date().getTimezoneOffset());
+    return el("div", { class: "xvt-studio-panel" }, [
+      tiles,
+      el("h3", { class: "xvt-studio-heading", text: "Views over time" }),
+      el("p", { class: "xvt-studio-note", text: "Video views by post date, oldest to newest." }),
+      chart,
+      el("h3", { class: "xvt-studio-heading", text: "Top 5 videos" }),
+      topList,
+      el("h3", { class: "xvt-studio-heading", text: "Engagement breakdown" }),
+      el("p", { class: "xvt-studio-note", text: "Share is each total divided by likes, reposts, replies, quotes, and bookmarks." }),
+      breakdownRows,
+      el("h3", { class: "xvt-studio-heading", text: "Best posting time" }),
+      el("p", { class: "xvt-studio-note", text: timing.enough ? "Best day: " + timing.day + ". Best hour: " + timing.hour + " local time." : "Not available" }),
       el("section", { class: "xvt-studio-cover", "aria-label": "Cover click-through" }, [
         el("h3", { class: "xvt-studio-heading", text: "Cover click-through" }),
         el("p", { class: "xvt-studio-note", text: "Coming with custom covers" })
       ])
-    );
-    if (studioStatus === "empty") {
-      studioBody.replaceChildren(
-        el("p", { class: "xvt-studio-handle", text: studioName ? studioName + " @" + studioHandle : "@" + studioHandle }),
-        el("p", { class: "xvt-studio-note", text: "No videos on this account yet." }),
-        tiles,
-        el("section", { class: "xvt-studio-cover", "aria-label": "Cover click-through" }, [
-          el("h3", { class: "xvt-studio-heading", text: "Cover click-through" }),
-          el("p", { class: "xvt-studio-note", text: "Coming with custom covers" })
-        ])
-      );
-    }
+    ]);
   }
 
   function buildCreatorStudio() {
@@ -5431,8 +6601,10 @@
 
   async function loadCreatorStudio() {
     const token = ++studioToken;
+    studioPage = 1;
     studioStatus = "loading";
     studioError = "";
+    studioDeleteError = "";
     studioVideos = [];
     renderCreatorStudio();
     const handle = detectMyHandle();
@@ -5978,13 +7150,17 @@
       xvtXFolderBanner: "",
       xvtUpdateCheckedAt: 0,
       xvtUpdateRemote: "",
-      xvtUpdateDismissed: ""
+      xvtUpdateDismissed: "",
+      xvtStudioPageSize: 30,
+      xvtStudioTab: "content"
     }, (s) => {
       enabled = s.xvtEnabled !== false;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
       bookmarksCollapsed = !bookmarkFoldersOpenPlan(s.xvt_bookmark_folders_open, s.xvtBookmarksCollapsed);
+      studioPageSize = studioRowsPlan(s.xvtStudioPageSize);
+      studioTab = studioTabPlan(s.xvtStudioTab);
       checkExtensionUpdate(s);
       xFolderBanner = String(s.xvtXFolderBanner || "");
       refreshXFolders();

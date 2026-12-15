@@ -21,9 +21,10 @@ object BackPolicy {
     data class PageOverlay(
         val helpOpen: Boolean = false,
         val commentsOpen: Boolean = false,
-        val watchStage: Boolean = false
+        val watchStage: Boolean = false,
+        val foldersOpen: Boolean = false
     ) {
-        val open: Boolean get() = helpOpen || commentsOpen || watchStage
+        val open: Boolean get() = helpOpen || commentsOpen || watchStage || foldersOpen
     }
 
     fun step(
@@ -49,11 +50,13 @@ object BackPolicy {
           try {
             var help = document.getElementById("xvt-help-modal");
             var comments = document.getElementById("xvt-comments-drawer");
+            var folders = document.getElementById("xvt-folder-sheet");
             var root = document.documentElement;
             return {
               help: !!(help && !help.hidden),
               comments: !!(comments && comments.classList.contains("xvt-open")),
-              watch: !!(root && (root.classList.contains("xvt-theater") || root.classList.contains("xvt-theater-active")))
+              watch: !!(root && (root.classList.contains("xvt-theater") || root.classList.contains("xvt-theater-active"))),
+              folders: !!(folders && !folders.hidden)
             };
           } catch (e) {
             return { help: false, comments: false, watch: false };
@@ -88,7 +91,8 @@ object BackPolicy {
             PageOverlay(
                 helpOpen = obj.optBoolean("help", false),
                 commentsOpen = obj.optBoolean("comments", false),
-                watchStage = obj.optBoolean("watch", false)
+                watchStage = obj.optBoolean("watch", false),
+                foldersOpen = obj.optBoolean("folders", false)
             )
         } catch (_: Exception) {
             PageOverlay()
