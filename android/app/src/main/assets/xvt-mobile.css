@@ -254,10 +254,12 @@ html.xvt-theater #xvt-theater-bar {
     padding: 8px 12px;
   }
   .xvt-watch-author { max-width: 46vw; }
-  .xvt-watch-caption {
+  .xvt-watch-caption-wrap {
     flex: 1 1 100%;
     padding-left: 0;
     border-left: none;
+  }
+  .xvt-watch-caption {
     -webkit-line-clamp: 2;
   }
 
@@ -309,7 +311,7 @@ html.xvt-theater #xvt-theater-bar {
     flex-wrap: nowrap;
     padding: 0 12px;
   }
-  .xvt-watch-caption { display: none; }
+  .xvt-watch-caption, .xvt-watch-translate { display: none; }
   .xvt-watch-avatar { width: 32px; height: 32px; }
 
   #xvt-comments-drawer { height: min(78vh, 320px); }

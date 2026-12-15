@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS };"
   )();
 }
 
@@ -208,6 +208,29 @@ test("the move banner is one time and local categories map onto X folders", () =
   assert.equal(api.bookmarkAddOk({ data: {} }), false);
 
   assert.match(content, /text: "Bookmarks"/);
+  assert.doesNotMatch(content, /pill\("Bookmarks"/);
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "" }), "open");
+  assert.equal(api.bookmarksToggleAction({ path: "/i/bookmarks", view: "" }), "toggle");
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "all" }), "toggle");
+  assert.equal(api.bookmarksToggleAction({ path: "/home", view: "folder" }), "toggle");
+  assert.match(content, /location\.assign\("https:\/\/x\.com\/i\/bookmarks"\)/);
+});
+
+test("translation is offered only for a different language and reads X's response", () => {
+  assert.equal(api.languagePrimary("EN-us"), "en");
+  assert.equal(api.languagePrimary("und"), "");
+  assert.equal(api.scriptLanguage("夜の街"), "ja");
+  assert.deepEqual(api.translationOffer({ postLang: "ja", userLang: "en", text: "夜の街" }), { show: true, sourceLang: "ja", userLang: "en" });
+  assert.equal(api.translationOffer({ postLang: "en", userLang: "en-US", text: "Hello" }).show, false);
+  assert.equal(api.translationOffer({ postLang: "", userLang: "en", text: "Hello there" }).show, false);
+  assert.equal(api.translationOffer({ postLang: "", userLang: "en", text: "مرحبا" }).sourceLang, "ar");
+  assert.match(api.xTranslationPath("123", "en"), /tweetId=123,destinationLanguage=Some\(en\)/);
+  assert.equal(api.xTranslationPath("nope", "en"), "");
+  assert.equal(api.parseXTranslation({ translation: " Night city " }), "Night city");
+  assert.equal(api.parseXTranslation({}), "");
+  assert.match(content, /Auto-translate titles: Off/);
+  assert.match(content, /Show original/);
+  assert.match(content, /Translate on X/);
   assert.match(content, /bookmarkChip\("All Bookmarks"/);
   assert.match(content, /bookmarkChip\("\+ New folder"/);
   assert.match(content, /xvtBookmarksCollapsed/);
@@ -709,7 +732,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.6.0");
+  assert.equal(manifest.version, "1.6.1");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);
   assert.match(content, /text: "Download zip"/);
