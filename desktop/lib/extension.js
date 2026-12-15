@@ -8,11 +8,22 @@ function cloneManifest(manifest) {
 }
 
 // The shell injects content.js itself, and only after X has a session.
-// The copy Electron loads therefore has no content script, so a logged-out
-// login page cannot be covered by the grid. The repo manifest is not written.
+// The copy Electron loads therefore does not register content.js, so a
+// logged-out login page cannot be covered by the grid. The document-start
+// cover script stays: it only hides X when a later navigation is already
+// known to be a Video Mode page. The repo manifest is not written.
 function shellManifest(original) {
   const manifest = cloneManifest(original);
-  delete manifest.content_scripts;
+  const scripts = Array.isArray(manifest.content_scripts) ? manifest.content_scripts : [];
+  manifest.content_scripts = scripts
+    .filter((entry) => entry && entry.run_at === "document_start")
+    .map((entry) => {
+      const copy = cloneManifest(entry);
+      if (Array.isArray(copy.js)) copy.js = copy.js.filter((file) => file !== "content.js");
+      delete copy.css;
+      return copy;
+    })
+    .filter((entry) => Array.isArray(entry.js) && entry.js.length > 0);
   return manifest;
 }
 

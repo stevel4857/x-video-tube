@@ -52,6 +52,10 @@
         "to": "extension/manifest.json"
       },
       {
+        "from": "../app-cover.js",
+        "to": "extension/app-cover.js"
+      },
+      {
         "from": "../background.js",
         "to": "extension/background.js"
       },

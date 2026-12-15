@@ -112,7 +112,9 @@ async function injectFallback(webContents, extensionRoot) {
 const REMOVE_GRID_SCRIPT = `(function(){
   var root = document.documentElement;
   if (!root) return false;
-  root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active");
+  root.classList.remove("xvt-overlay-on", "xvt-theater", "xvt-theater-active", "xvt-app-cover");
+  try { localStorage.removeItem("xvtCover"); } catch (e) {}
+  try { sessionStorage.removeItem("xvt:coverNext"); } catch (e) {}
   var nodes = root.querySelectorAll("[id^='xvt-']");
   var had = nodes.length > 0;
   for (var i = nodes.length - 1; i >= 0; i--) nodes[i].remove();

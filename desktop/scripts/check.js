@@ -41,8 +41,13 @@ const manifest = JSON.parse(fs.readFileSync(path.join(repo, "manifest.json"), "u
 if (manifest.manifest_version !== 3) fail("manifest.json is not MV3");
 if (manifest.version !== "1.6.1") fail("manifest.json version changed: " + manifest.version);
 if (manifest.homepage_url !== "https://usemorphx.com") fail("manifest.json homepage_url changed: " + manifest.homepage_url);
-if (!manifest.content_scripts || manifest.content_scripts[0].js[0] !== "content.js") fail("content script entry changed");
-if (manifest.content_scripts[0].css[0] !== "content.css") fail("content css entry changed");
+const scripts = manifest.content_scripts || [];
+const coverScript = scripts.find((entry) => entry.js && entry.js[0] === "app-cover.js");
+const mainScript = scripts.find((entry) => entry.js && entry.js[0] === "content.js");
+if (!coverScript || coverScript.run_at !== "document_start") fail("app cover must run at document_start");
+if (!mainScript || mainScript.run_at !== "document_idle") fail("content script entry changed");
+if (!mainScript.css || mainScript.css[0] !== "content.css") fail("content css entry changed");
+if (!fs.existsSync(path.join(repo, "app-cover.js"))) fail("missing app-cover.js");
 const perms = manifest.permissions || [];
 if (perms.length !== 1 || perms[0] !== "storage") fail("manifest permissions changed");
 
