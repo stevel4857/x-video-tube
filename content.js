@@ -789,6 +789,56 @@
     return snowflakeMs(tweet && tweet.rest_id);
   }
 
+  function languagePrimary(tag) {
+    const value = String(tag || "").trim().toLowerCase().replace(/_/g, "-");
+    if (!value || value === "und" || value === "zxx" || value === "qme" || value === "qht" || value === "art") return "";
+    const primary = value.split("-")[0];
+    return /^[a-z]{2,3}$/.test(primary) ? primary : "";
+  }
+
+  function scriptLanguage(text) {
+    const sample = String(text || "");
+    const scripts = [
+      [/[\u3040-\u30ff]/, "ja"],
+      [/[\uac00-\ud7af]/, "ko"],
+      [/[\u0600-\u06ff]/, "ar"],
+      [/[\u0400-\u04ff]/, "ru"],
+      [/[\u0590-\u05ff]/, "he"],
+      [/[\u0e00-\u0e7f]/, "th"],
+      [/[\u0900-\u097f]/, "hi"],
+      [/[\u0370-\u03ff]/, "el"],
+      [/[\u4e00-\u9fff]/, "zh"]
+    ];
+    for (const pair of scripts) {
+      if (pair[0].test(sample)) return pair[1];
+    }
+    return "";
+  }
+
+  function translationOffer(state) {
+    const user = languagePrimary(state && state.userLang);
+    const text = String(state && state.text || "").replace(/\s+/g, " ").trim();
+    const post = languagePrimary(state && state.postLang) || scriptLanguage(text);
+    if (!text || !post || !user || post === user) return { show: false, sourceLang: post, userLang: user };
+    return { show: true, sourceLang: post, userLang: user };
+  }
+
+  function xTranslationPath(tweetId, destination) {
+    const id = String(tweetId || "").replace(/[^\d]/g, "");
+    const lang = languagePrimary(destination);
+    if (!id || !lang) return "";
+    return "/i/api/1.1/strato/column/None/tweetId=" + id
+      + ",destinationLanguage=Some(" + lang
+      + "),translationSource=Some(Google),feature=None,timeout=None,onlyCached=None/translation/service/translateTweet";
+  }
+
+  function parseXTranslation(body) {
+    if (!body || typeof body !== "object") return "";
+    const nested = body.data && typeof body.data === "object" ? body.data : null;
+    const text = body.translation || body.text || (nested && (nested.translation || nested.text)) || "";
+    return String(text).replace(/\s+/g, " ").trim();
+  }
+
   function videoFromTweet(tweet) {
     const id = String(tweet.rest_id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
@@ -804,6 +854,7 @@
       handle: handle ? "@" + handle : "",
       name: displayNameOf(tweet) || (handle ? "@" + handle : ""),
       caption: String(legacy.full_text || "").replace(/\s+/g, " ").trim().slice(0, 280),
+      lang: languagePrimary(legacy.lang),
       poster: String(clip.media_url_https || ""),
       avatar: avatarOf(tweet),
       duration: formatMediaDuration(ms),
@@ -1709,6 +1760,13 @@
   let watchQueue = [];
   let watchIndex = -1;
   let autoplay = true;
+  let autoTranslate = false;
+  let autoTranslateItem = null;
+  let watchTranslateBtn = null;
+  const translateCache = new Map();
+  const translateShowing = new Map();
+  const translateFallback = new Map();
+  const translatePending = new Set();
   let playAll = false;
   let playAllAdvance = true;
   const unavailableIds = new Set();
@@ -1808,6 +1866,14 @@
   }
 
   function buildAppMenu() {
+    autoTranslateItem = el("button", {
+      class: "xvt-menu-item", type: "button", role: "menuitemcheckbox",
+      "aria-checked": "false", text: "Auto-translate titles: Off"
+    });
+    autoTranslateItem.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setAutoTranslate(!autoTranslate);
+    });
     const tip = el("a", {
       class: "xvt-menu-item xvt-menu-tip", role: "menuitem",
       href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
@@ -1867,6 +1933,7 @@
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
       menuAction("Creator Studio", () => openCreatorStudio()),
+      autoTranslateItem,
       feedback,
       website,
       loadMoreBtn,
@@ -2277,6 +2344,16 @@
     watchName = el("div", { class: "xvt-watch-name" });
     watchHandle = el("div", { class: "xvt-watch-handle" });
     watchCaption = el("div", { class: "xvt-watch-caption" });
+    watchTranslateBtn = el("button", {
+      class: "xvt-translate xvt-watch-translate", type: "button", hidden: "", text: "Translate"
+    });
+    watchTranslateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const item = currentWatchItem();
+      if (item) onTranslateClick(item);
+    });
+    const watchCaptionWrap = el("div", { class: "xvt-watch-caption-wrap" }, [watchCaption, watchTranslateBtn]);
     const watchAuthorBox = el("div", { class: "xvt-watch-author xvt-channel-link" }, [watchName, watchHandle]);
     watchAvatar.classList.add("xvt-channel-link");
     const onWatchChannelClick = () => {
@@ -2316,7 +2393,7 @@
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
-      watchCaption,
+      watchCaptionWrap,
       watchActions
     ]);
     soundPill = el("button", { id: "xvt-sound-pill", type: "button", text: "🔊 Click for Sound" });
@@ -2523,8 +2600,12 @@
 
     // Caption: this post's own text; fall back to a quoted post's text.
     let caption = "";
+    let postLang = article.getAttribute("lang") || "";
     const texts = $$('[data-testid="tweetText"]', article);
-    if (texts.length) caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" — ");
+    if (texts.length) {
+      caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" — ");
+      postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
+    }
     caption = caption.replace(/\s+/g, " ").trim();
 
     // Thumbnail
@@ -2550,7 +2631,8 @@
     return {
       likes, views,
       id: link.id, url: link.url, handle, name: name || link.handle,
-      avatar, timeText, datetime, caption, poster, duration
+      avatar, timeText, datetime, caption, poster, duration,
+      lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
 
@@ -2579,7 +2661,7 @@
       } else {
         // Fill in details that load lazily (poster, duration).
         let changed = false;
-        for (const k of ["poster", "duration", "avatar", "caption", "datetime"]) {
+        for (const k of ["poster", "duration", "avatar", "caption", "datetime", "lang"]) {
           if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
         }
         for (const k of ["likes", "views"]) {
@@ -2693,8 +2775,8 @@
 
   function renderGrid() {
     if (!grid) return;
-    if (xFolderView) { renderXFolderGrid(); return; }
-    if (savedFilter) { renderSavedView(); return; }
+    if (xFolderView) { renderXFolderGrid(); maybeAutoTranslate(); return; }
+    if (savedFilter) { renderSavedView(); maybeAutoTranslate(); return; }
     setEmptyCopy("live");
     for (const item of items.values()) {
       if (renderedIds.has(item.id)) continue;
@@ -2703,6 +2785,7 @@
     }
     updateCount();
     if (featuredDirty) updateFeatured();
+    maybeAutoTranslate();
   }
 
   function detectMyHandle() {
@@ -2821,8 +2904,18 @@
       authorEl.addEventListener("click", onChannelClick);
     }
 
+    const title = el("div", { class: "xvt-card-title", text: item.caption || `Video from ${item.name}` });
+    const translateBtn = el("button", {
+      class: "xvt-translate", type: "button", hidden: "", text: "Translate"
+    });
+    translateBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      onTranslateClick(item);
+    });
     const meta = el("div", { class: "xvt-meta" }, [
-      el("div", { class: "xvt-card-title", text: item.caption || `Video from ${item.name}` }),
+      title,
+      translateBtn,
       authorEl,
       el("div", { class: "xvt-card-sub", text: [item.handle, item.timeText].filter(Boolean).join(" · ") })
     ]);
@@ -2858,6 +2951,7 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTheater(item); }
     });
     paintCardSave(card, item.id);
+    syncTranslateControl(card, item);
     return card;
   }
 
@@ -2871,7 +2965,179 @@
     const av = $(".xvt-avatar", card);
     if (item.avatar && av && !av.src) av.src = item.avatar;
     const title = $(".xvt-card-title", card);
-    if (item.caption && title) title.textContent = item.caption;
+    if (item.caption && title && !translateShowing.get(item.id)) title.textContent = item.caption;
+    syncTranslateControl(card, item);
+  }
+
+  function userLanguage() {
+    const htmlLang = document.documentElement && document.documentElement.lang;
+    return languagePrimary(htmlLang) || languagePrimary(navigator.language) || "en";
+  }
+
+  function translationKey(item) {
+    return String(item && item.id || "") + ":" + userLanguage();
+  }
+
+  function translateButtonLabel(item) {
+    if (translatePending.has(item.id)) return "Translating...";
+    if (translateShowing.has(item.id)) return "Show original";
+    if (translateFallback.has(item.id)) return "Translate on X";
+    return "Translate";
+  }
+
+  function syncTranslateControl(card, item) {
+    if (!card || !item) return;
+    const btn = $(".xvt-translate", card);
+    if (!btn) return;
+    const offer = translationOffer({ postLang: item.lang, userLang: userLanguage(), text: item.caption });
+    const active = translateShowing.has(item.id) || translateFallback.has(item.id) || translatePending.has(item.id);
+    btn.hidden = !(offer.show || active);
+    btn.textContent = translateButtonLabel(item);
+    const title = $(".xvt-card-title", card);
+    if (title) {
+      const shown = translateShowing.get(item.id);
+      title.textContent = shown || item.caption || title.textContent;
+    }
+    if (theaterId && item.id === theaterId) syncWatchTranslate(item);
+  }
+
+  function syncWatchTranslate(item) {
+    if (!watchTranslateBtn) return;
+    if (!item || !item.caption) {
+      watchTranslateBtn.hidden = true;
+      return;
+    }
+    const offer = translationOffer({ postLang: item.lang, userLang: userLanguage(), text: item.caption });
+    const active = translateShowing.has(item.id) || translateFallback.has(item.id) || translatePending.has(item.id);
+    watchTranslateBtn.hidden = !(offer.show || active);
+    watchTranslateBtn.textContent = translateButtonLabel(item);
+  }
+
+  function paintTranslated(item) {
+    if (!item) return;
+    for (const card of $$(`.xvt-card[data-xvt-id="${CSS.escape(item.id)}"]`)) syncTranslateControl(card, item);
+    if (watchCaption && theaterId === item.id) {
+      const shown = translateShowing.get(item.id);
+      watchCaption.textContent = shown || item.caption || "";
+      watchCaption.title = watchCaption.textContent;
+      syncWatchTranslate(item);
+    }
+  }
+
+  async function fetchXTranslation(item, destination) {
+    const path = xTranslationPath(item && item.id, destination);
+    let token = "";
+    try { token = readCt0(); } catch { token = ""; }
+    if (!path || !token) return "";
+    try {
+      const res = await fetch("https://x.com" + path, {
+        method: "GET",
+        credentials: "include",
+        headers: {
+          authorization: "Bearer " + (xBearer || X_WEB_BEARER),
+          "x-csrf-token": token,
+          "x-twitter-auth-type": "OAuth2Session",
+          "x-twitter-active-user": "yes",
+          "x-twitter-client-language": destination,
+          accept: "application/json"
+        }
+      });
+      if (!res.ok) return "";
+      const text = parseXTranslation(await res.json());
+      if (!text || text === String(item.caption || "").trim()) return "";
+      return text;
+    } catch {
+      return "";
+    }
+  }
+
+  async function fetchBrowserTranslation(text, source, target, gesture) {
+    const api = typeof Translator !== "undefined" ? Translator : null;
+    if (!api || typeof api.availability !== "function" || typeof api.create !== "function") return "";
+    const options = { sourceLanguage: source, targetLanguage: target };
+    let availability = "unavailable";
+    try { availability = await api.availability(options); } catch { return ""; }
+    if (availability === "unavailable") return "";
+    if (!gesture && availability !== "available") return "";
+    try {
+      const translator = await api.create(options);
+      const out = await translator.translate(text);
+      const translated = String(out || "").replace(/\s+/g, " ").trim();
+      if (!translated || translated === text) return "";
+      return translated;
+    } catch {
+      return "";
+    }
+  }
+
+  async function translateCaption(item, gesture) {
+    const offer = translationOffer({ postLang: item.lang, userLang: userLanguage(), text: item.caption });
+    if (!offer.show) return { text: "", method: "" };
+    const cached = translateCache.get(translationKey(item));
+    if (cached) return { text: cached, method: "cache" };
+    const fromX = await fetchXTranslation(item, offer.userLang);
+    if (fromX) return { text: fromX, method: "x" };
+    const fromBrowser = await fetchBrowserTranslation(item.caption, offer.sourceLang, offer.userLang, gesture);
+    if (fromBrowser) return { text: fromBrowser, method: "browser" };
+    return { text: "", method: "fallback" };
+  }
+
+  async function onTranslateClick(item) {
+    if (!item || !item.id) return;
+    if (translateShowing.has(item.id)) {
+      translateShowing.delete(item.id);
+      paintTranslated(item);
+      return;
+    }
+    if (translateFallback.has(item.id)) {
+      if (item.url) location.assign(item.url);
+      return;
+    }
+    if (translatePending.has(item.id)) return;
+    translatePending.add(item.id);
+    paintTranslated(item);
+    let result = { text: "", method: "fallback" };
+    try { result = await translateCaption(item, true); }
+    catch { result = { text: "", method: "fallback" }; }
+    translatePending.delete(item.id);
+    if (result.text) {
+      translateCache.set(translationKey(item), result.text);
+      translateShowing.set(item.id, result.text);
+      translateFallback.delete(item.id);
+    } else {
+      translateFallback.set(item.id, true);
+    }
+    paintTranslated(item);
+  }
+
+  function setAutoTranslate(on) {
+    autoTranslate = !!on;
+    if (autoTranslateItem) {
+      autoTranslateItem.textContent = autoTranslate ? "Auto-translate titles: On" : "Auto-translate titles: Off";
+      autoTranslateItem.setAttribute("aria-checked", autoTranslate ? "true" : "false");
+    }
+    try { chrome.storage.local.set({ xvtAutoTranslate: autoTranslate }); } catch { /* ignore */ }
+    if (autoTranslate) maybeAutoTranslate();
+  }
+
+  async function maybeAutoTranslate() {
+    if (!autoTranslate || !grid) return;
+    const cards = $$(".xvt-card[data-xvt-id]", grid).slice(0, 12);
+    for (const card of cards) {
+      const item = items.get(card.getAttribute("data-xvt-id"));
+      if (!item || translateShowing.has(item.id) || translatePending.has(item.id) || translateFallback.has(item.id)) continue;
+      const offer = translationOffer({ postLang: item.lang, userLang: userLanguage(), text: item.caption });
+      if (!offer.show) continue;
+      translatePending.add(item.id);
+      paintTranslated(item);
+      const result = await translateCaption(item, false);
+      translatePending.delete(item.id);
+      if (result.text) {
+        translateCache.set(translationKey(item), result.text);
+        translateShowing.set(item.id, result.text);
+      }
+      paintTranslated(item);
+    }
   }
 
   // ---------------------------------------------------------------- modes
@@ -5893,8 +6159,10 @@
       const ab = watchMeta.querySelector(".xvt-watch-author");
       if (ab) ab.title = tip;
     }
-    watchCaption.textContent = data.caption || "";
-    watchCaption.title = data.caption || "";
+    const shownCaption = data.id && translateShowing.get(data.id);
+    watchCaption.textContent = shownCaption || data.caption || "";
+    watchCaption.title = watchCaption.textContent;
+    syncWatchTranslate(data);
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";
     updateWatchPinBtn();
     syncQueueIndex();
@@ -7170,11 +7438,13 @@
       xvtUpdateRemote: "",
       xvtUpdateDismissed: "",
       xvtStudioPageSize: 30,
-      xvtStudioTab: "content"
+      xvtStudioTab: "content",
+      xvtAutoTranslate: false
     }, (s) => {
       enabled = s.xvtEnabled !== false;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
+      setAutoTranslate(s.xvtAutoTranslate === true);
       sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
       bookmarksCollapsed = !bookmarkFoldersOpenPlan(s.xvt_bookmark_folders_open, s.xvtBookmarksCollapsed);
       studioPageSize = studioRowsPlan(s.xvtStudioPageSize);
