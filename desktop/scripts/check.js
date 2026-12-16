@@ -1,5 +1,5 @@
 // Syntax-check the desktop shell, run unit tests, and confirm the extension
-// manifest at the repo root is still MV3 1.6.6. The desktop package has its
+// manifest at the repo root is still MV3 1.6.7. The desktop package has its
 // own version because desktop releases are tagged separately from the extension.
 const { spawnSync } = require("child_process");
 const crypto = require("crypto");
@@ -39,7 +39,7 @@ if (tests.status !== 0) fail("Unit tests failed");
 
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, "manifest.json"), "utf8"));
 if (manifest.manifest_version !== 3) fail("manifest.json is not MV3");
-if (manifest.version !== "1.6.6") fail("manifest.json version changed: " + manifest.version);
+if (manifest.version !== "1.6.7") fail("manifest.json version changed: " + manifest.version);
 if (manifest.homepage_url !== "https://usemorphx.com") fail("manifest.json homepage_url changed: " + manifest.homepage_url);
 const scripts = manifest.content_scripts || [];
 const coverScript = scripts.find((entry) => entry.js && entry.js[0] === "app-cover.js");
@@ -52,7 +52,7 @@ const perms = manifest.permissions || [];
 if (perms.length !== 1 || perms[0] !== "storage") fail("manifest permissions changed");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
-if (pkg.version !== "1.6.6") fail("desktop/package.json version changed: " + pkg.version);
+if (pkg.version !== "1.6.7") fail("desktop/package.json version changed: " + pkg.version);
 
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
