@@ -37,8 +37,7 @@ html {
 .xvt-watch-action,
 .xvt-card-action,
 .xvt-saved-rename,
-.xvt-saved-x,
-.xvt-folder-more {
+.xvt-saved-x {
   min-height: 44px;
   min-width: 44px;
 }
@@ -352,38 +351,29 @@ html.xvt-theater #xvt-toast {
   bottom: calc(var(--xvt-stage-bottom) + 12px);
 }
 
-/* Phone only. Tablet keeps the single scrolling chip rows. */
+/* Phone widths keep the same single scrolling rows as a narrow tablet.
+   Wrapping these into extra lines pushed the videos below the fold. */
 @media (max-width: 599px) {
   .xvt-pills,
-  .xvt-topics {
-    flex-wrap: wrap;
-    overflow: visible;
+  .xvt-topics,
+  .xvt-saved-list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
   .xvt-pills > .xvt-chip,
   .xvt-pills > .xvt-pill,
-  .xvt-topics > .xvt-chip {
-    flex: 0 0 auto;
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-  .xvt-saved-bar {
-    flex-wrap: wrap;
-    overflow: visible;
-  }
-  .xvt-saved-list {
-    flex: 1 0 auto;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    min-width: max-content;
-    overflow: visible;
-    min-height: 36px;
-  }
+  .xvt-topics > .xvt-chip,
   .xvt-saved-list > .xvt-chip,
   .xvt-saved-pill,
   .xvt-saved-open {
     flex: 0 0 auto;
     flex-shrink: 0;
     white-space: nowrap;
-    min-width: max-content;
+  }
+  .xvt-saved-bar,
+  .xvt-bookmarks-row,
+  .xvt-pinned-bar {
+    flex-wrap: nowrap;
   }
 }
