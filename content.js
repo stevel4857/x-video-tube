@@ -2068,6 +2068,22 @@
     });
   }
 
+  function pinnedInsert(channels, channel) {
+    const handle = String(channel && channel.handle || "").replace(/^@+/, "").trim();
+    const list = (Array.isArray(channels) ? channels : []).filter((item) => item && item.handle).map((item) => ({
+      handle: item.handle,
+      name: item.name || "",
+      avatar: item.avatar || ""
+    })).filter((item) => !handle || item.handle.toLowerCase() !== handle.toLowerCase());
+    if (!handle) return list;
+    list.unshift({
+      handle: handle,
+      name: String(channel && channel.name || "").replace(/\s+/g, " ").trim(),
+      avatar: String(channel && channel.avatar || "").trim()
+    });
+    return list;
+  }
+
   function pinnedMove(channels, fromHandle, toHandle) {
     const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle).map((channel) => ({
       handle: channel.handle,
@@ -4287,7 +4303,7 @@
   function pinChannel(info) {
     const h = normalizeHandle(info && info.handle);
     if (!h || isPinned(h)) return;
-    pinnedChannels.push(pinnedProfileMerge(
+    pinnedChannels = pinnedInsert(pinnedChannels, pinnedProfileMerge(
       { handle: h, name: "", avatar: "" },
       { name: info && info.name, avatar: info && info.avatar }
     ));
