@@ -2212,6 +2212,42 @@
     return parts;
   }
 
+  function pinnedAvatarUrl(url) {
+    const text = String(url || "").trim();
+    return /^https:\/\//i.test(text) ? text.slice(0, 500) : "";
+  }
+
+  function pinnedNeedsProfile(channel) {
+    if (!channel || !channel.handle) return false;
+    const name = String(channel.name || "").replace(/\s+/g, " ").trim();
+    return !name || !pinnedAvatarUrl(channel.avatar);
+  }
+
+  function pinnedLabel(channel) {
+    const handle = String(channel && channel.handle || "").replace(/^@+/, "").trim();
+    const name = String(channel && channel.name || "").replace(/\s+/g, " ").trim();
+    const at = handle ? "@" + handle : "";
+    return { label: name || at, tip: at || name };
+  }
+
+  function pinnedInitial(channel) {
+    const label = String(pinnedLabel(channel).label || "").replace(/^@+/, "");
+    const letter = label.charAt(0);
+    return letter ? letter.toUpperCase() : "?";
+  }
+
+  function pinnedProfileMerge(channel, profile) {
+    const handle = String(channel && channel.handle || "").replace(/^@+/, "").trim();
+    const name = String(profile && profile.name || "").replace(/\s+/g, " ").trim();
+    const avatar = pinnedAvatarUrl(profile && profile.avatar);
+    const currentName = String(channel && channel.name || "").replace(/\s+/g, " ").trim();
+    return {
+      handle: handle,
+      name: name || currentName,
+      avatar: avatar || pinnedAvatarUrl(channel && channel.avatar)
+    };
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -4227,7 +4263,11 @@
       const h = normalizeHandle(typeof c === "string" ? c : c && c.handle);
       if (!h || seen.has(h.toLowerCase())) continue;
       seen.add(h.toLowerCase());
-      out.push({ handle: h, name: (c && c.name) || "", avatar: (c && c.avatar) || "" });
+      out.push({
+        handle: h,
+        name: String(c && c.name || "").replace(/\s+/g, " ").trim(),
+        avatar: pinnedAvatarUrl(c && c.avatar)
+      });
     }
     return out;
   }
@@ -4247,8 +4287,45 @@
   function pinChannel(info) {
     const h = normalizeHandle(info && info.handle);
     if (!h || isPinned(h)) return;
-    pinnedChannels.push({ handle: h, name: (info && info.name) || "", avatar: (info && info.avatar) || "" });
+    pinnedChannels.push(pinnedProfileMerge(
+      { handle: h, name: "", avatar: "" },
+      { name: info && info.name, avatar: info && info.avatar }
+    ));
     savePinned();
+    backfillPinnedProfiles();
+  }
+
+  async function fetchPinnedProfile(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(clean)) return null;
+    let res = null;
+    try {
+      res = await gql("UserByScreenName", { screen_name: clean, withSafetyModeUserFields: true }, "GET");
+    } catch { return null; }
+    const parsed = channelProfileFromBody(res && res.body);
+    if (!parsed.userId || !parsed.handle || parsed.handle.toLowerCase() !== clean.toLowerCase()) return null;
+    return { handle: parsed.handle, name: parsed.name, avatar: parsed.avatar };
+  }
+
+  let pinnedFillToken = 0;
+  async function backfillPinnedProfiles() {
+    const token = ++pinnedFillToken;
+    const todo = pinnedChannels.filter(pinnedNeedsProfile);
+    let changed = false;
+    for (const channel of todo) {
+      if (token !== pinnedFillToken) return;
+      let profile = null;
+      try { profile = await fetchPinnedProfile(channel.handle); } catch { profile = null; }
+      if (token !== pinnedFillToken || !profile) continue;
+      const index = pinnedChannels.findIndex((item) => item.handle.toLowerCase() === channel.handle.toLowerCase());
+      if (index < 0) continue;
+      const next = pinnedProfileMerge(pinnedChannels[index], profile);
+      const prev = pinnedChannels[index];
+      if (next.name === prev.name && next.avatar === prev.avatar) continue;
+      pinnedChannels[index] = next;
+      changed = true;
+    }
+    if (changed && token === pinnedFillToken) savePinned();
   }
 
   function unpinChannel(handle) {
@@ -4285,14 +4362,32 @@
     return { name: watchName ? watchName.textContent : "", avatar: watchAvatar && !watchAvatar.hidden ? watchAvatar.src : "" };
   }
 
-  function pinnedPill(channel) {
+  function pinnedInitialEl(channel) {
+    return el("span", {
+      class: "xvt-pinned-avatar xvt-pinned-initial",
+      text: pinnedInitial(channel),
+      "aria-hidden": "true"
+    });
+  }
+
+  function pinnedFace(channel) {
+    const url = pinnedAvatarUrl(channel && channel.avatar);
+    if (!url) return pinnedInitialEl(channel);
     const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
-    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
-    const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${channel.name || "@" + channel.handle}'s video channel` }, [
-      av, el("span", { text: channel.name ? channel.name : "@" + channel.handle })
+    av.addEventListener("error", () => {
+      if (av.isConnected) av.replaceWith(pinnedInitialEl(channel));
+    });
+    av.src = url;
+    return av;
+  }
+
+  function pinnedPill(channel) {
+    const shown = pinnedLabel(channel);
+    const open = el("button", { class: "xvt-pinned-open", type: "button", title: shown.tip }, [
+      pinnedFace(channel), el("span", { text: shown.label })
     ]);
     open.addEventListener("click", () => openCreatorChannel(channel.handle));
-    const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + channel.handle }, [open]);
+    const pillEl = el("span", { class: "xvt-pinned-pill", title: shown.tip }, [open]);
     const viewed = viewedChannelHandle();
     if (viewed && viewed.toLowerCase() === channel.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
     return pillEl;
@@ -4396,21 +4491,11 @@
       class: "xvt-pin-grip", type: "button", text: "⋮⋮",
       title: "Drag to reorder", "aria-label": "Drag @" + channel.handle
     });
-    const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
-    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
-    const label = channel.name && channel.name.toLowerCase() !== channel.handle.toLowerCase()
-      ? channel.name
-      : "@" + channel.handle;
-    const open = el("button", { class: "xvt-pin-row-open", type: "button" }, [
-      av,
-      el("span", { class: "xvt-pin-row-copy" }, [
-        el("span", { class: "xvt-pin-row-name", text: label }),
-        el("span", { class: "xvt-pin-row-handle", text: "@" + channel.handle })
-      ])
+    const shown = pinnedLabel(channel);
+    const open = el("button", { class: "xvt-pin-row-open", type: "button", title: shown.tip }, [
+      pinnedFace(channel),
+      el("span", { class: "xvt-pin-row-name", text: shown.label })
     ]);
-    if (!channel.name || channel.name.toLowerCase() === channel.handle.toLowerCase()) {
-      open.querySelector(".xvt-pin-row-handle").hidden = true;
-    }
     open.addEventListener("click", (e) => {
       if (row.dataset.xvtLongPress === "1") {
         delete row.dataset.xvtLongPress;
@@ -9243,6 +9328,7 @@
         ensureSleepTick();
       }
       renderPinnedBar();
+      backfillPinnedProfiles();
       updateAutoplayBtn();
       updateSleepBtn();
 
@@ -9282,6 +9368,7 @@
         renderPinnedBar();
         updateWatchPinBtn();
         paintChannelLead();
+        backfillPinnedProfiles();
       }
       if (area === "local" && changes.xvtAutoplay && !playAll) {
         autoplay = changes.xvtAutoplay.newValue !== false;

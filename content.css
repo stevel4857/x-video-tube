@@ -1074,7 +1074,11 @@ button.xvt-text-link { display: inline; }
 }
 .xvt-pinned-open span { overflow: hidden; text-overflow: ellipsis; }
 .xvt-pinned-pill:hover { background: var(--xvt-hover); }
-.xvt-pinned-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; background: #333; }
+.xvt-pinned-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; background: #3a3a3a; flex: 0 0 auto; }
+.xvt-pinned-initial {
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; line-height: 1; color: #f1f1f1;
+}
 .xvt-pinned-avatar[hidden] { display: none; }
 .xvt-pinned-x {
   appearance: none; border: none; cursor: pointer; background: transparent; color: #999;

@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -790,6 +790,21 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
   assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
   assert.match(content, /Drag to reorder/);
+  assert.equal(api.pinnedAvatarUrl("http://x.test/a.jpg"), "");
+  assert.equal(api.pinnedAvatarUrl("https://pbs.twimg.com/a.jpg"), "https://pbs.twimg.com/a.jpg");
+  assert.equal(api.pinnedNeedsProfile({ handle: "NYKChannel", name: "", avatar: "" }), true);
+  assert.equal(api.pinnedNeedsProfile({ handle: "elonmusk", name: "Elon Musk", avatar: "https://pbs.twimg.com/e.jpg" }), false);
+  assert.equal(api.pinnedNeedsProfile({ handle: "InfoWars", name: "InfoWars", avatar: "https://pbs.twimg.com/i.jpg" }), false);
+  assert.deepEqual(api.pinnedLabel({ handle: "RealAlexJones", name: "Alex Jones" }), { label: "Alex Jones", tip: "@RealAlexJones" });
+  assert.deepEqual(api.pinnedLabel({ handle: "InfoWars", name: "InfoWars" }), { label: "InfoWars", tip: "@InfoWars" });
+  assert.deepEqual(api.pinnedLabel({ handle: "NYKChannel", name: "" }), { label: "@NYKChannel", tip: "@NYKChannel" });
+  assert.equal(api.pinnedInitial({ handle: "stevenknowsweb", name: "Steve Knows" }), "S");
+  assert.equal(api.pinnedInitial({ handle: "NYKChannel", name: "" }), "N");
+  assert.deepEqual(api.pinnedProfileMerge(
+    { handle: "TuckerCarlson", name: "", avatar: "" },
+    { name: "Tucker Carlson", avatar: "https://pbs.twimg.com/t.jpg" }
+  ), { handle: "TuckerCarlson", name: "Tucker Carlson", avatar: "https://pbs.twimg.com/t.jpg" });
+  assert.match(content, /backfillPinnedProfiles\(\)/);
   const tip = api.linkPlan("https://t.co/abc", "usemorphx.com/tip", "https://usemorphx.com/tip");
   assert.equal(tip.kind, "url");
   assert.equal(tip.url, "https://usemorphx.com/tip");
