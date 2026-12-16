@@ -1816,7 +1816,15 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 .xvt-studio-date, .xvt-studio-rate { margin: 0; color: #aaa; font-size: 13px; }
 .xvt-studio-metrics { display: flex; flex-wrap: wrap; gap: 8px 12px; font-size: 13px; }
 .xvt-studio-link { color: #e52d27; font-weight: 600; font-size: 13px; }
-.xvt-studio-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xvt-studio-download {
+  appearance: none; border: 0; background: transparent; color: #f1f1f1;
+  font: inherit; font-weight: 600; font-size: 13px; cursor: pointer;
+  min-height: 44px; padding: 0 8px; border-radius: 8px;
+}
+.xvt-studio-download:hover { background: rgba(255, 255, 255, 0.08); }
+.xvt-studio-download:disabled { opacity: 0.6; cursor: default; }
+.xvt-studio-actions { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
+.xvt-studio-actions .xvt-studio-trash { margin-left: auto; }
 .xvt-studio-trash {
   appearance: none;
   border: 0;

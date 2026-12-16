@@ -1359,6 +1359,73 @@
     return { engagements, rate };
   }
 
+  function studioBestMp4(variants) {
+    const list = Array.isArray(variants) ? variants : [];
+    let best = null;
+    for (const variant of list) {
+      if (!variant || typeof variant !== "object") continue;
+      const type = String(variant.content_type || "").toLowerCase();
+      const url = String(variant.url || "").trim();
+      if (!/^https:\/\//i.test(url)) continue;
+      if (type === "application/x-mpegurl" || /\.m3u8(?:$|\?)/i.test(url)) continue;
+      const path = url.split("?")[0];
+      if (type !== "video/mp4" && !/\.mp4$/i.test(path)) continue;
+      const bitrate = Number(variant.bitrate);
+      const score = Number.isFinite(bitrate) ? bitrate : 0;
+      if (!best || score > best.score) best = { url, score };
+    }
+    return best ? { url: best.url, bitrate: best.score } : null;
+  }
+
+  function studioDownloadSource(tweet) {
+    const clips = tweetMedia(tweet).filter(isVideoMedia);
+    const clip = clips[0];
+    if (!clip) return { url: "", kind: "none" };
+    const best = studioBestMp4(clip.video_info && clip.video_info.variants);
+    const kind = String(clip.type || "") === "animated_gif" ? "gif" : (best ? "mp4" : "unavailable");
+    return { url: best ? best.url : "", kind };
+  }
+
+  function studioDownloadFilename(video) {
+    const time = Number(video && video.time);
+    let date = "";
+    if (Number.isFinite(time) && time > 0) {
+      const when = new Date(time);
+      const month = String(when.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(when.getUTCDate()).padStart(2, "0");
+      date = when.getUTCFullYear() + "-" + month + "-" + day;
+    }
+    const words = String(video && (video.text || video.caption) || "")
+      .replace(/https?:\/\/\S+/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 6)
+      .join(" ");
+    const raw = [date, words].filter(Boolean).join(" ");
+    const clean = raw
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[. ]+$/g, "")
+      .slice(0, 80);
+    return (clean || "video") + ".mp4";
+  }
+
+  function studioDownloadPlan(video) {
+    const filename = studioDownloadFilename(video);
+    const url = String(video && video.downloadUrl || "").trim();
+    const kind = String(video && video.mediaKind || "");
+    if (!/^https:\/\//i.test(url)) {
+      const error = kind === "gif"
+        ? "This GIF has no MP4 to download."
+        : "This video isn't available to download.";
+      return { ok: false, url: "", filename, error };
+    }
+    return { ok: true, url, filename, error: "" };
+  }
+
   function studioVideoFromTweet(tweet, handle) {
     if (!studioAuthoredBy(tweet, handle)) return null;
     const base = videoFromTweet(tweet);
@@ -1386,6 +1453,9 @@
     const engage = studioEngagement(row);
     row.engagements = engage.engagements;
     row.engagementRate = engage.rate;
+    const source = studioDownloadSource(tweet);
+    row.downloadUrl = source.url;
+    row.mediaKind = source.kind;
     return row;
   }
 
@@ -8656,7 +8726,11 @@
         el("p", { class: "xvt-studio-date", text: video.date || "" }),
         el("div", { class: "xvt-studio-metrics" }, stats),
         el("p", { class: "xvt-studio-rate", text: "Engagement " + formatStudioRate(video.engagementRate) }),
-        el("div", { class: "xvt-studio-actions" }, [link, studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null])
+        el("div", { class: "xvt-studio-actions" }, [
+          link,
+          studioDownloadButton(video),
+          studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null
+        ])
       ])
     ]);
     const play = () => {
@@ -8677,6 +8751,115 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); }
     });
     return card;
+  }
+
+  function showDownloadToast(message, sticky) {
+    showBookmarkToast(message);
+    if (sticky && bookmarkToastTimer) {
+      clearTimeout(bookmarkToastTimer);
+      bookmarkToastTimer = null;
+    }
+  }
+
+  function saveMp4Anchor(blob, filename) {
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.rel = "noopener";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1500);
+  }
+
+  async function saveMp4Blob(url, filename, onProgress) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("download failed");
+    const total = Number(res.headers.get("content-length")) || 0;
+    if (!res.body || typeof res.body.getReader !== "function") {
+      saveMp4Anchor(await res.blob(), filename);
+      return;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      received += step.value.length;
+      if (total && onProgress) onProgress(Math.min(99, Math.round((received / total) * 100)));
+    }
+    saveMp4Anchor(new Blob(chunks, { type: "video/mp4" }), filename);
+  }
+
+  let studioDownloadBusy = false;
+
+  async function downloadStudioVideo(video, button) {
+    const plan = studioDownloadPlan(video);
+    if (!plan.ok) {
+      showBookmarkToast(plan.error);
+      return;
+    }
+    if (studioDownloadBusy) return;
+    studioDownloadBusy = true;
+    if (button) button.disabled = true;
+    const progress = (pct) => showDownloadToast("Downloading " + pct + "%", true);
+    try {
+      showDownloadToast("Downloading…", true);
+      const desktop = window.xvtDesktop;
+      if (desktop && typeof desktop.saveVideo === "function") {
+        const stop = typeof desktop.onDownloadProgress === "function"
+          ? desktop.onDownloadProgress((data) => {
+            if (data && typeof data.percent === "number") progress(data.percent);
+          })
+          : null;
+        let result = null;
+        try {
+          result = await desktop.saveVideo({ url: plan.url, filename: plan.filename });
+        } finally {
+          if (typeof stop === "function") stop();
+        }
+        if (result && result.cancelled) return;
+        if (!result || result.ok !== true) {
+          showBookmarkToast((result && result.error) || "Could not download this video.");
+          return;
+        }
+        showBookmarkToast("Saved " + plan.filename);
+        return;
+      }
+      const android = window.XvtAndroid;
+      if (android && typeof android.saveVideo === "function") {
+        const outcome = String(android.saveVideo(plan.url, plan.filename) || "");
+        if (!/^\d+$/.test(outcome)) {
+          showBookmarkToast("Could not save this video to Downloads.");
+          return;
+        }
+        showBookmarkToast("Saving " + plan.filename + " to Downloads");
+        return;
+      }
+      await saveMp4Blob(plan.url, plan.filename, progress);
+      showBookmarkToast("Saved " + plan.filename);
+    } catch {
+      showBookmarkToast("Could not download this video.");
+    } finally {
+      studioDownloadBusy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
+  function studioDownloadButton(video) {
+    const button = el("button", {
+      class: "xvt-studio-download", type: "button", text: "Download",
+      title: "Download the highest quality MP4", "aria-label": "Download this video"
+    });
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      downloadStudioVideo(video, button);
+    });
+    return button;
   }
 
   function renderCreatorStudio() {

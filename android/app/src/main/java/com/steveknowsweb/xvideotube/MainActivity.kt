@@ -204,7 +204,7 @@ class MainActivity : ComponentActivity() {
 
     private fun wireMain(target: WebView) {
         configure(target)
-        target.addJavascriptInterface(XvtJsBridge(store), "XvtAndroid")
+        target.addJavascriptInterface(XvtJsBridge(store, this), "XvtAndroid")
         installDocumentStart(target)
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

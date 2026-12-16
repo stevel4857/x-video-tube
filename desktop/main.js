@@ -15,6 +15,7 @@ const { loadXvtExtension } = require("./lib/extension-loader");
 const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = require("./lib/inject");
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
+const { videoDownloadUrl, videoSaveName, downloadVideoFile } = require("./lib/video-download");
 const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
@@ -129,6 +130,29 @@ async function start() {
       source: appCoverSource,
       version: app.getVersion()
     };
+  });
+
+  ipcMain.handle("xvt-save-video", async (event, payload) => {
+    const url = videoDownloadUrl(payload && payload.url);
+    const filename = videoSaveName(payload && payload.filename);
+    if (!url) return { ok: false, error: "This video isn't available to download." };
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const picked = await dialog.showSaveDialog(win || undefined, {
+      title: "Save video",
+      defaultPath: path.join(app.getPath("downloads"), filename),
+      filters: [{ name: "MP4 video", extensions: ["mp4"] }]
+    });
+    if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true };
+    try {
+      await downloadVideoFile(url, picked.filePath, {
+        onProgress: (percent) => {
+          if (!event.sender.isDestroyed()) event.sender.send("xvt-download-progress", { percent });
+        }
+      });
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : "Could not download this video." };
+    }
+    return { ok: true, path: picked.filePath };
   });
 
   store.current = new XvtStore(path.join(app.getPath("userData"), "xvt-fallback-storage.json"));
