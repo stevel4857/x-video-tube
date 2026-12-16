@@ -1109,6 +1109,28 @@ button.xvt-text-link { display: inline; }
   overflow: auto; min-height: 0; max-height: 50vh;
 }
 .xvt-pinned-panel-empty { margin: 8px 0; color: #aaa; }
+.xvt-pin-section {
+  display: flex; align-items: center; gap: 8px;
+  margin: 10px 4px 2px; min-height: 28px;
+  color: #aaa; font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+}
+.xvt-pin-section::after {
+  content: ""; flex: 1 1 auto; height: 1px; background: #3a3a3a;
+}
+.xvt-pin-line.xvt-pin-drop { color: #fff; }
+.xvt-pin-line.xvt-pin-drop::after { background: #f1f1f1; }
+.xvt-pin-menu {
+  position: fixed; z-index: 2147483646; min-width: 168px; box-sizing: border-box;
+  padding: 4px; border: 1px solid #3a3a3a; border-radius: 10px; background: #212121;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+}
+.xvt-pin-menu button {
+  appearance: none; border: 0; cursor: pointer; display: block; width: 100%;
+  min-height: 40px; padding: 8px 12px; border-radius: 8px; background: transparent;
+  color: #f1f1f1; font: inherit; text-align: left;
+}
+.xvt-pin-menu button:hover { background: #333; }
 .xvt-pin-row {
   display: flex; align-items: center; gap: 4px; min-width: 0;
   border-radius: 10px;
