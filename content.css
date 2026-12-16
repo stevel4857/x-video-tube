@@ -812,6 +812,17 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-comment-name:hover, .xvt-comment-avatar:hover { text-decoration: underline; }
 .xvt-comment-handle, .xvt-comment-time { color: #aaa; }
 .xvt-comment-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; color: #eee; }
+.xvt-text-link {
+  color: #1d9bf0;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+button.xvt-text-link { display: inline; }
+.xvt-text-link:hover { text-decoration: underline; }
 .xvt-comment-muted { color: #999; font-style: italic; }
 .xvt-comment-foot { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: #aaa; }
 .xvt-comment-pill { background: rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1px 8px; }

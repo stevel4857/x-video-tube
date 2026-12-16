@@ -2094,6 +2094,124 @@
     };
   }
 
+  const LINK_RESERVED = {
+    home: 1, explore: 1, notifications: 1, messages: 1, i: 1, search: 1,
+    settings: 1, compose: 1, intent: 1, share: 1, hashtag: 1, login: 1, signup: 1
+  };
+
+  function displayUrlToHref(text) {
+    const clean = String(text || "").trim();
+    if (!clean || /[…\u2026]|\.\.\./.test(clean)) return "";
+    if (/^https?:\/\//i.test(clean) && !/^https?:\/\/t\.co\//i.test(clean)) return clean;
+    if (/^[\w.-]+\.[A-Za-z]{2,}([\/?#][^\s]*)?$/.test(clean)) return "https://" + clean;
+    return "";
+  }
+
+  // Prefer X's expanded_url, then a full display_url, and only then t.co.
+  function linkPlan(href, label, title) {
+    const raw = String(href || "").trim();
+    const shown = String(label || "").replace(/\s+/g, " ").trim();
+    const titled = String(title || "").trim();
+    if (/^javascript:/i.test(raw) || /^data:/i.test(raw)) return { kind: "text", text: shown || raw };
+    let path = raw;
+    try {
+      if (/^https?:/i.test(raw)) {
+        const url = new URL(raw);
+        if (/^(?:www\.)?(?:x|twitter)\.com$/i.test(url.hostname)) path = url.pathname;
+      }
+    } catch { /* keep the raw href */ }
+    const hash = path.match(/^\/hashtag\/([^/?#]+)/i);
+    if (hash) {
+      let tag = hash[1];
+      try { tag = decodeURIComponent(tag); } catch { /* keep the raw tag */ }
+      tag = tag.replace(/[^\w]/g, "");
+      if (tag) return { kind: "hashtag", tag: tag, text: shown || "#" + tag };
+    }
+    const mention = path.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+    if (mention && !LINK_RESERVED[mention[1].toLowerCase()]) {
+      return { kind: "mention", handle: mention[1], text: shown || "@" + mention[1] };
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      const expanded = /^https?:\/\//i.test(titled) && !/^https?:\/\/t\.co\//i.test(titled) ? titled : "";
+      const displayed = displayUrlToHref(shown);
+      const url = /^https?:\/\/t\.co\//i.test(raw) ? (expanded || displayed || raw) : raw;
+      return { kind: "url", url: url, text: shown || url };
+    }
+    return { kind: "text", text: shown || raw };
+  }
+
+  function linkifyPlain(text) {
+    const src = String(text || "");
+    const re = /https?:\/\/[^\s]+|[@#][A-Za-z0-9_]{1,50}/g;
+    const parts = [];
+    let last = 0;
+    let match;
+    while ((match = re.exec(src))) {
+      if (match.index > last) parts.push({ kind: "text", text: src.slice(last, match.index) });
+      const token = match[0].replace(/[),.;!?]+$/, "");
+      const trail = match[0].slice(token.length);
+      if (/^https?:\/\//i.test(token)) parts.push({ kind: "url", url: token, text: token });
+      else if (token.charAt(0) === "@" && token.length > 1 && token.length <= 16) {
+        parts.push({ kind: "mention", handle: token.slice(1), text: token });
+      } else if (token.charAt(0) === "#" && token.length > 1) {
+        parts.push({ kind: "hashtag", tag: token.slice(1), text: token });
+      } else parts.push({ kind: "text", text: match[0] });
+      if (trail && token !== match[0]) parts.push({ kind: "text", text: trail });
+      last = match.index + match[0].length;
+    }
+    if (last < src.length) parts.push({ kind: "text", text: src.slice(last) });
+    return parts;
+  }
+
+  // indices come from X's entities. expanded_url wins over the t.co url.
+  function partsFromEntities(text, entities) {
+    const src = String(text || "");
+    const marks = [];
+    const pack = entities || {};
+    const urls = Array.isArray(pack.urls) ? pack.urls : [];
+    const mentions = Array.isArray(pack.user_mentions) ? pack.user_mentions : [];
+    const tags = Array.isArray(pack.hashtags) ? pack.hashtags : [];
+    for (const url of urls) {
+      const start = url && url.indices && url.indices[0];
+      const end = url && url.indices && url.indices[1];
+      if (typeof start !== "number" || typeof end !== "number" || end <= start) continue;
+      const expanded = String(url.expanded_url || "");
+      const display = String(url.display_url || "");
+      const href = /^https?:\/\//i.test(expanded) && !/^https?:\/\/t\.co\//i.test(expanded)
+        ? expanded
+        : (displayUrlToHref(display) || String(url.url || src.slice(start, end)));
+      marks.push({ start: start, end: end, kind: "url", url: href, text: display || src.slice(start, end) });
+    }
+    for (const mention of mentions) {
+      const start = mention && mention.indices && mention.indices[0];
+      const end = mention && mention.indices && mention.indices[1];
+      const handle = String(mention && mention.screen_name || "").replace(/^@+/, "");
+      if (typeof start !== "number" || typeof end !== "number" || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) continue;
+      marks.push({ start: start, end: end, kind: "mention", handle: handle, text: src.slice(start, end) || "@" + handle });
+    }
+    for (const tag of tags) {
+      const start = tag && tag.indices && tag.indices[0];
+      const end = tag && tag.indices && tag.indices[1];
+      const name = String(tag && (tag.text || tag.tag) || "").replace(/^#+/, "");
+      if (typeof start !== "number" || typeof end !== "number" || !name) continue;
+      marks.push({ start: start, end: end, kind: "hashtag", tag: name, text: src.slice(start, end) || "#" + name });
+    }
+    marks.sort((a, b) => a.start - b.start || a.end - b.end);
+    const parts = [];
+    let cursor = 0;
+    for (const mark of marks) {
+      if (mark.start < cursor || mark.end > src.length) continue;
+      if (mark.start > cursor) parts.push({ kind: "text", text: src.slice(cursor, mark.start) });
+      if (mark.kind === "url") parts.push({ kind: "url", url: mark.url, text: mark.text });
+      else if (mark.kind === "mention") parts.push({ kind: "mention", handle: mark.handle, text: mark.text });
+      else parts.push({ kind: "hashtag", tag: mark.tag, text: mark.text });
+      cursor = mark.end;
+    }
+    if (!marks.length) return linkifyPlain(src);
+    if (cursor < src.length) parts.push({ kind: "text", text: src.slice(cursor) });
+    return parts;
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -3102,6 +3220,7 @@
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
     caption = caption.replace(/\s+/g, " ").trim();
+    const captionParts = texts.length ? partsFromTweetText(texts[0]) : linkifyPlain(caption);
 
     // Thumbnail
     let poster = "";
@@ -3126,7 +3245,7 @@
     return {
       likes, views,
       id: link.id, url: link.url, handle, name,
-      avatar, timeText, datetime, caption, poster, duration,
+      avatar, timeText, datetime, caption, captionParts, poster, duration,
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
@@ -3156,7 +3275,7 @@
       } else {
         // Fill in details that load lazily (poster, duration).
         let changed = false;
-        for (const k of ["poster", "duration", "avatar", "caption", "datetime", "lang"]) {
+        for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
           if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
         }
         for (const k of ["likes", "views"]) {
@@ -3901,9 +4020,7 @@
     if (!item) return;
     for (const card of $$(`.xvt-card[data-xvt-id="${CSS.escape(item.id)}"]`)) syncTranslateControl(card, item);
     if (watchCaption && theaterId === item.id) {
-      const shown = translateShowing.get(item.id);
-      watchCaption.textContent = shown || item.caption || "";
-      watchCaption.title = watchCaption.textContent;
+      paintWatchCaption(item);
       syncWatchTranslate(item);
     }
   }
@@ -5239,6 +5356,82 @@
     updateCommentsButton();
   }
 
+  function partsFromTweetText(root) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        if (node.textContent) parts.push({ kind: "text", text: node.textContent });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.tagName === "A") {
+        const expanded = node.getAttribute("data-expanded-url") || node.getAttribute("title") || "";
+        parts.push(linkPlan(node.getAttribute("href") || "", node.innerText || "", expanded));
+        return;
+      }
+      if (node.tagName === "IMG" && node.alt) {
+        parts.push({ kind: "text", text: node.alt });
+        return;
+      }
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(root);
+    return parts.filter((part) => part && (part.text || part.url || part.handle || part.tag));
+  }
+
+  function fillRichText(container, parts) {
+    if (!container) return;
+    container.replaceChildren();
+    const list = Array.isArray(parts) ? parts : [];
+    for (const part of list) {
+      if (!part || part.kind === "text" || !part.kind) {
+        container.append(document.createTextNode(part && part.text || ""));
+        continue;
+      }
+      if (part.kind === "url" && /^https?:\/\//i.test(part.url || "")) {
+        const link = el("a", {
+          class: "xvt-text-link", href: part.url, target: "_blank", rel: "noopener noreferrer",
+          text: part.text || part.url
+        });
+        link.addEventListener("click", (e) => e.stopPropagation());
+        container.append(link);
+        continue;
+      }
+      if (part.kind === "mention" && part.handle) {
+        const button = el("button", { class: "xvt-text-link", type: "button", text: part.text || "@" + part.handle });
+        button.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openCreatorChannel(part.handle);
+        });
+        container.append(button);
+        continue;
+      }
+      if (part.kind === "hashtag" && part.tag) {
+        const button = el("button", { class: "xvt-text-link", type: "button", text: part.text || "#" + part.tag });
+        button.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          submitVideoSearch("#" + part.tag);
+        });
+        container.append(button);
+        continue;
+      }
+      container.append(document.createTextNode(part.text || ""));
+    }
+  }
+
+  function paintWatchCaption(item, shown) {
+    if (!watchCaption) return;
+    const translated = shown || (item && item.id && translateShowing.get(item.id));
+    const parts = translated
+      ? linkifyPlain(translated)
+      : (item && item.captionParts && item.captionParts.length ? item.captionParts : linkifyPlain(item && item.caption || ""));
+    fillRichText(watchCaption, parts);
+    watchCaption.title = parts.map((part) => part && part.text || "").join("");
+  }
+
   function extractReply(article) {
     const link = permalinkOf(article);
     if (!link) return null;
@@ -5256,7 +5449,10 @@
     if (avatarImg) avatar = avatarImg.src;
     const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
     const textEl = $('[data-testid="tweetText"]', article);
-    const text = textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "";
+    const parts = textEl ? partsFromTweetText(textEl) : [];
+    const text = parts.length
+      ? parts.map((part) => part.text || "").join("").replace(/\n{3,}/g, "\n\n").trim()
+      : (textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "");
     const hasMedia = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"]');
     const count = (sel) => {
       const n = $(sel, article);
@@ -5269,7 +5465,7 @@
     return {
       key: link.id || `${handle}|${text}`,
       id: link.id, url: link.url, handle: link.handle,
-      name, displayHandle: handle, avatar, timeText, text, hasMedia,
+      name, displayHandle: handle, avatar, timeText, text, parts, hasMedia,
       likes: count('[data-testid="like"], [data-testid="unlike"]'),
       replies: count('[data-testid="reply"]')
     };
@@ -5290,7 +5486,7 @@
       const prev = comments.get(r.key);
       if (!prev) { comments.set(r.key, r); added++; }
       else {
-        for (const k of ["avatar", "text", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
+        for (const k of ["avatar", "text", "parts", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
       }
     }
     if (added || (commentsOpen && commentsBody && commentsBody.childElementCount !== comments.size)) renderComments();
@@ -5333,7 +5529,7 @@
       r.timeText ? el("span", { class: "xvt-comment-time", text: "· " + r.timeText }) : null
     ]);
     const body = el("div", { class: "xvt-comment-text" });
-    if (r.text) body.textContent = r.text;           // text only, never HTML
+    if (r.text || (r.parts && r.parts.length)) fillRichText(body, r.parts && r.parts.length ? r.parts : linkifyPlain(r.text));
     else if (r.hasMedia) { body.textContent = "(media reply)"; body.classList.add("xvt-comment-muted"); }
     const replyBtn = el("button", { class: "xvt-comment-action xvt-comment-reply", type: "button", title: `Reply to ${r.displayHandle}` }, [
       iconReply(), el("span", { class: "xvt-comment-count", text: r.replies || "" })
@@ -7701,8 +7897,7 @@
       if (ab) ab.title = tip;
     }
     const shownCaption = data.id && translateShowing.get(data.id);
-    watchCaption.textContent = shownCaption || data.caption || "";
-    watchCaption.title = watchCaption.textContent;
+    paintWatchCaption(data, shownCaption);
     syncWatchTranslate(data);
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";
     updateWatchPinBtn();

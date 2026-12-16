@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -790,6 +790,25 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
   assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
   assert.match(content, /Drag to reorder/);
+  const tip = api.linkPlan("https://t.co/abc", "usemorphx.com/tip", "https://usemorphx.com/tip");
+  assert.equal(tip.kind, "url");
+  assert.equal(tip.url, "https://usemorphx.com/tip");
+  assert.equal(tip.text, "usemorphx.com/tip");
+  assert.equal(api.linkPlan("https://t.co/abc", "t.co/abc").url, "https://t.co/abc");
+  assert.equal(api.linkPlan("/RealAlexJones", "@RealAlexJones").kind, "mention");
+  assert.equal(api.linkPlan("/hashtag/InfoWars?src=hashtag_click", "#InfoWars").kind, "hashtag");
+  assert.equal(api.linkPlan("javascript:alert(1)", "x").kind, "text");
+  const entityParts = api.partsFromEntities("Tip https://t.co/abc @RealAlexJones #InfoWars", {
+    urls: [{ indices: [4, 20], url: "https://t.co/abc", expanded_url: "https://usemorphx.com/tip", display_url: "usemorphx.com/tip" }],
+    user_mentions: [{ indices: [21, 35], screen_name: "RealAlexJones" }],
+    hashtags: [{ indices: [36, 45], text: "InfoWars" }]
+  });
+  assert.equal(entityParts.find((part) => part.kind === "url").url, "https://usemorphx.com/tip");
+  assert.equal(entityParts.find((part) => part.kind === "mention").handle, "RealAlexJones");
+  assert.equal(entityParts.find((part) => part.kind === "hashtag").tag, "InfoWars");
+  assert.equal(api.linkifyPlain("see @NASA and #Space").filter((part) => part.kind !== "text").length, 2);
+  assert.match(content, /fillRichText\(body/);
+  assert.doesNotMatch(content, /body\.innerHTML/);
   assert.match(content, /parsed\.handle\.toLowerCase\(\) === clean\.toLowerCase\(\)/);
   assert.equal(api.channelProfileFromBody({
     data: { user: { result: {
