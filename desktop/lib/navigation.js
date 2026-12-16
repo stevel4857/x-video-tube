@@ -176,6 +176,30 @@ function decideWindowOpen(url) {
 }
 
 // An OAuth popup that has landed back on X should hand the session to the main window.
+function composerIsOpen(url) {
+  try {
+    const path = new URL(url).pathname || "/";
+    return path === "/compose" || path.startsWith("/compose/");
+  } catch {
+    return false;
+  }
+}
+
+function composerWasSent(url, sawCompose) {
+  if (!sawCompose) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "x.com" && host !== "twitter.com") return false;
+    const path = parsed.pathname || "/";
+    if (path === "/" || path === "/home" || path === "/home/") return true;
+    return /\/status\/\d+(?:\/|$)/.test(path);
+  } catch {
+    return false;
+  }
+}
+
 function shouldReturnAuthToMain(url) {
   const host = hostnameOf(url);
   return !!host && isXHost(host);
@@ -201,5 +225,7 @@ module.exports = {
   isInAppUrl,
   decideNavigation,
   decideWindowOpen,
-  shouldReturnAuthToMain
+  shouldReturnAuthToMain,
+  composerIsOpen,
+  composerWasSent
 };

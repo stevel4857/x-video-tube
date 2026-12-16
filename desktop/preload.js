@@ -82,6 +82,13 @@ try {
       ipcRenderer.on("xvt-storage-changed", (_event, changes) => {
         callback(changes);
       });
+    },
+    openComposer: (url) => ipcRenderer.invoke("xvt-open-composer", url),
+    saveVideo: (payload) => ipcRenderer.invoke("xvt-save-video", payload),
+    onDownloadProgress: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on("xvt-download-progress", listener);
+      return () => ipcRenderer.removeListener("xvt-download-progress", listener);
     }
   });
 }

@@ -1359,6 +1359,73 @@
     return { engagements, rate };
   }
 
+  function studioBestMp4(variants) {
+    const list = Array.isArray(variants) ? variants : [];
+    let best = null;
+    for (const variant of list) {
+      if (!variant || typeof variant !== "object") continue;
+      const type = String(variant.content_type || "").toLowerCase();
+      const url = String(variant.url || "").trim();
+      if (!/^https:\/\//i.test(url)) continue;
+      if (type === "application/x-mpegurl" || /\.m3u8(?:$|\?)/i.test(url)) continue;
+      const path = url.split("?")[0];
+      if (type !== "video/mp4" && !/\.mp4$/i.test(path)) continue;
+      const bitrate = Number(variant.bitrate);
+      const score = Number.isFinite(bitrate) ? bitrate : 0;
+      if (!best || score > best.score) best = { url, score };
+    }
+    return best ? { url: best.url, bitrate: best.score } : null;
+  }
+
+  function studioDownloadSource(tweet) {
+    const clips = tweetMedia(tweet).filter(isVideoMedia);
+    const clip = clips[0];
+    if (!clip) return { url: "", kind: "none" };
+    const best = studioBestMp4(clip.video_info && clip.video_info.variants);
+    const kind = String(clip.type || "") === "animated_gif" ? "gif" : (best ? "mp4" : "unavailable");
+    return { url: best ? best.url : "", kind };
+  }
+
+  function studioDownloadFilename(video) {
+    const time = Number(video && video.time);
+    let date = "";
+    if (Number.isFinite(time) && time > 0) {
+      const when = new Date(time);
+      const month = String(when.getUTCMonth() + 1).padStart(2, "0");
+      const day = String(when.getUTCDate()).padStart(2, "0");
+      date = when.getUTCFullYear() + "-" + month + "-" + day;
+    }
+    const words = String(video && (video.text || video.caption) || "")
+      .replace(/https?:\/\/\S+/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 6)
+      .join(" ");
+    const raw = [date, words].filter(Boolean).join(" ");
+    const clean = raw
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[. ]+$/g, "")
+      .slice(0, 80);
+    return (clean || "video") + ".mp4";
+  }
+
+  function studioDownloadPlan(video) {
+    const filename = studioDownloadFilename(video);
+    const url = String(video && video.downloadUrl || "").trim();
+    const kind = String(video && video.mediaKind || "");
+    if (!/^https:\/\//i.test(url)) {
+      const error = kind === "gif"
+        ? "This GIF has no MP4 to download."
+        : "This video isn't available to download.";
+      return { ok: false, url: "", filename, error };
+    }
+    return { ok: true, url, filename, error: "" };
+  }
+
   function studioVideoFromTweet(tweet, handle) {
     if (!studioAuthoredBy(tweet, handle)) return null;
     const base = videoFromTweet(tweet);
@@ -1386,6 +1453,9 @@
     const engage = studioEngagement(row);
     row.engagements = engage.engagements;
     row.engagementRate = engage.rate;
+    const source = studioDownloadSource(tweet);
+    row.downloadUrl = source.url;
+    row.mediaKind = source.kind;
     return row;
   }
 
@@ -2306,6 +2376,34 @@
     const text = String(url || "").trim();
     if (!text || text === "about:blank") return false;
     return !postComposerStillOpen(text);
+  }
+
+  function postComposerSent(url) {
+    if (!postComposerFinished(url)) return false;
+    let parsed;
+    try { parsed = new URL(String(url || ""), "https://x.com"); } catch { return false; }
+    const path = parsed.pathname || "/";
+    if (path === "/" || path === "/home" || path === "/home/") return true;
+    return /\/status\/\d+(?:\/|$)/.test(path);
+  }
+
+  function postComposerPopupPlan(screen) {
+    const width = 700;
+    const height = 800;
+    const availW = Number(screen && screen.width) || 1280;
+    const availH = Number(screen && screen.height) || 900;
+    const originX = Number(screen && screen.left) || 0;
+    const originY = Number(screen && screen.top) || 0;
+    const left = Math.max(0, Math.round(originX + (availW - width) / 2));
+    const top = Math.max(0, Math.round(originY + (availH - height) / 2));
+    return {
+      url: postComposerUrl(),
+      width: width,
+      height: height,
+      left: left,
+      top: top,
+      features: "popup=yes,width=" + width + ",height=" + height + ",left=" + left + ",top=" + top
+    };
   }
 
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
@@ -4299,60 +4397,58 @@
     try { if (window.__xvtReleaseAppCover) window.__xvtReleaseAppCover(); } catch { /* ignore */ }
   }
 
-  let postComposer = null;
   let postComposerTimer = null;
 
-  function closePostComposer() {
-    if (postComposerTimer) {
-      clearInterval(postComposerTimer);
-      postComposerTimer = null;
-    }
-    if (postComposer) {
-      postComposer.remove();
-      postComposer = null;
-    }
+  function watchPostComposer(popup) {
+    if (postComposerTimer) clearInterval(postComposerTimer);
+    let sawComposer = false;
+    postComposerTimer = setInterval(() => {
+      if (!popup || popup.closed) {
+        clearInterval(postComposerTimer);
+        postComposerTimer = null;
+        return;
+      }
+      let href = "";
+      try { href = popup.location.href; } catch { return; }
+      if (postComposerStillOpen(href)) {
+        sawComposer = true;
+        return;
+      }
+      if (sawComposer && postComposerSent(href)) {
+        clearInterval(postComposerTimer);
+        postComposerTimer = null;
+        try { popup.close(); } catch { /* the window may already be gone */ }
+      }
+    }, 500);
   }
 
   function openPostComposer() {
     closeAppMenu();
     closeSavedPanel();
-    closePostComposer();
-    const closeBtn = el("button", {
-      class: "xvt-btn", type: "button", text: "Close", "aria-label": "Close composer"
+    const screen = window.screen || {};
+    const plan = postComposerPopupPlan({
+      width: screen.availWidth,
+      height: screen.availHeight,
+      left: screen.availLeft,
+      top: screen.availTop
     });
-    const frame = el("iframe", {
-      class: "xvt-post-frame",
-      title: "Post a video on X",
-      src: postComposerUrl(),
-      referrerpolicy: "origin"
-    });
-    const dialog = el("div", {
-      class: "xvt-post-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Post video"
-    }, [
-      el("div", { class: "xvt-post-head" }, [
-        el("span", { class: "xvt-post-title", text: "Post video" }),
-        closeBtn
-      ]),
-      frame
-    ]);
-    const backdrop = el("div", { id: "xvt-post-composer", class: "xvt-post-backdrop" }, [dialog]);
-    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closePostComposer(); });
-    dialog.addEventListener("click", (e) => e.stopPropagation());
-    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closePostComposer(); });
-    document.documentElement.append(backdrop);
-    postComposer = backdrop;
-    closeBtn.focus();
-    let sawComposer = false;
-    postComposerTimer = setInterval(() => {
-      if (!postComposer || !frame.isConnected) return;
-      let href = "";
-      try { href = frame.contentWindow && frame.contentWindow.location.href; } catch { return; }
-      if (postComposerStillOpen(href)) {
-        sawComposer = true;
-        return;
-      }
-      if (sawComposer && postComposerFinished(href)) closePostComposer();
-    }, 400);
+    const desktop = window.xvtDesktop;
+    if (desktop && typeof desktop.openComposer === "function") {
+      desktop.openComposer(plan.url);
+      return;
+    }
+    const android = window.XvtAndroid;
+    if (android && typeof android.openComposer === "function") {
+      android.openComposer(plan.url);
+      return;
+    }
+    const popup = window.open(plan.url, "xvt-post-video", plan.features);
+    if (!popup) {
+      showBookmarkToast("Could not open the post window. Allow popups for x.com and try again.");
+      return;
+    }
+    try { popup.focus(); } catch { /* ignore */ }
+    watchPostComposer(popup);
   }
 
   function setEnabled(value, persist = true) {
@@ -4360,7 +4456,7 @@
     closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); closePostComposer(); }
+    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -8656,7 +8752,11 @@
         el("p", { class: "xvt-studio-date", text: video.date || "" }),
         el("div", { class: "xvt-studio-metrics" }, stats),
         el("p", { class: "xvt-studio-rate", text: "Engagement " + formatStudioRate(video.engagementRate) }),
-        el("div", { class: "xvt-studio-actions" }, [link, studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null])
+        el("div", { class: "xvt-studio-actions" }, [
+          link,
+          studioDownloadButton(video),
+          studioCanDelete(video, studioHandle) ? studioDeleteButton(video) : null
+        ])
       ])
     ]);
     const play = () => {
@@ -8677,6 +8777,115 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); }
     });
     return card;
+  }
+
+  function showDownloadToast(message, sticky) {
+    showBookmarkToast(message);
+    if (sticky && bookmarkToastTimer) {
+      clearTimeout(bookmarkToastTimer);
+      bookmarkToastTimer = null;
+    }
+  }
+
+  function saveMp4Anchor(blob, filename) {
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    link.rel = "noopener";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1500);
+  }
+
+  async function saveMp4Blob(url, filename, onProgress) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("download failed");
+    const total = Number(res.headers.get("content-length")) || 0;
+    if (!res.body || typeof res.body.getReader !== "function") {
+      saveMp4Anchor(await res.blob(), filename);
+      return;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const step = await reader.read();
+      if (step.done) break;
+      chunks.push(step.value);
+      received += step.value.length;
+      if (total && onProgress) onProgress(Math.min(99, Math.round((received / total) * 100)));
+    }
+    saveMp4Anchor(new Blob(chunks, { type: "video/mp4" }), filename);
+  }
+
+  let studioDownloadBusy = false;
+
+  async function downloadStudioVideo(video, button) {
+    const plan = studioDownloadPlan(video);
+    if (!plan.ok) {
+      showBookmarkToast(plan.error);
+      return;
+    }
+    if (studioDownloadBusy) return;
+    studioDownloadBusy = true;
+    if (button) button.disabled = true;
+    const progress = (pct) => showDownloadToast("Downloading " + pct + "%", true);
+    try {
+      showDownloadToast("Downloading…", true);
+      const desktop = window.xvtDesktop;
+      if (desktop && typeof desktop.saveVideo === "function") {
+        const stop = typeof desktop.onDownloadProgress === "function"
+          ? desktop.onDownloadProgress((data) => {
+            if (data && typeof data.percent === "number") progress(data.percent);
+          })
+          : null;
+        let result = null;
+        try {
+          result = await desktop.saveVideo({ url: plan.url, filename: plan.filename });
+        } finally {
+          if (typeof stop === "function") stop();
+        }
+        if (result && result.cancelled) return;
+        if (!result || result.ok !== true) {
+          showBookmarkToast((result && result.error) || "Could not download this video.");
+          return;
+        }
+        showBookmarkToast("Saved " + plan.filename);
+        return;
+      }
+      const android = window.XvtAndroid;
+      if (android && typeof android.saveVideo === "function") {
+        const outcome = String(android.saveVideo(plan.url, plan.filename) || "");
+        if (!/^\d+$/.test(outcome)) {
+          showBookmarkToast("Could not save this video to Downloads.");
+          return;
+        }
+        showBookmarkToast("Saving " + plan.filename + " to Downloads");
+        return;
+      }
+      await saveMp4Blob(plan.url, plan.filename, progress);
+      showBookmarkToast("Saved " + plan.filename);
+    } catch {
+      showBookmarkToast("Could not download this video.");
+    } finally {
+      studioDownloadBusy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
+  function studioDownloadButton(video) {
+    const button = el("button", {
+      class: "xvt-studio-download", type: "button", text: "Download",
+      title: "Download the highest quality MP4", "aria-label": "Download this video"
+    });
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      downloadStudioVideo(video, button);
+    });
+    return button;
   }
 
   function renderCreatorStudio() {
@@ -9599,12 +9808,6 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && document.getElementById("xvt-post-composer")) {
-        e.preventDefault();
-        e.stopPropagation();
-        closePostComposer();
-        return;
-      }
       if (e.key === "Escape" && document.getElementById("xvt-pin-menu")) {
         e.preventDefault();
         e.stopPropagation();

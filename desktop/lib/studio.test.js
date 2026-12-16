@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan };"
   )();
 }
 
@@ -154,6 +154,55 @@ test("studio profile reads followers and the screen has no invented cover number
   assert.equal((content.match(/Coming with custom covers/g) || []).length >= 1, true);
   assert.doesNotMatch("Coming with custom covers", /\d/);
   assert.doesNotMatch("Cover click-through", /—/);
+  const high = "https://video.twimg.com/ext_tw_video/1/pu/vid/720/high.mp4";
+  const low = "https://video.twimg.com/ext_tw_video/1/pu/vid/320/low.mp4";
+  const withMp4 = ownVideo("117", {
+    legacy: Object.assign({}, ownVideo("117").legacy, {
+      full_text: "Launch day at the cape this morning",
+      extended_entities: {
+        media: [{
+          type: "video",
+          media_url_https: "https://pbs.twimg.com/117.jpg",
+          video_info: {
+            duration_millis: 8000,
+            variants: [
+              { content_type: "application/x-mpegURL", url: "https://video.twimg.com/ext_tw_video/1/pl/list.m3u8" },
+              { bitrate: 256000, content_type: "video/mp4", url: low },
+              { bitrate: 2176000, content_type: "video/mp4", url: high },
+              { bitrate: 832000, content_type: "video/mp4", url: "http://video.twimg.com/insecure.mp4" }
+            ]
+          }
+        }]
+      }
+    })
+  });
+  const picked = api.studioVideoFromTweet(withMp4, "ada");
+  assert.equal(picked.downloadUrl, high);
+  assert.equal(picked.mediaKind, "mp4");
+  assert.equal(api.studioBestMp4(withMp4.legacy.extended_entities.media[0].video_info.variants).bitrate, 2176000);
+  assert.equal(api.studioDownloadFilename(picked), "2018-10-10 Launch day at the cape this.mp4");
+  assert.deepEqual(api.studioDownloadPlan(picked), {
+    ok: true,
+    url: high,
+    filename: "2018-10-10 Launch day at the cape this.mp4",
+    error: ""
+  });
+  const gif = ownVideo("118", {
+    legacy: Object.assign({}, ownVideo("118").legacy, {
+      full_text: "loop",
+      extended_entities: {
+        media: [{ type: "animated_gif", media_url_https: "https://pbs.twimg.com/118.jpg", video_info: { variants: [] } }]
+      }
+    })
+  });
+  const gifRow = api.studioVideoFromTweet(gif, "ada");
+  assert.equal(gifRow.mediaKind, "gif");
+  assert.equal(api.studioDownloadPlan(gifRow).ok, false);
+  assert.equal(api.studioDownloadPlan(gifRow).error, "This GIF has no MP4 to download.");
+  assert.equal(api.studioDownloadPlan({ text: "no file", time: 0 }).error, "This video isn't available to download.");
+  assert.equal(api.studioDownloadFilename({ time: Date.parse("2026-01-02T00:00:00Z"), text: "a/b: \"quote\" <bad> extra words stay out" }), "2026-01-02 ab quote bad extra words stay.mp4");
+  assert.match(content, /text: "Download"/);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"), /"downloads"/);
   assert.match(content, /studioTabButton\("content", "Content"\)/);
   assert.match(content, /studioTabButton\("analytics", "Analytics"\)/);
   assert.match(content, /xvtStudioPageSize/);

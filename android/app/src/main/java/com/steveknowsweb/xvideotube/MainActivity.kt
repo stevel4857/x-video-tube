@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Message
+import android.view.KeyEvent
 import android.util.Log
 import android.view.Gravity
 import android.view.View
@@ -60,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var gridLive = false
     private var gridGeneration = 0
     private var updates: UpdatePrompt? = null
+    private var composerDialog: Dialog? = null
+    private var composerWeb: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val pickComposerFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = fileCallback
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         updates?.onDestroy()
         if (shellReady) {
+            composerDialog?.dismiss()
             popups.toList().forEach { it.dialog.dismiss() }
             hideFullscreen()
             webView.destroy()
@@ -204,7 +208,7 @@ class MainActivity : ComponentActivity() {
 
     private fun wireMain(target: WebView) {
         configure(target)
-        target.addJavascriptInterface(XvtJsBridge(store), "XvtAndroid")
+        target.addJavascriptInterface(XvtJsBridge(store, this) { openPostComposer(it) }, "XvtAndroid")
         installDocumentStart(target)
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -380,6 +384,94 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         callback?.onCustomViewHidden()
+    }
+
+    fun openPostComposer(url: String) {
+        composerDialog?.dismiss()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF0F0F0F.toInt())
+            setPadding(32, 24, 24, 24)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "Post video"
+            setTextColor(0xFFF1F1F1.toInt())
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val close = TextView(this).apply {
+            text = "Close"
+            setTextColor(0xFF0F0F0F.toInt())
+            setBackgroundColor(0xFFF1F1F1.toInt())
+            textSize = 14f
+            setPadding(36, 18, 36, 18)
+            setOnClickListener { composerDialog?.dismiss() }
+        }
+        bar.addView(title)
+        bar.addView(close)
+        val web = WebView(this)
+        configure(web)
+        WebViewIdentity.acceptCookies(web)
+        var sawCompose = false
+        fun note(next: String?) {
+            if (NavigationPolicy.composerIsOpen(next)) sawCompose = true
+            else if (NavigationPolicy.composerWasSent(next, sawCompose)) composerDialog?.dismiss()
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val raw = request.url?.toString() ?: return true
+                val target = NavigationPolicy.navigationTarget(raw) ?: return true
+                if (NavigationPolicy.isBlankUrl(target)) return false
+                if (loadIntentInApp(view, raw, target)) return true
+                return when (NavigationPolicy.decideNavigation(target)) {
+                    NavigationPolicy.Decision.ALLOW -> false
+                    NavigationPolicy.Decision.EXTERNAL -> {
+                        if (NavigationPolicy.shouldOpenExternally(target, request.hasGesture(), request.isRedirect)) {
+                            openExternal(target)
+                        }
+                        true
+                    }
+                    NavigationPolicy.Decision.IGNORE -> true
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String?) {
+                note(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                note(url)
+            }
+        }
+        web.webChromeClient = shellChrome()
+        root.addView(bar)
+        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.setContentView(root)
+        dialog.setCancelable(true)
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if (web.canGoBack()) web.goBack() else dialog.dismiss()
+                true
+            } else {
+                false
+            }
+        }
+        dialog.setOnDismissListener {
+            web.destroy()
+            if (composerWeb === web) composerWeb = null
+            if (composerDialog === dialog) composerDialog = null
+        }
+        composerDialog = dialog
+        composerWeb = web
+        dialog.show()
+        web.loadUrl(url)
     }
 
     private fun openPopup(resultMsg: Message): Boolean {
