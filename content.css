@@ -318,6 +318,10 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 @media (max-width: 900px) {
   .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
+@media (max-width: 599px) {
+  .xvt-channel-lead-card { flex-wrap: wrap; }
+  .xvt-channel-lead-pin { flex: 1 1 100%; }
+}
 @media (max-width: 1199px) {
   .xvt-topbar {
     flex-wrap: wrap;
@@ -919,26 +923,36 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-tip-link:hover { background: #3a3a3a; }
 
 /* ======================= v1.5: Pinned Channels ======================= */
-.xvt-channel-switch {
-  flex: 0 0 auto;
+.xvt-channel-lead { margin-bottom: 28px; }
+.xvt-channel-lead[hidden] { display: none !important; }
+.xvt-channel-lead-card {
   display: flex;
-  flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
-  overflow-x: auto;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--xvt-border);
-  background: var(--xvt-bg);
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  padding: 14px;
+  border-radius: 12px;
+  background: #1a1a1a;
+  border: 1px solid var(--xvt-border);
 }
-.xvt-channel-switch[hidden] { display: none !important; }
-.xvt-channel-switch::-webkit-scrollbar { display: none; }
-.xvt-channel-switch-btn {
+.xvt-channel-lead-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
   flex: 0 0 auto;
-  min-height: 44px;
+  background: #333;
 }
+.xvt-channel-lead-copy { min-width: 0; flex: 1 1 auto; }
+.xvt-channel-lead-name,
+.xvt-channel-lead-handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xvt-channel-lead-name { font-size: 16px; font-weight: 700; color: #f1f1f1; }
+.xvt-channel-lead-handle { margin-top: 2px; color: #aaa; font-size: 14px; }
+.xvt-channel-lead-pin { flex: 0 0 auto; min-height: 44px; }
 .xvt-channel-matches {
   flex: 0 0 auto;
   display: flex;

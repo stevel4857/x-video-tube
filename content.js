@@ -1872,8 +1872,8 @@
     return out;
   }
 
-  // From is the account's own videos. Mentions is other people's videos that
-  // name the account or link to it, without the account's own posts.
+  // An @handle search is one list: the channel and its newest video first,
+  // then other people's videos that name the account or link to it.
   function channelViewQueries(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     return {
@@ -1895,6 +1895,50 @@
       return { show: true, mode: "mentions", handle: mention[1] };
     }
     return { show: false, mode: "", handle: "" };
+  }
+
+  function channelProfileFromBody(body) {
+    const base = studioProfileFromBody(body);
+    const result = body && body.data && body.data.user && body.data.user.result;
+    const user = result && (result.legacy || result.core || result.rest_id) ? result : (result && result.result) || null;
+    const legacy = user && user.legacy || {};
+    const avatar = user && ((user.avatar && user.avatar.image_url) || legacy.profile_image_url_https) || "";
+    return {
+      userId: base.userId,
+      handle: base.handle,
+      name: base.name,
+      avatar: /^https:\/\//i.test(String(avatar)) ? String(avatar).slice(0, 500) : ""
+    };
+  }
+
+  // The first result is the account itself. The second is its newest video.
+  function channelLeadPlan(profile, videos) {
+    const handle = String(profile && profile.handle || "").replace(/^@+/, "").trim();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { show: false, channel: null, video: null };
+    const list = (Array.isArray(videos) ? videos : []).filter((video) => video && video.id);
+    list.sort((a, b) => (b.time || 0) - (a.time || 0));
+    const newest = list[0] || null;
+    const avatar = String(profile.avatar || "");
+    return {
+      show: true,
+      channel: {
+        handle,
+        name: String(profile.name || "").replace(/\s+/g, " ").trim(),
+        avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
+      },
+      video: newest ? {
+        id: String(newest.id),
+        url: newest.url || "",
+        handle: newest.handle || ("@" + handle),
+        name: newest.name || profile.name || "",
+        caption: String(newest.caption || newest.text || ""),
+        poster: newest.poster || "",
+        avatar: newest.avatar || "",
+        duration: newest.duration || "",
+        views: newest.views,
+        likes: newest.likes
+      } : null
+    };
   }
 
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
@@ -1992,8 +2036,12 @@
   // v1.5 pinned channels
   let pinnedChannels = [];
   let pinnedBar, pinnedList, channelPinBtn;
-  let channelMatchBar, channelMatchList, channelSwitch;
+  let channelMatchBar, channelMatchList, channelLead;
   let channelMatchToken = 0;
+  let channelLeadToken = 0;
+  let channelLeadKey = "";
+  let channelLeadProfile = null;
+  let channelLeadVideo = null;
   // v1.5 queue / autoplay
   let watchQueue = [];
   let watchIndex = -1;
@@ -2382,7 +2430,6 @@
       pinAddBtn,
       channelPinBtn
     ]);
-    channelSwitch = el("div", { class: "xvt-channel-switch", hidden: "", role: "group", "aria-label": "Whose videos" });
     channelMatchList = el("div", { class: "xvt-channel-match-list" });
     channelMatchBar = el("div", { class: "xvt-channel-matches", hidden: "", "aria-label": "Matching people" }, [
       el("span", { class: "xvt-pinned-label", text: "People:" }),
@@ -2505,9 +2552,10 @@
     loadMoreStatus = el("div", { class: "xvt-status", "aria-live": "polite" });
 
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
-    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
+    channelLead = el("div", { class: "xvt-channel-lead", hidden: "", "aria-label": "This channel" });
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelSwitch, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -3011,7 +3059,7 @@
       return;
     }
     if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
-    if (emptyMsg) emptyMsg.hidden = items.size > 0;
+    if (emptyMsg) emptyMsg.hidden = items.size > 0 || !!(channelLead && !channelLead.hidden);
   }
 
   let featured, featuredKey = "", featuredDirty = true;
@@ -3073,7 +3121,15 @@
       renderedIds.add(item.id);
     }
     updateCount();
-    if (featuredDirty) updateFeatured();
+    paintChannelLead();
+    placeLeadVideo();
+    if (channelLead && !channelLead.hidden) {
+      if (featured) {
+        featured.hidden = true;
+        featured.replaceChildren();
+        featuredKey = "";
+      }
+    } else if (featuredDirty) updateFeatured();
     maybeAutoTranslate();
   }
 
@@ -3161,8 +3217,9 @@
       theaterFrom = null;
       applyVisibility();
     }
-    if (opts && opts.fromSearch && searchField) searchField.value = "@" + clean;
-    openChannelView(clean, "from", opts);
+    // A search for this person opens one list: their channel first, then
+    // videos other people posted. Opening a video's author stays on their own videos.
+    openChannelView(clean, opts && opts.fromSearch ? "mentions" : "from", opts);
   }
 
   function openChannelView(handle, mode, opts) {
@@ -3175,33 +3232,122 @@
     navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + feed, "href");
   }
 
-  function renderChannelSwitch() {
-    if (!channelSwitch) return;
+  async function loadChannelLead(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    let profile = { handle: clean, name: "", avatar: "", userId: "" };
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    let res = null;
+    try {
+      res = await gql("UserByScreenName", { screen_name: clean, withSafetyModeUserFields: true }, "GET");
+    } catch { res = null; }
+    const parsed = channelProfileFromBody(res && res.body);
+    if (parsed.userId && parsed.handle && parsed.handle.toLowerCase() === clean.toLowerCase()) profile = parsed;
+    let videos = [];
+    if (profile.userId) {
+      const variables = {
+        userId: profile.userId,
+        count: 20,
+        includePromotedContent: false,
+        withVoice: true,
+        withV2Timeline: true
+      };
+      let media = null;
+      try { media = await gql("UserMedia", variables, "GET"); } catch { media = null; }
+      if (media && (media.httpStatus === 404 || media.httpStatus === 422)) {
+        try { media = await gql("UserTweets", variables, "GET"); } catch { media = null; }
+      }
+      if (media && media.body) videos = studioVideosFromTimeline(media.body, profile.handle || clean);
+    }
+    return channelLeadPlan(profile, videos);
+  }
+
+  async function refreshChannelLead() {
+    const token = ++channelLeadToken;
     const plan = channelViewPlan(searchQueryFromLocation());
-    channelSwitch.replaceChildren();
-    if (!plan.show) {
-      channelSwitch.hidden = true;
+    if (!plan.show || plan.mode !== "mentions") {
+      channelLeadProfile = null;
+      channelLeadVideo = null;
+      paintChannelLead();
       return;
     }
-    const at = "@" + plan.handle;
-    const make = (mode, label) => {
-      const on = plan.mode === mode;
-      const btn = el("button", {
-        class: "xvt-chip xvt-channel-switch-btn" + (on ? " xvt-chip-active" : ""),
-        type: "button",
-        text: label,
-        "aria-pressed": on ? "true" : "false"
-      });
-      btn.addEventListener("click", () => {
-        if (!on) openChannelView(plan.handle, mode, { fromSearch: true });
-      });
-      return btn;
-    };
-    channelSwitch.append(
-      make("from", "From " + at),
-      make("mentions", "Mentions " + at)
-    );
-    channelSwitch.hidden = false;
+    if (searchField && !String(searchField.value || "").trim()) searchField.value = "@" + plan.handle;
+    const loaded = await loadChannelLead(plan.handle);
+    if (token !== channelLeadToken) return;
+    channelLeadProfile = loaded.channel;
+    channelLeadVideo = loaded.video;
+    paintChannelLead();
+  }
+
+  function paintChannelLead() {
+    if (!channelLead) return;
+    const live = !savedFilter && !xFolderView;
+    const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideo ? [channelLeadVideo] : []) : { show: false, channel: null, video: null };
+    const pinned = !!(plan.show && plan.channel && isPinned(plan.channel.handle));
+    const key = plan.show && plan.channel
+      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, plan.video && plan.video.id || "", pinned ? "1" : "0"].join("|")
+      : "";
+    if (key === channelLeadKey && (key || channelLead.hidden)) return;
+    channelLeadKey = key;
+    channelLead.replaceChildren();
+    if (!plan.show || !plan.channel) {
+      channelLead.hidden = true;
+      return;
+    }
+    const channel = plan.channel;
+    const pin = el("button", {
+      class: "xvt-btn xvt-pin-toggle xvt-channel-lead-pin" + (pinned ? " xvt-pinned-on" : ""),
+      type: "button",
+      text: pinned ? "Pinned ✓" : "Pin @" + channel.handle,
+      title: pinned ? "Unpin @" + channel.handle : "Pin @" + channel.handle + "'s channel",
+      "aria-pressed": pinned ? "true" : "false"
+    });
+    pin.addEventListener("click", () => {
+      togglePin(channel.handle, { name: channel.name, avatar: channel.avatar });
+    });
+    const avatar = el("img", { class: "xvt-channel-lead-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (channel.avatar) avatar.src = channel.avatar;
+    else avatar.hidden = true;
+    const shownName = channel.name && channel.name.toLowerCase() !== channel.handle.toLowerCase() ? channel.name : "";
+    channelLead.append(el("div", { class: "xvt-channel-lead-card" }, [
+      avatar,
+      el("div", { class: "xvt-channel-lead-copy" }, [
+        shownName ? el("div", { class: "xvt-channel-lead-name", text: shownName }) : null,
+        el("div", { class: "xvt-channel-lead-handle", text: "@" + channel.handle })
+      ]),
+      pin
+    ]));
+    channelLead.hidden = false;
+    if (featured) {
+      featured.hidden = true;
+      featured.replaceChildren();
+      featuredKey = "";
+    }
+    if (emptyMsg) emptyMsg.hidden = true;
+    placeLeadVideo();
+  }
+
+  function placeLeadVideo() {
+    if (!grid) return;
+    const show = channelLead && !channelLead.hidden && channelLeadVideo && !savedFilter && !xFolderView;
+    const existing = grid.querySelector(":scope > .xvt-lead-video");
+    if (!show) {
+      if (existing) {
+        renderedIds.delete(existing.dataset.xvtId);
+        existing.remove();
+      }
+      return;
+    }
+    const id = String(channelLeadVideo.id);
+    if (existing && existing.dataset.xvtId === id) {
+      if (grid.firstElementChild !== existing) grid.prepend(existing);
+      renderedIds.add(id);
+      return;
+    }
+    if (existing) existing.remove();
+    const card = buildCard(channelLeadVideo, "LATEST");
+    card.classList.add("xvt-lead-video");
+    grid.prepend(card);
+    renderedIds.add(id);
   }
 
   async function lookupScreenName(handle) {
@@ -3306,7 +3452,7 @@
   async function refreshChannelMatches() {
     const token = ++channelMatchToken;
     const query = searchQueryFromLocation();
-    renderChannelSwitch();
+    refreshChannelLead();
     const plan = videoSearchPlan(query);
     if (!query || plan.kind === "channel" || channelViewPlan(query).show) {
       renderChannelMatchBar([]);
@@ -3329,7 +3475,7 @@
       thumbImg,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
       dur,
-      badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" ? " xvt-feature-badge-recent" : ""), text: badge }) : null
+      badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" || badge === "LATEST" ? " xvt-feature-badge-recent" : ""), text: badge }) : null
     ]);
 
     const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -3685,6 +3831,7 @@
     chrome.storage.local.set({ xvtPinnedChannels: pinnedChannels });
     renderPinnedBar();
     updateWatchPinBtn();
+    paintChannelLead();
   }
 
   function pinChannel(info) {
@@ -4379,7 +4526,7 @@
       el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "X Video Tube Help" }), closeBtn]),
       el("div", { class: "xvt-help-body" }, [
         el("h3", { class: "xvt-help-section", text: "Search Tips" }),
-        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle opens that person's videos. Click an example to try it:" }),
+        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle puts that channel first, with a pin, then videos other people posted about them. Click an example to try it:" }),
         searchList,
         el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
         tips
@@ -4951,6 +5098,7 @@
   }
 
   function renderSavedView() {
+    paintChannelLead();
     if (!grid || !savedFilter) return;
     const videos = videosForFilter(library, savedFilter);
     const sig = savedFilter + "\n" + videos.map((v) => [v.id, v.poster, v.caption, v.duration, categoryIdsForVideo(library, v.id).join(".")].join("|")).join("\n");
@@ -5404,6 +5552,7 @@
   }
 
   function renderXFolderGrid() {
+    paintChannelLead();
     if (!grid) return;
     const sig = xFolderView + ":" + xFolderId + "\n" + xFolderVideos.map((v) => v.id).join(",");
     updateCount();
@@ -8387,6 +8536,7 @@
         pinnedChannels = normalizePinned(changes.xvtPinnedChannels.newValue);
         renderPinnedBar();
         updateWatchPinBtn();
+        paintChannelLead();
       }
       if (area === "local" && changes.xvtAutoplay && !playAll) {
         autoplay = changes.xvtAutoplay.newValue !== false;
