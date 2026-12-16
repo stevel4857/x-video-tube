@@ -376,4 +376,25 @@ html.xvt-theater #xvt-toast {
   .xvt-pinned-bar {
     flex-wrap: nowrap;
   }
+  /* Beats .xvt-topbar .xvt-btn padding so the short X stays in the middle. */
+  .xvt-topbar .xvt-search-row .xvt-normal-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    max-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    line-height: 1;
+    border-radius: 22px;
+  }
+  .xvt-topbar .xvt-search-row .xvt-normal-x .xvt-normal-x-label { display: none; }
+  .xvt-topbar .xvt-search-row .xvt-normal-x .xvt-normal-x-short {
+    display: block;
+    line-height: 1;
+    padding: 0;
+  }
 }
