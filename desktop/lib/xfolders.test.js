@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -705,8 +705,19 @@ test("an @handle search opens that channel and keywords stay video searches", ()
     ]
   });
   assert.deepEqual(people, [{ handle: "RealAlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" }]);
+  const view = api.channelViewQueries("RealAlexJones");
+  assert.equal(view.from, "from:RealAlexJones filter:native_video");
+  assert.match(view.mentions, /@RealAlexJones/);
+  assert.match(view.mentions, /-from:RealAlexJones/);
+  assert.match(view.mentions, /url:x\.com\/RealAlexJones/);
+  assert.deepEqual(api.channelViewPlan(view.from), { show: true, mode: "from", handle: "RealAlexJones" });
+  assert.deepEqual(api.channelViewPlan(view.mentions), { show: true, mode: "mentions", handle: "RealAlexJones" });
+  assert.equal(api.channelViewPlan("AI film filter:native_video").show, false);
+  assert.equal(api.videoSearchPlan(view.mentions).kind, "videos");
+  assert.match(content, /"From " \+ at/);
+  assert.match(content, /"Mentions " \+ at/);
   assert.match(content, /submitVideoSearch\(searchInput\.value\)/);
-  assert.match(content, /from:\$\{clean\} filter:native_video/);
+  assert.match(content, /openChannelView\(clean, "from", opts\)/);
   assert.match(content, /text: "People:"/);
 });
 

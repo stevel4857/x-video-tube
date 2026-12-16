@@ -919,6 +919,26 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-tip-link:hover { background: #3a3a3a; }
 
 /* ======================= v1.5: Pinned Channels ======================= */
+.xvt-channel-switch {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--xvt-border);
+  background: var(--xvt-bg);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.xvt-channel-switch[hidden] { display: none !important; }
+.xvt-channel-switch::-webkit-scrollbar { display: none; }
+.xvt-channel-switch-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+}
 .xvt-channel-matches {
   flex: 0 0 auto;
   display: flex;

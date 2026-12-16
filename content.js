@@ -1872,6 +1872,29 @@
     return out;
   }
 
+  // From is the account's own videos. Mentions is other people's videos that
+  // name the account or link to it, without the account's own posts.
+  function channelViewQueries(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    return {
+      from: "from:" + clean + " filter:native_video",
+      mentions: "(@" + clean + " OR url:x.com/" + clean + " OR url:twitter.com/" + clean + ") -from:" + clean + " filter:native_video"
+    };
+  }
+
+  function channelViewPlan(raw) {
+    const text = String(raw || "").replace(/\s+/g, " ").trim();
+    const stripped = text.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    const from = stripped.match(/^from:@?([A-Za-z0-9_]{1,15})$/i);
+    if (from) return { show: true, mode: "from", handle: from[1] };
+    const mention = stripped.match(/^\(@([A-Za-z0-9_]{1,15})\b/i);
+    const excluded = stripped.match(/-from:@?([A-Za-z0-9_]{1,15})\b/i);
+    if (mention && excluded && mention[1].toLowerCase() === excluded[1].toLowerCase() && /url:x\.com\//i.test(stripped)) {
+      return { show: true, mode: "mentions", handle: mention[1] };
+    }
+    return { show: false, mode: "", handle: "" };
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -1967,7 +1990,7 @@
   // v1.5 pinned channels
   let pinnedChannels = [];
   let pinnedBar, pinnedList, channelPinBtn;
-  let channelMatchBar, channelMatchList;
+  let channelMatchBar, channelMatchList, channelSwitch;
   let channelMatchToken = 0;
   // v1.5 queue / autoplay
   let watchQueue = [];
@@ -2357,6 +2380,7 @@
       pinAddBtn,
       channelPinBtn
     ]);
+    channelSwitch = el("div", { class: "xvt-channel-switch", hidden: "", role: "group", "aria-label": "Whose videos" });
     channelMatchList = el("div", { class: "xvt-channel-match-list" });
     channelMatchBar = el("div", { class: "xvt-channel-matches", hidden: "", "aria-label": "Matching people" }, [
       el("span", { class: "xvt-pinned-label", text: "People:" }),
@@ -2481,7 +2505,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelSwitch, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -3136,8 +3160,45 @@
       applyVisibility();
     }
     if (opts && opts.fromSearch && searchField) searchField.value = "@" + clean;
-    const q = `from:${clean} filter:native_video`;
-    navigateApp(`https://x.com/search?q=${encodeURIComponent(q)}&f=live`, "href");
+    openChannelView(clean, "from", opts);
+  }
+
+  function openChannelView(handle, mode, opts) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(clean)) return;
+    if (opts && opts.fromSearch && searchField) searchField.value = "@" + clean;
+    const queries = channelViewQueries(clean);
+    const q = mode === "mentions" ? queries.mentions : queries.from;
+    navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=live", "href");
+  }
+
+  function renderChannelSwitch() {
+    if (!channelSwitch) return;
+    const plan = channelViewPlan(searchQueryFromLocation());
+    channelSwitch.replaceChildren();
+    if (!plan.show) {
+      channelSwitch.hidden = true;
+      return;
+    }
+    const at = "@" + plan.handle;
+    const make = (mode, label) => {
+      const on = plan.mode === mode;
+      const btn = el("button", {
+        class: "xvt-chip xvt-channel-switch-btn" + (on ? " xvt-chip-active" : ""),
+        type: "button",
+        text: label,
+        "aria-pressed": on ? "true" : "false"
+      });
+      btn.addEventListener("click", () => {
+        if (!on) openChannelView(plan.handle, mode, { fromSearch: true });
+      });
+      return btn;
+    };
+    channelSwitch.append(
+      make("from", "From " + at),
+      make("mentions", "Mentions " + at)
+    );
+    channelSwitch.hidden = false;
   }
 
   async function lookupScreenName(handle) {
@@ -3242,8 +3303,9 @@
   async function refreshChannelMatches() {
     const token = ++channelMatchToken;
     const query = searchQueryFromLocation();
+    renderChannelSwitch();
     const plan = videoSearchPlan(query);
-    if (!query || plan.kind === "channel") {
+    if (!query || plan.kind === "channel" || channelViewPlan(query).show) {
       renderChannelMatchBar([]);
       return;
     }
