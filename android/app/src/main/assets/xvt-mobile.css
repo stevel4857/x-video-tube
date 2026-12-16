@@ -230,6 +230,7 @@ html.xvt-theater #xvt-theater-bar {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px 0;
   }
+  .xvt-channel-lead { margin-bottom: 18px; }
   .xvt-featured {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
