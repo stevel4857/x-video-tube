@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedPanelGroups, pinnedPlace, pinnedInsert, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedPanelGroups, pinnedPlace, pinnedInsert, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, postComposerUrl, postComposerStillOpen, postComposerFinished, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -675,7 +675,19 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /\.xvt-normal-x-label \{ display: none; \}/);
   const mobileCss = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
   assert.match(mobileCss, /\.xvt-topbar \.xvt-search-row \.xvt-normal-x \{[^}]*padding:\s*0/);
-  assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
+  assert.match(content, /\[searchForm, postBtn, normalBtn, gridMenuBtn\]/);
+  assert.equal(api.postComposerUrl(), "https://x.com/compose/post");
+  assert.equal(api.postComposerStillOpen("https://x.com/compose/post"), true);
+  assert.equal(api.postComposerStillOpen("https://twitter.com/compose/post/"), true);
+  assert.equal(api.postComposerStillOpen("https://x.com/home"), false);
+  assert.equal(api.postComposerStillOpen("https://x.com/nasa/status/99"), false);
+  assert.equal(api.postComposerStillOpen("https://evil.test/compose/post"), false);
+  assert.equal(api.postComposerFinished("about:blank"), false);
+  assert.equal(api.postComposerFinished("https://x.com/compose/post"), false);
+  assert.equal(api.postComposerFinished("https://x.com/nasa/status/99"), true);
+  assert.match(content, /text: "\+ Post video"/);
+  assert.match(content, /src: postComposerUrl\(\)/);
+  assert.match(css, /\.xvt-post-long \{ display: none; \}/);
 });
 
 test("an @handle search opens that channel and keywords stay video searches", () => {

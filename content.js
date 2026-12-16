@@ -2288,6 +2288,26 @@
     };
   }
 
+  function postComposerUrl() {
+    return "https://x.com/compose/post";
+  }
+
+  function postComposerStillOpen(url) {
+    let parsed;
+    try { parsed = new URL(String(url || ""), "https://x.com"); } catch { return false; }
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (host !== "x.com" && host !== "twitter.com") return false;
+    const path = parsed.pathname || "/";
+    return path === "/compose" || path.indexOf("/compose/") === 0;
+  }
+
+  function postComposerFinished(url) {
+    const text = String(url || "").trim();
+    if (!text || text === "about:blank") return false;
+    return !postComposerStillOpen(text);
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -2718,6 +2738,14 @@
       el("span", { class: "xvt-normal-x-short", text: "X", "aria-hidden": "true" })
     ]);
     normalBtn.addEventListener("click", () => setEnabled(false));
+    const postBtn = el("button", {
+      class: "xvt-btn xvt-post-video", type: "button",
+      title: "Post a video with X's composer", "aria-label": "Post video"
+    }, [
+      el("span", { class: "xvt-post-long", text: "+ Post video" }),
+      el("span", { class: "xvt-post-short", text: "Post", "aria-hidden": "true" })
+    ]);
+    postBtn.addEventListener("click", () => openPostComposer());
 
     const pills = el("div", { class: "xvt-pills" }, [
       pill("Following", () => goHomeTab("Following")),
@@ -2747,7 +2775,7 @@
     ]);
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
-      el("div", { class: "xvt-search-row" }, [searchForm, normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -4271,12 +4299,68 @@
     try { if (window.__xvtReleaseAppCover) window.__xvtReleaseAppCover(); } catch { /* ignore */ }
   }
 
+  let postComposer = null;
+  let postComposerTimer = null;
+
+  function closePostComposer() {
+    if (postComposerTimer) {
+      clearInterval(postComposerTimer);
+      postComposerTimer = null;
+    }
+    if (postComposer) {
+      postComposer.remove();
+      postComposer = null;
+    }
+  }
+
+  function openPostComposer() {
+    closeAppMenu();
+    closeSavedPanel();
+    closePostComposer();
+    const closeBtn = el("button", {
+      class: "xvt-btn", type: "button", text: "Close", "aria-label": "Close composer"
+    });
+    const frame = el("iframe", {
+      class: "xvt-post-frame",
+      title: "Post a video on X",
+      src: postComposerUrl(),
+      referrerpolicy: "origin"
+    });
+    const dialog = el("div", {
+      class: "xvt-post-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Post video"
+    }, [
+      el("div", { class: "xvt-post-head" }, [
+        el("span", { class: "xvt-post-title", text: "Post video" }),
+        closeBtn
+      ]),
+      frame
+    ]);
+    const backdrop = el("div", { id: "xvt-post-composer", class: "xvt-post-backdrop" }, [dialog]);
+    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closePostComposer(); });
+    dialog.addEventListener("click", (e) => e.stopPropagation());
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closePostComposer(); });
+    document.documentElement.append(backdrop);
+    postComposer = backdrop;
+    closeBtn.focus();
+    let sawComposer = false;
+    postComposerTimer = setInterval(() => {
+      if (!postComposer || !frame.isConnected) return;
+      let href = "";
+      try { href = frame.contentWindow && frame.contentWindow.location.href; } catch { return; }
+      if (postComposerStillOpen(href)) {
+        sawComposer = true;
+        return;
+      }
+      if (sawComposer && postComposerFinished(href)) closePostComposer();
+    }, 400);
+  }
+
   function setEnabled(value, persist = true) {
     closeAppMenu();
     closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); }
+    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); closePostComposer(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -9515,6 +9599,12 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.getElementById("xvt-post-composer")) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePostComposer();
+        return;
+      }
       if (e.key === "Escape" && document.getElementById("xvt-pin-menu")) {
         e.preventDefault();
         e.stopPropagation();
