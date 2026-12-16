@@ -1911,13 +1911,78 @@
     };
   }
 
-  // The first result is the account itself. The second is its newest video.
+  // Flags the media timeline accepts. The small set used for bookmarks is not
+  // enough here: X answers UserMedia with "features cannot be null" and an
+  // empty body, so the channel card appears and the account's videos do not.
+  function channelTimelineFeatures() {
+    return {
+      rweb_video_screen_enabled: false,
+      rweb_cashtags_enabled: true,
+      profile_label_improvements_pcf_label_in_post_enabled: true,
+      responsive_web_profile_redirect_enabled: true,
+      rweb_tipjar_consumption_enabled: false,
+      verified_phone_label_enabled: false,
+      creator_subscriptions_tweet_preview_api_enabled: true,
+      responsive_web_graphql_timeline_navigation_enabled: true,
+      premium_content_api_read_enabled: false,
+      communities_web_enable_tweet_community_results_fetch: true,
+      c9s_tweet_anatomy_moderator_badge_enabled: true,
+      responsive_web_grok_analyze_button_fetch_trends_enabled: false,
+      responsive_web_grok_analyze_post_followups_enabled: true,
+      rweb_cashtags_composer_attachment_enabled: true,
+      responsive_web_jetfuel_frame: true,
+      responsive_web_grok_share_attachment_enabled: true,
+      responsive_web_grok_annotations_enabled: true,
+      articles_preview_enabled: true,
+      responsive_web_edit_tweet_api_enabled: true,
+      rweb_conversational_replies_downvote_enabled: false,
+      graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+      view_counts_everywhere_api_enabled: true,
+      longform_notetweets_consumption_enabled: true,
+      responsive_web_twitter_article_tweet_consumption_enabled: true,
+      content_disclosure_indicator_enabled: true,
+      content_disclosure_ai_generated_indicator_enabled: true,
+      responsive_web_grok_show_grok_translated_post: true,
+      responsive_web_grok_analysis_button_from_backend: true,
+      post_ctas_fetch_enabled: false,
+      freedom_of_speech_not_reach_fetch_enabled: true,
+      standardized_nudges_misinfo: true,
+      tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
+      longform_notetweets_rich_text_read_enabled: true,
+      longform_notetweets_inline_media_enabled: false,
+      responsive_web_grok_image_annotation_enabled: true,
+      responsive_web_grok_imagine_annotation_enabled: true,
+      responsive_web_grok_community_note_auto_translation_is_enabled: true,
+      responsive_web_enhance_cards_enabled: false
+    };
+  }
+
+  function missingFeatureNames(body) {
+    const errors = body && Array.isArray(body.errors) ? body.errors : [];
+    const names = [];
+    for (const err of errors) {
+      const msg = String(err && err.message || "");
+      const match = msg.match(/features cannot be null:\s*([A-Za-z0-9_,\s-]+)/i);
+      if (!match) continue;
+      for (const part of match[1].split(",")) {
+        const name = part.trim();
+        if (/^[A-Za-z0-9_]+$/.test(name) && names.indexOf(name) === -1) names.push(name);
+      }
+    }
+    return names;
+  }
+
+  function channelVideoStamp(video) {
+    if (video && video.time) return video.time;
+    return snowflakeMs(video && video.id);
+  }
+
+  // The channel card, then that account's two newest videos.
   function channelLeadPlan(profile, videos) {
     const handle = String(profile && profile.handle || "").replace(/^@+/, "").trim();
-    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { show: false, channel: null, video: null };
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { show: false, channel: null, videos: [] };
     const list = (Array.isArray(videos) ? videos : []).filter((video) => video && video.id);
-    list.sort((a, b) => (b.time || 0) - (a.time || 0));
-    const newest = list[0] || null;
+    list.sort((a, b) => channelVideoStamp(b) - channelVideoStamp(a));
     const avatar = String(profile.avatar || "");
     return {
       show: true,
@@ -1926,19 +1991,225 @@
         name: String(profile.name || "").replace(/\s+/g, " ").trim(),
         avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
       },
-      video: newest ? {
-        id: String(newest.id),
-        url: newest.url || "",
-        handle: newest.handle || ("@" + handle),
-        name: newest.name || profile.name || "",
-        caption: String(newest.caption || newest.text || ""),
-        poster: newest.poster || "",
-        avatar: newest.avatar || "",
-        duration: newest.duration || "",
-        views: newest.views,
-        likes: newest.likes
-      } : null
+      videos: list.slice(0, 2).map((video) => ({
+        id: String(video.id),
+        url: video.url || "",
+        handle: video.handle || ("@" + handle),
+        name: video.name || profile.name || "",
+        caption: String(video.caption || video.text || ""),
+        poster: video.poster || "",
+        avatar: video.avatar || "",
+        duration: video.duration || "",
+        views: video.views,
+        likes: video.likes
+      }))
     };
+  }
+
+  // People search uses the display name ("Alex Jones"), not the typed handle.
+  function channelSuggestionTerm(profile) {
+    const handle = String(profile && profile.handle || "").replace(/^@+/, "").trim();
+    const name = String(profile && profile.name || "").replace(/\s+/g, " ").trim();
+    if (name && name.toLowerCase() !== handle.toLowerCase()) return name;
+    return handle;
+  }
+
+  // No videos, or only one, is too thin. Suggest other accounts from that name.
+  function channelSuggestionPlan(profile, ownVideos, people) {
+    const own = (Array.isArray(ownVideos) ? ownVideos : []).filter((video) => video && video.id);
+    if (own.length >= 2) return [];
+    const self = String(profile && profile.handle || "").replace(/^@+/, "").trim().toLowerCase();
+    const out = [];
+    const seen = new Set();
+    for (const person of Array.isArray(people) ? people : []) {
+      const handle = String(person && person.handle || "").replace(/^@+/, "").trim();
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) continue;
+      const key = handle.toLowerCase();
+      if (key === self || seen.has(key)) continue;
+      seen.add(key);
+      const avatar = String(person && person.avatar || "");
+      out.push({
+        handle,
+        name: String(person && person.name || "").replace(/\s+/g, " ").trim(),
+        avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
+      });
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
+  // The bar stays one row. Phone shows fewer chips than a desktop window.
+  function pinnedBarLimit(width) {
+    const w = Number(width);
+    if (Number.isFinite(w) && w > 0 && w < 600) return 2;
+    if (Number.isFinite(w) && w > 0 && w < 1024) return 3;
+    if (Number.isFinite(w) && w > 0 && w < 1280) return 5;
+    return 6;
+  }
+
+  function pinnedBarSlice(channels, limit) {
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle);
+    const n = Math.max(0, Math.floor(Number(limit) || 0));
+    return {
+      shown: list.slice(0, n),
+      more: list.length > n,
+      hidden: Math.max(0, list.length - n)
+    };
+  }
+
+  function pinnedSearchPlan(channels, query) {
+    const q = String(query || "").replace(/^@+/, "").trim().toLowerCase();
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle);
+    if (!q) return list.slice();
+    return list.filter((channel) => {
+      const handle = String(channel.handle || "").toLowerCase();
+      const name = String(channel.name || "").toLowerCase();
+      return handle.indexOf(q) !== -1 || name.indexOf(q) !== -1;
+    });
+  }
+
+  function pinnedMove(channels, fromHandle, toHandle) {
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle).map((channel) => ({
+      handle: channel.handle,
+      name: channel.name || "",
+      avatar: channel.avatar || ""
+    }));
+    const fromKey = String(fromHandle || "").replace(/^@+/, "").toLowerCase();
+    const toKey = String(toHandle || "").replace(/^@+/, "").toLowerCase();
+    const from = list.findIndex((channel) => channel.handle.toLowerCase() === fromKey);
+    const to = list.findIndex((channel) => channel.handle.toLowerCase() === toKey);
+    if (from < 0 || to < 0 || from === to) return list;
+    const [item] = list.splice(from, 1);
+    list.splice(to, 0, item);
+    return list;
+  }
+
+  function unpinChannelConfirm(channel) {
+    const handle = String(channel && channel.handle || "").replace(/^@+/, "").trim();
+    return {
+      title: handle ? "Unpin @" + handle + "?" : "Unpin this channel?",
+      detail: "It leaves your pinned channels. You can pin it again later.",
+      confirm: "Unpin",
+      cancel: "Cancel"
+    };
+  }
+
+  const LINK_RESERVED = {
+    home: 1, explore: 1, notifications: 1, messages: 1, i: 1, search: 1,
+    settings: 1, compose: 1, intent: 1, share: 1, hashtag: 1, login: 1, signup: 1
+  };
+
+  function displayUrlToHref(text) {
+    const clean = String(text || "").trim();
+    if (!clean || /[…\u2026]|\.\.\./.test(clean)) return "";
+    if (/^https?:\/\//i.test(clean) && !/^https?:\/\/t\.co\//i.test(clean)) return clean;
+    if (/^[\w.-]+\.[A-Za-z]{2,}([\/?#][^\s]*)?$/.test(clean)) return "https://" + clean;
+    return "";
+  }
+
+  // Prefer X's expanded_url, then a full display_url, and only then t.co.
+  function linkPlan(href, label, title) {
+    const raw = String(href || "").trim();
+    const shown = String(label || "").replace(/\s+/g, " ").trim();
+    const titled = String(title || "").trim();
+    if (/^javascript:/i.test(raw) || /^data:/i.test(raw)) return { kind: "text", text: shown || raw };
+    let path = raw;
+    try {
+      if (/^https?:/i.test(raw)) {
+        const url = new URL(raw);
+        if (/^(?:www\.)?(?:x|twitter)\.com$/i.test(url.hostname)) path = url.pathname;
+      }
+    } catch { /* keep the raw href */ }
+    const hash = path.match(/^\/hashtag\/([^/?#]+)/i);
+    if (hash) {
+      let tag = hash[1];
+      try { tag = decodeURIComponent(tag); } catch { /* keep the raw tag */ }
+      tag = tag.replace(/[^\w]/g, "");
+      if (tag) return { kind: "hashtag", tag: tag, text: shown || "#" + tag };
+    }
+    const mention = path.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+    if (mention && !LINK_RESERVED[mention[1].toLowerCase()]) {
+      return { kind: "mention", handle: mention[1], text: shown || "@" + mention[1] };
+    }
+    if (/^https?:\/\//i.test(raw)) {
+      const expanded = /^https?:\/\//i.test(titled) && !/^https?:\/\/t\.co\//i.test(titled) ? titled : "";
+      const displayed = displayUrlToHref(shown);
+      const url = /^https?:\/\/t\.co\//i.test(raw) ? (expanded || displayed || raw) : raw;
+      return { kind: "url", url: url, text: shown || url };
+    }
+    return { kind: "text", text: shown || raw };
+  }
+
+  function linkifyPlain(text) {
+    const src = String(text || "");
+    const re = /https?:\/\/[^\s]+|[@#][A-Za-z0-9_]{1,50}/g;
+    const parts = [];
+    let last = 0;
+    let match;
+    while ((match = re.exec(src))) {
+      if (match.index > last) parts.push({ kind: "text", text: src.slice(last, match.index) });
+      const token = match[0].replace(/[),.;!?]+$/, "");
+      const trail = match[0].slice(token.length);
+      if (/^https?:\/\//i.test(token)) parts.push({ kind: "url", url: token, text: token });
+      else if (token.charAt(0) === "@" && token.length > 1 && token.length <= 16) {
+        parts.push({ kind: "mention", handle: token.slice(1), text: token });
+      } else if (token.charAt(0) === "#" && token.length > 1) {
+        parts.push({ kind: "hashtag", tag: token.slice(1), text: token });
+      } else parts.push({ kind: "text", text: match[0] });
+      if (trail && token !== match[0]) parts.push({ kind: "text", text: trail });
+      last = match.index + match[0].length;
+    }
+    if (last < src.length) parts.push({ kind: "text", text: src.slice(last) });
+    return parts;
+  }
+
+  // indices come from X's entities. expanded_url wins over the t.co url.
+  function partsFromEntities(text, entities) {
+    const src = String(text || "");
+    const marks = [];
+    const pack = entities || {};
+    const urls = Array.isArray(pack.urls) ? pack.urls : [];
+    const mentions = Array.isArray(pack.user_mentions) ? pack.user_mentions : [];
+    const tags = Array.isArray(pack.hashtags) ? pack.hashtags : [];
+    for (const url of urls) {
+      const start = url && url.indices && url.indices[0];
+      const end = url && url.indices && url.indices[1];
+      if (typeof start !== "number" || typeof end !== "number" || end <= start) continue;
+      const expanded = String(url.expanded_url || "");
+      const display = String(url.display_url || "");
+      const href = /^https?:\/\//i.test(expanded) && !/^https?:\/\/t\.co\//i.test(expanded)
+        ? expanded
+        : (displayUrlToHref(display) || String(url.url || src.slice(start, end)));
+      marks.push({ start: start, end: end, kind: "url", url: href, text: display || src.slice(start, end) });
+    }
+    for (const mention of mentions) {
+      const start = mention && mention.indices && mention.indices[0];
+      const end = mention && mention.indices && mention.indices[1];
+      const handle = String(mention && mention.screen_name || "").replace(/^@+/, "");
+      if (typeof start !== "number" || typeof end !== "number" || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) continue;
+      marks.push({ start: start, end: end, kind: "mention", handle: handle, text: src.slice(start, end) || "@" + handle });
+    }
+    for (const tag of tags) {
+      const start = tag && tag.indices && tag.indices[0];
+      const end = tag && tag.indices && tag.indices[1];
+      const name = String(tag && (tag.text || tag.tag) || "").replace(/^#+/, "");
+      if (typeof start !== "number" || typeof end !== "number" || !name) continue;
+      marks.push({ start: start, end: end, kind: "hashtag", tag: name, text: src.slice(start, end) || "#" + name });
+    }
+    marks.sort((a, b) => a.start - b.start || a.end - b.end);
+    const parts = [];
+    let cursor = 0;
+    for (const mark of marks) {
+      if (mark.start < cursor || mark.end > src.length) continue;
+      if (mark.start > cursor) parts.push({ kind: "text", text: src.slice(cursor, mark.start) });
+      if (mark.kind === "url") parts.push({ kind: "url", url: mark.url, text: mark.text });
+      else if (mark.kind === "mention") parts.push({ kind: "mention", handle: mark.handle, text: mark.text });
+      else parts.push({ kind: "hashtag", tag: mark.tag, text: mark.text });
+      cursor = mark.end;
+    }
+    if (!marks.length) return linkifyPlain(src);
+    if (cursor < src.length) parts.push({ kind: "text", text: src.slice(cursor) });
+    return parts;
   }
 
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
@@ -2041,7 +2312,8 @@
   let channelLeadToken = 0;
   let channelLeadKey = "";
   let channelLeadProfile = null;
-  let channelLeadVideo = null;
+  let channelLeadVideos = [];
+  let channelLeadSuggestions = [];
   // v1.5 queue / autoplay
   let watchQueue = [];
   let watchIndex = -1;
@@ -2316,6 +2588,7 @@
     closeCardMenu();
     closeFolderMenu();
     closeFolderPicker();
+    closePinnedPanel();
   }
 
   function updateSavedToggle() {
@@ -2412,7 +2685,10 @@
     const subbar = el("div", { class: "xvt-subbar" }, [pills, el("span", { class: "xvt-subbar-sep", "aria-hidden": "true" }), topics]);
 
     pinnedList = el("div", { class: "xvt-pinned-list" });
-    const pinAddBtn = el("button", { class: "xvt-pin-add", type: "button", text: "+ Pin @handle", title: "Pin any X account's video channel" });
+    const pinAddBtn = el("button", { class: "xvt-pin-add", type: "button", title: "Pin any X account's video channel" }, [
+      el("span", { class: "xvt-pin-add-long", text: "+ Pin @handle" }),
+      el("span", { class: "xvt-pin-add-short", text: "+ Pin", "aria-hidden": "true" })
+    ]);
     pinAddBtn.addEventListener("click", () => {
       const entered = window.prompt("Pin a channel. Enter an X @handle:", "");
       if (!entered) return;
@@ -2783,6 +3059,7 @@
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     window.addEventListener("resize", () => {
+      renderPinnedBar();
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
       if (sleepMenuOpen && sleepBtn) placeFloating(sleepMenu, sleepBtn);
@@ -2943,6 +3220,7 @@
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
     caption = caption.replace(/\s+/g, " ").trim();
+    const captionParts = texts.length ? partsFromTweetText(texts[0]) : linkifyPlain(caption);
 
     // Thumbnail
     let poster = "";
@@ -2967,7 +3245,7 @@
     return {
       likes, views,
       id: link.id, url: link.url, handle, name,
-      avatar, timeText, datetime, caption, poster, duration,
+      avatar, timeText, datetime, caption, captionParts, poster, duration,
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
@@ -2997,7 +3275,7 @@
       } else {
         // Fill in details that load lazily (poster, duration).
         let changed = false;
-        for (const k of ["poster", "duration", "avatar", "caption", "datetime", "lang"]) {
+        for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
           if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
         }
         for (const k of ["likes", "views"]) {
@@ -3122,7 +3400,7 @@
     }
     updateCount();
     paintChannelLead();
-    placeLeadVideo();
+    placeLeadVideos();
     if (channelLead && !channelLead.hidden) {
       if (featured) {
         featured.hidden = true;
@@ -3232,6 +3510,96 @@
     navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + feed, "href");
   }
 
+  async function gqlTimeline(name, variables) {
+    let features = channelTimelineFeatures();
+    const toggles = { withArticlePlainText: false };
+    let last = { httpStatus: 0, body: null };
+    for (const id of opIds(name)) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try { last = await gqlOnce(id, name, variables, "GET", features, toggles); }
+        catch { last = { httpStatus: 0, body: null }; break; }
+        const missing = missingFeatureNames(last.body);
+        let added = false;
+        for (const flag of missing) {
+          if (!Object.prototype.hasOwnProperty.call(features, flag)) {
+            features[flag] = false;
+            added = true;
+          }
+        }
+        if (added) continue;
+        break;
+      }
+      const status = last && last.httpStatus;
+      if (status >= 200 && status < 300) return last;
+      if (status && status !== 404 && status !== 400 && status !== 422) return last;
+    }
+    return last;
+  }
+
+  async function loadOwnChannelVideos(profile) {
+    const handle = profile.handle;
+    const variables = {
+      userId: profile.userId,
+      count: 20,
+      includePromotedContent: false,
+      withClientEventToken: false,
+      withBirdwatchNotes: false,
+      withVoice: true
+    };
+    for (const name of ["UserMedia", "UserTweets"]) {
+      const res = await gqlTimeline(name, variables);
+      const videos = studioVideosFromTimeline(res && res.body, handle);
+      if (videos.length) return videos;
+    }
+    const search = await gqlTimeline("SearchTimeline", {
+      rawQuery: "from:" + handle + " filter:native_video",
+      count: 20,
+      querySource: "typed_query",
+      product: "Latest"
+    });
+    return studioVideosFromTimeline(search && search.body, handle);
+  }
+
+  // "yes" has a video, "no" is an empty timeline, "unknown" is a failed request.
+  async function channelVideoVerdict(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    let res = null;
+    try {
+      res = await gql("UserByScreenName", { screen_name: clean, withSafetyModeUserFields: true }, "GET");
+    } catch { return "unknown"; }
+    const profile = channelProfileFromBody(res && res.body);
+    if (!profile.userId || !profile.handle || profile.handle.toLowerCase() !== clean.toLowerCase()) return "unknown";
+    const media = await gqlTimeline("UserMedia", {
+      userId: profile.userId,
+      count: 20,
+      includePromotedContent: false,
+      withClientEventToken: false,
+      withBirdwatchNotes: false,
+      withVoice: true
+    });
+    const status = media && media.httpStatus;
+    if (!status || status < 200 || status >= 300) return "unknown";
+    const videos = studioVideosFromTimeline(media.body, profile.handle);
+    return videos.length ? "yes" : "no";
+  }
+
+  async function loadChannelSuggestions(profile, videos) {
+    if ((videos || []).filter((video) => video && video.id).length >= 2) return [];
+    const term = channelSuggestionTerm(profile);
+    let people = [];
+    try { people = await fetchChannelMatches(term); } catch { people = []; }
+    const candidates = channelSuggestionPlan(profile, videos, people);
+    const kept = [];
+    for (const person of candidates) {
+      let verdict = "unknown";
+      try { verdict = await channelVideoVerdict(person.handle); } catch { verdict = "unknown"; }
+      if (verdict === "no") continue;
+      kept.push(person);
+      if (kept.length >= 4) break;
+    }
+    return kept;
+  }
+
   async function loadChannelLead(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     let profile = { handle: clean, name: "", avatar: "", userId: "" };
@@ -3244,19 +3612,7 @@
     if (parsed.userId && parsed.handle && parsed.handle.toLowerCase() === clean.toLowerCase()) profile = parsed;
     let videos = [];
     if (profile.userId) {
-      const variables = {
-        userId: profile.userId,
-        count: 20,
-        includePromotedContent: false,
-        withVoice: true,
-        withV2Timeline: true
-      };
-      let media = null;
-      try { media = await gql("UserMedia", variables, "GET"); } catch { media = null; }
-      if (media && (media.httpStatus === 404 || media.httpStatus === 422)) {
-        try { media = await gql("UserTweets", variables, "GET"); } catch { media = null; }
-      }
-      if (media && media.body) videos = studioVideosFromTimeline(media.body, profile.handle || clean);
+      try { videos = await loadOwnChannelVideos(profile); } catch { videos = []; }
     }
     return channelLeadPlan(profile, videos);
   }
@@ -3266,7 +3622,8 @@
     const plan = channelViewPlan(searchQueryFromLocation());
     if (!plan.show || plan.mode !== "mentions") {
       channelLeadProfile = null;
-      channelLeadVideo = null;
+      channelLeadVideos = [];
+      channelLeadSuggestions = [];
       paintChannelLead();
       return;
     }
@@ -3274,17 +3631,33 @@
     const loaded = await loadChannelLead(plan.handle);
     if (token !== channelLeadToken) return;
     channelLeadProfile = loaded.channel;
-    channelLeadVideo = loaded.video;
+    channelLeadVideos = loaded.videos || [];
+    channelLeadSuggestions = [];
+    if (searchField && loaded.channel && loaded.channel.handle) {
+      const typed = String(searchField.value || "").replace(/^@+/, "").trim();
+      if (!typed || typed.toLowerCase() === loaded.channel.handle.toLowerCase()) {
+        searchField.value = "@" + loaded.channel.handle;
+      }
+    }
+    paintChannelLead();
+    if ((loaded.videos || []).length >= 2 || !loaded.channel) return;
+    let suggestions = [];
+    try { suggestions = await loadChannelSuggestions(loaded.channel, loaded.videos || []); }
+    catch { suggestions = []; }
+    if (token !== channelLeadToken) return;
+    channelLeadSuggestions = suggestions;
     paintChannelLead();
   }
 
   function paintChannelLead() {
     if (!channelLead) return;
     const live = !savedFilter && !xFolderView;
-    const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideo ? [channelLeadVideo] : []) : { show: false, channel: null, video: null };
+    const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideos) : { show: false, channel: null, videos: [] };
     const pinned = !!(plan.show && plan.channel && isPinned(plan.channel.handle));
+    const videoKey = (plan.videos || []).map((video) => video.id).join(",");
+    const suggestKey = (live ? channelLeadSuggestions : []).map((person) => person.handle).join(",");
     const key = plan.show && plan.channel
-      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, plan.video && plan.video.id || "", pinned ? "1" : "0"].join("|")
+      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, videoKey, suggestKey, pinned ? "1" : "0"].join("|")
       : "";
     if (key === channelLeadKey && (key || channelLead.hidden)) return;
     channelLeadKey = key;
@@ -3316,6 +3689,45 @@
       ]),
       pin
     ]));
+    if (!plan.videos || !plan.videos.length) {
+      channelLead.append(el("p", {
+        class: "xvt-channel-lead-empty",
+        text: "No videos from this account yet."
+      }));
+    }
+    const suggestions = live ? channelLeadSuggestions : [];
+    if (suggestions.length) {
+      const list = el("div", { class: "xvt-channel-suggest-list" });
+      for (const person of suggestions) {
+        const face = el("img", { class: "xvt-channel-match-avatar", alt: "", referrerpolicy: "no-referrer" });
+        if (person.avatar) face.src = person.avatar;
+        else face.hidden = true;
+        const label = person.name && person.name.toLowerCase() !== person.handle.toLowerCase()
+          ? person.name
+          : "@" + person.handle;
+        const btn = el("button", {
+          class: "xvt-channel-match",
+          type: "button",
+          title: "Videos from @" + person.handle
+        }, [
+          face,
+          el("span", { class: "xvt-channel-match-copy" }, [
+            el("span", { class: "xvt-channel-match-name", text: label }),
+            el("span", { class: "xvt-channel-match-handle", text: "@" + person.handle })
+          ])
+        ]);
+        if (!person.name || person.name.toLowerCase() === person.handle.toLowerCase()) {
+          const handleLine = btn.querySelector(".xvt-channel-match-handle");
+          if (handleLine) handleLine.hidden = true;
+        }
+        btn.addEventListener("click", () => openCreatorChannel(person.handle, { fromSearch: true }));
+        list.append(btn);
+      }
+      channelLead.append(el("div", { class: "xvt-channel-suggest", "aria-label": "Did you mean" }, [
+        el("span", { class: "xvt-channel-suggest-label", text: "Did you mean" }),
+        list
+      ]));
+    }
     channelLead.hidden = false;
     if (featured) {
       featured.hidden = true;
@@ -3323,31 +3735,31 @@
       featuredKey = "";
     }
     if (emptyMsg) emptyMsg.hidden = true;
-    placeLeadVideo();
+    placeLeadVideos();
   }
 
-  function placeLeadVideo() {
+  function placeLeadVideos() {
     if (!grid) return;
-    const show = channelLead && !channelLead.hidden && channelLeadVideo && !savedFilter && !xFolderView;
-    const existing = grid.querySelector(":scope > .xvt-lead-video");
-    if (!show) {
-      if (existing) {
-        renderedIds.delete(existing.dataset.xvtId);
-        existing.remove();
-      }
+    const show = channelLead && !channelLead.hidden && !savedFilter && !xFolderView;
+    const videos = show ? channelLeadVideos : [];
+    const existing = Array.from(grid.querySelectorAll(":scope > .xvt-lead-video"));
+    const want = videos.map((video) => String(video.id));
+    const have = existing.map((node) => node.dataset.xvtId);
+    if (have.length === want.length && have.every((id, index) => id === want[index])) {
+      for (let i = existing.length - 1; i >= 0; i--) grid.prepend(existing[i]);
+      for (const id of want) renderedIds.add(id);
       return;
     }
-    const id = String(channelLeadVideo.id);
-    if (existing && existing.dataset.xvtId === id) {
-      if (grid.firstElementChild !== existing) grid.prepend(existing);
-      renderedIds.add(id);
-      return;
+    for (const node of existing) {
+      renderedIds.delete(node.dataset.xvtId);
+      node.remove();
     }
-    if (existing) existing.remove();
-    const card = buildCard(channelLeadVideo, "LATEST");
-    card.classList.add("xvt-lead-video");
-    grid.prepend(card);
-    renderedIds.add(id);
+    for (let i = videos.length - 1; i >= 0; i--) {
+      const card = buildCard(videos[i], i === 0 ? "LATEST" : "");
+      card.classList.add("xvt-lead-video");
+      grid.prepend(card);
+      renderedIds.add(String(videos[i].id));
+    }
   }
 
   async function lookupScreenName(handle) {
@@ -3608,9 +4020,7 @@
     if (!item) return;
     for (const card of $$(`.xvt-card[data-xvt-id="${CSS.escape(item.id)}"]`)) syncTranslateControl(card, item);
     if (watchCaption && theaterId === item.id) {
-      const shown = translateShowing.get(item.id);
-      watchCaption.textContent = shown || item.caption || "";
-      watchCaption.title = watchCaption.textContent;
+      paintWatchCaption(item);
       syncWatchTranslate(item);
     }
   }
@@ -3875,25 +4285,276 @@
     return { name: watchName ? watchName.textContent : "", avatar: watchAvatar && !watchAvatar.hidden ? watchAvatar.src : "" };
   }
 
+  function pinnedPill(channel) {
+    const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
+    const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${channel.name || "@" + channel.handle}'s video channel` }, [
+      av, el("span", { text: channel.name ? channel.name : "@" + channel.handle })
+    ]);
+    open.addEventListener("click", () => openCreatorChannel(channel.handle));
+    const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + channel.handle }, [open]);
+    const viewed = viewedChannelHandle();
+    if (viewed && viewed.toLowerCase() === channel.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
+    return pillEl;
+  }
+
+  let pinnedPanel = null;
+  let pinnedPanelOpen = false;
+  let pinnedPanelQuery = "";
+  let pinnedMoreBtn = null;
+
+  function placePinnedPanel(anchor) {
+    placeFloatingMenu(pinnedPanel, anchor);
+    if (!pinnedPanel || pinnedPanel.classList.contains("xvt-menu-sheet")) return;
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const below = window.innerHeight - rect.bottom - margin - 6;
+    if (below < 180) return;
+    const width = pinnedPanel.offsetWidth || 380;
+    let left = rect.left;
+    if (left + width > window.innerWidth - margin) left = window.innerWidth - width - margin;
+    if (left < margin) left = margin;
+    pinnedPanel.style.top = (rect.bottom + 6) + "px";
+    pinnedPanel.style.left = left + "px";
+    pinnedPanel.style.bottom = "auto";
+    pinnedPanel.style.maxHeight = below + "px";
+  }
+
+  function closePinnedPanel() {
+    pinnedPanelOpen = false;
+    if (pinnedPanel) pinnedPanel.hidden = true;
+    if (pinnedMoreBtn) {
+      pinnedMoreBtn.classList.remove("xvt-chip-active");
+      pinnedMoreBtn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function openPinnedPanel() {
+    pinnedPanelOpen = true;
+    pinnedPanelQuery = "";
+    ensurePinnedPanel();
+    const input = pinnedPanel.querySelector(".xvt-pinned-search");
+    if (input) input.value = "";
+    renderPinnedBar();
+  }
+
+  function ensurePinnedPanel() {
+    if (pinnedPanel) return;
+    const input = el("input", {
+      class: "xvt-pinned-search", type: "search", placeholder: "Search pinned channels",
+      "aria-label": "Search pinned channels", autocomplete: "off"
+    });
+    input.addEventListener("input", () => {
+      pinnedPanelQuery = input.value;
+      renderPinnedPanelList();
+    });
+    input.addEventListener("click", (e) => e.stopPropagation());
+    const close = el("button", { class: "xvt-btn", type: "button", text: "Close", "aria-label": "Close pinned channels" });
+    close.addEventListener("click", (e) => { e.stopPropagation(); closePinnedPanel(); });
+    pinnedPanel = el("div", {
+      id: "xvt-pinned-panel", class: "xvt-float-panel xvt-pinned-panel", hidden: "",
+      role: "dialog", "aria-label": "Pinned channels"
+    }, [
+      el("div", { class: "xvt-pinned-panel-head" }, [
+        el("span", { class: "xvt-pinned-panel-title", text: "Pinned channels" }),
+        close
+      ]),
+      input,
+      el("p", { class: "xvt-pinned-panel-hint", text: "Drag to reorder. Right-click or hold to unpin." }),
+      el("div", { class: "xvt-pinned-panel-list" })
+    ]);
+    pinnedPanel.addEventListener("click", (e) => e.stopPropagation());
+    document.documentElement.append(pinnedPanel);
+  }
+
+  function renderPinnedPanelList() {
+    if (!pinnedPanel) return;
+    const list = pinnedPanel.querySelector(".xvt-pinned-panel-list");
+    if (!list) return;
+    const matches = pinnedSearchPlan(pinnedChannels, pinnedPanelQuery);
+    list.replaceChildren();
+    if (!matches.length) {
+      list.append(el("p", {
+        class: "xvt-pinned-panel-empty",
+        text: pinnedPanelQuery ? "No pinned channels match." : "No pinned channels yet."
+      }));
+      return;
+    }
+    for (const channel of matches) list.append(pinnedPanelRow(channel));
+  }
+
+  function renderPinnedPanel() {
+    ensurePinnedPanel();
+    const input = pinnedPanel.querySelector(".xvt-pinned-search");
+    if (input && document.activeElement !== input) input.value = pinnedPanelQuery;
+    renderPinnedPanelList();
+  }
+
+  function pinnedPanelRow(channel) {
+    const row = el("div", { class: "xvt-pin-row", "data-xvt-pin": channel.handle });
+    const grip = el("button", {
+      class: "xvt-pin-grip", type: "button", text: "⋮⋮",
+      title: "Drag to reorder", "aria-label": "Drag @" + channel.handle
+    });
+    const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
+    const label = channel.name && channel.name.toLowerCase() !== channel.handle.toLowerCase()
+      ? channel.name
+      : "@" + channel.handle;
+    const open = el("button", { class: "xvt-pin-row-open", type: "button" }, [
+      av,
+      el("span", { class: "xvt-pin-row-copy" }, [
+        el("span", { class: "xvt-pin-row-name", text: label }),
+        el("span", { class: "xvt-pin-row-handle", text: "@" + channel.handle })
+      ])
+    ]);
+    if (!channel.name || channel.name.toLowerCase() === channel.handle.toLowerCase()) {
+      open.querySelector(".xvt-pin-row-handle").hidden = true;
+    }
+    open.addEventListener("click", (e) => {
+      if (row.dataset.xvtLongPress === "1") {
+        delete row.dataset.xvtLongPress;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      closePinnedPanel();
+      openCreatorChannel(channel.handle);
+    });
+    armPinDrag(grip, channel.handle);
+    armPinUnpin(row, channel);
+    row.append(grip, open);
+    return row;
+  }
+
+  function armPinDrag(grip, handle) {
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      let over = handle;
+      const move = (ev) => {
+        const node = document.elementFromPoint(ev.clientX, ev.clientY);
+        const row = node && node.closest ? node.closest("[data-xvt-pin]") : null;
+        over = row ? row.getAttribute("data-xvt-pin") : over;
+        if (!pinnedPanel) return;
+        for (const item of pinnedPanel.querySelectorAll("[data-xvt-pin]")) {
+          item.classList.toggle("xvt-pin-drop", item.getAttribute("data-xvt-pin") === over && over !== handle);
+        }
+      };
+      const finish = () => {
+        grip.removeEventListener("pointermove", move);
+        if (over && over.toLowerCase() !== String(handle).toLowerCase()) {
+          pinnedChannels = pinnedMove(pinnedChannels, handle, over);
+          savePinned();
+        } else if (pinnedPanel) {
+          for (const item of pinnedPanel.querySelectorAll(".xvt-pin-drop")) item.classList.remove("xvt-pin-drop");
+        }
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", finish, { once: true });
+      grip.addEventListener("pointercancel", finish, { once: true });
+    });
+  }
+
+  function armPinUnpin(row, channel) {
+    const open = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      row.dataset.xvtLongPress = "1";
+      confirmUnpinChannel(channel);
+    };
+    row.addEventListener("contextmenu", open);
+    let press = null;
+    const clearPress = () => {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press = null;
+    };
+    row.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest(".xvt-pin-grip")) return;
+      if (e.pointerType === "mouse") return;
+      press = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          press = null;
+          open(null);
+        }, 500)
+      };
+    });
+    row.addEventListener("pointermove", (e) => {
+      if (!press) return;
+      if (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10) clearPress();
+    });
+    row.addEventListener("pointerup", clearPress);
+    row.addEventListener("pointercancel", clearPress);
+  }
+
+  function confirmUnpinChannel(channel) {
+    const existing = document.getElementById("xvt-pin-confirm");
+    if (existing) existing.remove();
+    const copy = unpinChannelConfirm(channel);
+    const cancel = el("button", { class: "xvt-btn", type: "button", text: copy.cancel });
+    const ok = el("button", { class: "xvt-btn xvt-studio-delete-confirm", type: "button", text: copy.confirm });
+    const dialog = el("div", {
+      class: "xvt-studio-confirm", role: "dialog", "aria-modal": "true", "aria-label": copy.title
+    }, [
+      el("p", { class: "xvt-folder-confirm-title", text: copy.title }),
+      el("p", { text: copy.detail }),
+      el("div", { class: "xvt-studio-confirm-actions" }, [cancel, ok])
+    ]);
+    const backdrop = el("div", { id: "xvt-pin-confirm", class: "xvt-folder-confirm-backdrop" }, [dialog]);
+    const close = () => backdrop.remove();
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      unpinChannel(channel.handle);
+    });
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+    document.documentElement.append(backdrop);
+    cancel.focus();
+  }
+
   function renderPinnedBar() {
     if (!pinnedList) return;
     pinnedList.replaceChildren();
+    if (pinnedMoreBtn) pinnedMoreBtn.remove();
+    pinnedMoreBtn = null;
+    const slice = pinnedBarSlice(pinnedChannels, pinnedBarLimit(window.innerWidth));
     if (!pinnedChannels.length) {
       pinnedList.append(el("span", { class: "xvt-pinned-empty", text: "No pinned channels yet" }));
     }
-    for (const c of pinnedChannels) {
-      const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
-      if (c.avatar) av.src = c.avatar; else av.hidden = true;
-      const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${c.name || "@" + c.handle}'s video channel` }, [
-        av, el("span", { text: c.name ? c.name : "@" + c.handle })
-      ]);
-      open.addEventListener("click", () => openCreatorChannel(c.handle));
-      const x = el("button", { class: "xvt-pinned-x", type: "button", text: "×", title: `Unpin @${c.handle}`, "aria-label": `Unpin @${c.handle}` });
-      x.addEventListener("click", (e) => { e.stopPropagation(); unpinChannel(c.handle); });
-      const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + c.handle }, [open, x]);
-      const viewed = viewedChannelHandle();
-      if (viewed && viewed.toLowerCase() === c.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
-      pinnedList.append(pillEl);
+    for (const channel of slice.shown) pinnedList.append(pinnedPill(channel));
+    if (slice.more) {
+      const more = el("button", {
+        class: "xvt-chip xvt-pinned-more" + (pinnedPanelOpen ? " xvt-chip-active" : ""),
+        type: "button",
+        text: "More",
+        title: slice.hidden + " more pinned channels",
+        "aria-expanded": pinnedPanelOpen ? "true" : "false",
+        "aria-haspopup": "dialog"
+      });
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (pinnedPanelOpen) closePinnedPanel();
+        else openPinnedPanel();
+      });
+      const addBtn = pinnedBar && pinnedBar.querySelector(".xvt-pin-add");
+      if (addBtn) addBtn.before(more);
+      else pinnedList.after(more);
+      pinnedMoreBtn = more;
+    } else if (pinnedPanelOpen && pinnedChannels.length === 0) {
+      closePinnedPanel();
+    }
+    if (pinnedPanelOpen) {
+      renderPinnedPanel();
+      if (pinnedMoreBtn) placePinnedPanel(pinnedMoreBtn);
     }
     const viewed = viewedChannelHandle();
     if (channelPinBtn) {
@@ -4526,7 +5187,7 @@
       el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "X Video Tube Help" }), closeBtn]),
       el("div", { class: "xvt-help-body" }, [
         el("h3", { class: "xvt-help-section", text: "Search Tips" }),
-        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle puts that channel first, with a pin, then videos other people posted about them. Click an example to try it:" }),
+        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle puts that channel first, with a pin and their latest videos, then videos other people posted about them. Click an example to try it:" }),
         searchList,
         el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
         tips
@@ -4695,6 +5356,82 @@
     updateCommentsButton();
   }
 
+  function partsFromTweetText(root) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        if (node.textContent) parts.push({ kind: "text", text: node.textContent });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.tagName === "A") {
+        const expanded = node.getAttribute("data-expanded-url") || node.getAttribute("title") || "";
+        parts.push(linkPlan(node.getAttribute("href") || "", node.innerText || "", expanded));
+        return;
+      }
+      if (node.tagName === "IMG" && node.alt) {
+        parts.push({ kind: "text", text: node.alt });
+        return;
+      }
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(root);
+    return parts.filter((part) => part && (part.text || part.url || part.handle || part.tag));
+  }
+
+  function fillRichText(container, parts) {
+    if (!container) return;
+    container.replaceChildren();
+    const list = Array.isArray(parts) ? parts : [];
+    for (const part of list) {
+      if (!part || part.kind === "text" || !part.kind) {
+        container.append(document.createTextNode(part && part.text || ""));
+        continue;
+      }
+      if (part.kind === "url" && /^https?:\/\//i.test(part.url || "")) {
+        const link = el("a", {
+          class: "xvt-text-link", href: part.url, target: "_blank", rel: "noopener noreferrer",
+          text: part.text || part.url
+        });
+        link.addEventListener("click", (e) => e.stopPropagation());
+        container.append(link);
+        continue;
+      }
+      if (part.kind === "mention" && part.handle) {
+        const button = el("button", { class: "xvt-text-link", type: "button", text: part.text || "@" + part.handle });
+        button.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          openCreatorChannel(part.handle);
+        });
+        container.append(button);
+        continue;
+      }
+      if (part.kind === "hashtag" && part.tag) {
+        const button = el("button", { class: "xvt-text-link", type: "button", text: part.text || "#" + part.tag });
+        button.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          submitVideoSearch("#" + part.tag);
+        });
+        container.append(button);
+        continue;
+      }
+      container.append(document.createTextNode(part.text || ""));
+    }
+  }
+
+  function paintWatchCaption(item, shown) {
+    if (!watchCaption) return;
+    const translated = shown || (item && item.id && translateShowing.get(item.id));
+    const parts = translated
+      ? linkifyPlain(translated)
+      : (item && item.captionParts && item.captionParts.length ? item.captionParts : linkifyPlain(item && item.caption || ""));
+    fillRichText(watchCaption, parts);
+    watchCaption.title = parts.map((part) => part && part.text || "").join("");
+  }
+
   function extractReply(article) {
     const link = permalinkOf(article);
     if (!link) return null;
@@ -4712,7 +5449,10 @@
     if (avatarImg) avatar = avatarImg.src;
     const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
     const textEl = $('[data-testid="tweetText"]', article);
-    const text = textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "";
+    const parts = textEl ? partsFromTweetText(textEl) : [];
+    const text = parts.length
+      ? parts.map((part) => part.text || "").join("").replace(/\n{3,}/g, "\n\n").trim()
+      : (textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "");
     const hasMedia = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"]');
     const count = (sel) => {
       const n = $(sel, article);
@@ -4725,7 +5465,7 @@
     return {
       key: link.id || `${handle}|${text}`,
       id: link.id, url: link.url, handle: link.handle,
-      name, displayHandle: handle, avatar, timeText, text, hasMedia,
+      name, displayHandle: handle, avatar, timeText, text, parts, hasMedia,
       likes: count('[data-testid="like"], [data-testid="unlike"]'),
       replies: count('[data-testid="reply"]')
     };
@@ -4746,7 +5486,7 @@
       const prev = comments.get(r.key);
       if (!prev) { comments.set(r.key, r); added++; }
       else {
-        for (const k of ["avatar", "text", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
+        for (const k of ["avatar", "text", "parts", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
       }
     }
     if (added || (commentsOpen && commentsBody && commentsBody.childElementCount !== comments.size)) renderComments();
@@ -4789,7 +5529,7 @@
       r.timeText ? el("span", { class: "xvt-comment-time", text: "· " + r.timeText }) : null
     ]);
     const body = el("div", { class: "xvt-comment-text" });
-    if (r.text) body.textContent = r.text;           // text only, never HTML
+    if (r.text || (r.parts && r.parts.length)) fillRichText(body, r.parts && r.parts.length ? r.parts : linkifyPlain(r.text));
     else if (r.hasMedia) { body.textContent = "(media reply)"; body.classList.add("xvt-comment-muted"); }
     const replyBtn = el("button", { class: "xvt-comment-action xvt-comment-reply", type: "button", title: `Reply to ${r.displayHandle}` }, [
       iconReply(), el("span", { class: "xvt-comment-count", text: r.replies || "" })
@@ -5123,8 +5863,9 @@
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
-    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w"],
-    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
+    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
+    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
+    SearchTimeline: ["BYppgupFFS2yqVmmRNjlsw"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
@@ -5194,7 +5935,7 @@
     return ids;
   }
 
-  async function gqlOnce(id, name, variables, method) {
+  async function gqlOnce(id, name, variables, method, features, fieldToggles) {
     const headers = {
       authorization: "Bearer " + (xBearer || X_WEB_BEARER),
       "x-csrf-token": readCt0(),
@@ -5203,15 +5944,20 @@
       "content-type": "application/json",
       accept: "application/json"
     };
+    const featureSet = features || X_GQL_FEATURES;
     let url = "https://x.com/i/api/graphql/" + id + "/" + name;
     const init = { method: method || "GET", credentials: "include", headers };
     if ((method || "GET") === "GET") {
-      url += "?" + new URLSearchParams({
+      const params = {
         variables: JSON.stringify(variables || {}),
-        features: JSON.stringify(X_GQL_FEATURES)
-      });
+        features: JSON.stringify(featureSet)
+      };
+      if (fieldToggles) params.fieldToggles = JSON.stringify(fieldToggles);
+      url += "?" + new URLSearchParams(params);
     } else {
-      init.body = JSON.stringify({ variables: variables || {}, features: X_GQL_FEATURES, queryId: id });
+      const body = { variables: variables || {}, features: featureSet, queryId: id };
+      if (fieldToggles) body.fieldToggles = fieldToggles;
+      init.body = JSON.stringify(body);
     }
     const res = await fetch(url, init);
     let body = null;
@@ -5319,7 +6065,7 @@
   }
 
   function markScrollRows() {
-    const rows = $$(".xvt-pills, .xvt-topics, .xvt-pinned-list, .xvt-bookmarks-actions, .xvt-saved-list, .xvt-channel-match-list");
+    const rows = $$(".xvt-pills, .xvt-topics, .xvt-bookmarks-actions, .xvt-saved-list, .xvt-channel-match-list");
     for (const row of rows) {
       const more = row.scrollWidth > row.clientWidth + 2;
       const atEnd = row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
@@ -7151,8 +7897,7 @@
       if (ab) ab.title = tip;
     }
     const shownCaption = data.id && translateShowing.get(data.id);
-    watchCaption.textContent = shownCaption || data.caption || "";
-    watchCaption.title = watchCaption.textContent;
+    paintWatchCaption(data, shownCaption);
     syncWatchTranslate(data);
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";
     updateWatchPinBtn();
@@ -8586,6 +9331,18 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.getElementById("xvt-pin-confirm")) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById("xvt-pin-confirm").remove();
+        return;
+      }
+      if (e.key === "Escape" && pinnedPanelOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePinnedPanel();
+        return;
+      }
       if (e.key === "Escape" && document.getElementById("xvt-folder-confirm")) {
         e.preventDefault();
         e.stopPropagation();

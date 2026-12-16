@@ -321,6 +321,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 @media (max-width: 599px) {
   .xvt-channel-lead-card { flex-wrap: wrap; }
   .xvt-channel-lead-pin { flex: 1 1 100%; }
+  .xvt-channel-suggest { flex-wrap: wrap; }
+  .xvt-channel-suggest-list { flex: 1 1 100%; }
 }
 @media (max-width: 1199px) {
   .xvt-topbar {
@@ -810,6 +812,17 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-comment-name:hover, .xvt-comment-avatar:hover { text-decoration: underline; }
 .xvt-comment-handle, .xvt-comment-time { color: #aaa; }
 .xvt-comment-text { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; color: #eee; }
+.xvt-text-link {
+  color: #1d9bf0;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+button.xvt-text-link { display: inline; }
+.xvt-text-link:hover { text-decoration: underline; }
 .xvt-comment-muted { color: #999; font-style: italic; }
 .xvt-comment-foot { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: #aaa; }
 .xvt-comment-pill { background: rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 1px 8px; }
@@ -953,6 +966,35 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-channel-lead-name { font-size: 16px; font-weight: 700; color: #f1f1f1; }
 .xvt-channel-lead-handle { margin-top: 2px; color: #aaa; font-size: 14px; }
 .xvt-channel-lead-pin { flex: 0 0 auto; min-height: 44px; }
+.xvt-channel-lead-empty {
+  margin: 10px 2px 0;
+  color: #aaa;
+  font-size: 14px;
+}
+.xvt-channel-suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 12px;
+}
+.xvt-channel-suggest-label {
+  flex: 0 0 auto;
+  color: #aaa;
+  font-size: 14px;
+}
+.xvt-channel-suggest-list {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.xvt-channel-suggest-list::-webkit-scrollbar { display: none; }
 .xvt-channel-matches {
   flex: 0 0 auto;
   display: flex;
@@ -1015,10 +1057,13 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   padding: 8px 16px; border-bottom: 1px solid var(--xvt-border); background: var(--xvt-bg);
 }
 .xvt-pinned-label { color: var(--xvt-muted); font-size: 13px; flex: 0 0 auto; }
-.xvt-pinned-list { display: flex; gap: 8px; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+.xvt-pinned-list {
+  display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden;
+  min-width: 0; flex: 1 1 auto;
+}
 .xvt-pinned-empty { color: #777; font-size: 13px; white-space: nowrap; }
 .xvt-pinned-pill {
-  display: inline-flex; align-items: center; flex: 0 0 auto;
+  display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 190px;
   background: var(--xvt-surface-2); border-radius: 16px; overflow: hidden;
 }
 .xvt-pinned-pill.xvt-pinned-current { outline: 1px solid #f1f1f1; }
@@ -1037,6 +1082,49 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 }
 .xvt-pinned-pill:hover .xvt-pinned-x, .xvt-pinned-x:focus-visible { opacity: 1; }
 .xvt-pinned-x:hover { color: #fff; }
+.xvt-pinned-more { flex: 0 0 auto; min-height: 44px; }
+.xvt-pinned-panel {
+  width: min(380px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  padding: 12px;
+}
+.xvt-pinned-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xvt-pinned-panel-title { font-weight: 700; }
+.xvt-pinned-search {
+  width: 100%; box-sizing: border-box; min-height: 44px;
+  border: 1px solid #3a3a3a; border-radius: 8px; background: #0f0f0f; color: #f1f1f1;
+  font: inherit; padding: 8px 10px;
+}
+.xvt-pinned-panel-hint { margin: 0; color: #aaa; font-size: 12px; }
+.xvt-pinned-panel-list {
+  display: flex; flex-direction: column; gap: 4px;
+  overflow: auto; min-height: 0; max-height: 50vh;
+}
+.xvt-pinned-panel-empty { margin: 8px 0; color: #aaa; }
+.xvt-pin-row {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+  border-radius: 10px;
+}
+.xvt-pin-row.xvt-pin-drop { outline: 1px solid #f1f1f1; }
+.xvt-pin-grip {
+  appearance: none; border: 0; cursor: grab; flex: 0 0 auto;
+  min-width: 44px; min-height: 44px; background: transparent; color: #aaa;
+  font: inherit; letter-spacing: -2px;
+}
+.xvt-pin-row-open {
+  appearance: none; border: 0; cursor: pointer; background: transparent; color: inherit;
+  display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto;
+  min-height: 44px; text-align: left; font: inherit; padding: 4px 8px 4px 0;
+}
+.xvt-pin-row-copy { display: flex; flex-direction: column; min-width: 0; }
+.xvt-pin-row-name, .xvt-pin-row-handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xvt-pin-row-name { font-weight: 600; }
+.xvt-pin-row-handle { color: #aaa; font-size: 12px; }
+.xvt-pin-row-handle[hidden] { display: none !important; }
+.xvt-pin-add-short { display: none; }
 .xvt-pin-add {
   appearance: none; cursor: pointer; flex: 0 0 auto;
   background: transparent; color: var(--xvt-muted); border: 1px dashed #555;
@@ -1307,6 +1395,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   align-items: center;
   justify-content: center;
   padding: 16px;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
 }
 .xvt-folder-confirm-title { font-weight: 700; font-size: 16px; }
 .xvt-folder-chip {
@@ -1367,7 +1456,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   .xvt-subbar-sep { display: none; }
   .xvt-pills,
   .xvt-topics,
-  .xvt-pinned-list,
   .xvt-bookmarks-actions,
   .xvt-saved-list,
   .xvt-channel-match-list {
@@ -1396,7 +1484,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   }
   .xvt-pills::-webkit-scrollbar,
   .xvt-topics::-webkit-scrollbar,
-  .xvt-pinned-list::-webkit-scrollbar,
   .xvt-bookmarks-actions::-webkit-scrollbar,
   .xvt-saved-list::-webkit-scrollbar { height: 0; display: none; }
   .xvt-row-more {
@@ -1422,6 +1509,10 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 
 @media (max-width: 599px) {
   :root { --xvt-stage-bottom: 168px; }
+  .xvt-pinned-bar > .xvt-pinned-label { display: none; }
+  .xvt-pin-add-long { display: none; }
+  .xvt-pin-add-short { display: inline; }
+  .xvt-pinned-open { max-width: 168px; }
   .xvt-subbar { min-width: 0; max-width: 100%; }
   .xvt-saved-bar > .xvt-pinned-label,
   .xvt-saved-bar > .xvt-pin-add,
@@ -1701,6 +1792,8 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   padding: 16px;
   max-width: 380px;
   width: 100%;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  font-size: 14px;
 }
 .xvt-studio-confirm p { margin: 0 0 14px; line-height: 1.4; }
 .xvt-studio-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }

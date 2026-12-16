@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -724,18 +724,92 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.match(content, /Pin @" \+ channel\.handle/);
   assert.doesNotMatch(content, /xvt-channel-switch/);
   const lead = api.channelLeadPlan(
-    { handle: "RealAlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" },
+    { handle: "AlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" },
     [
-      { id: "1", time: 10, text: "older", url: "https://x.com/RealAlexJones/status/1" },
-      { id: "2", time: 20, text: "newer", url: "https://x.com/RealAlexJones/status/2" }
+      { id: "1", time: 10, text: "oldest", url: "https://x.com/AlexJones/status/1" },
+      { id: "3", time: 30, text: "newest", url: "https://x.com/AlexJones/status/3" },
+      { id: "2", time: 20, text: "middle", url: "https://x.com/AlexJones/status/2" }
     ]
   );
   assert.equal(lead.show, true);
-  assert.equal(lead.channel.handle, "RealAlexJones");
+  assert.equal(lead.channel.handle, "AlexJones");
   assert.equal(lead.channel.name, "Alex Jones");
-  assert.equal(lead.video.id, "2");
-  assert.equal(lead.video.caption, "newer");
+  assert.equal(lead.videos.length, 2);
+  assert.equal(lead.videos[0].id, "3");
+  assert.equal(lead.videos[0].caption, "newest");
+  assert.equal(lead.videos[1].id, "2");
+  assert.equal(lead.videos[1].caption, "middle");
+  const none = api.channelLeadPlan({ handle: "AlexJones", name: "Alex Jones", avatar: "" }, []);
+  assert.equal(none.show, true);
+  assert.deepEqual(none.videos, []);
   assert.equal(api.channelLeadPlan({ handle: "not a handle" }, []).show, false);
+  assert.equal(api.channelTimelineFeatures().rweb_video_screen_enabled, false);
+  assert.deepEqual(api.missingFeatureNames({
+    errors: [{ message: "The following features cannot be null: rweb_video_screen_enabled, articles_preview_enabled" }]
+  }), ["rweb_video_screen_enabled", "articles_preview_enabled"]);
+  assert.match(content, /No videos from this account yet\./);
+  assert.match(content, /text: "Did you mean"/);
+  assert.match(content, /withArticlePlainText: false/);
+  assert.equal(api.channelSuggestionTerm({ handle: "AlexJones", name: "Alex Jones" }), "Alex Jones");
+  assert.equal(api.channelSuggestionTerm({ handle: "AlexJones", name: "alexjones" }), "AlexJones");
+  const suggestions = api.channelSuggestionPlan(
+    { handle: "AlexJones", name: "Alex Jones" },
+    [],
+    [
+      { handle: "AlexJones", name: "Alex Jones" },
+      { handle: "RealAlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/r.jpg" },
+      { handle: "realalexjones", name: "Duplicate" }
+    ]
+  );
+  assert.deepEqual(suggestions.map((person) => person.handle), ["RealAlexJones"]);
+  assert.equal(api.channelSuggestionPlan(
+    { handle: "AlexJones", name: "Alex Jones" },
+    [{ id: "1" }],
+    [{ handle: "RealAlexJones", name: "Alex Jones" }]
+  ).length, 1);
+  assert.equal(api.channelSuggestionPlan(
+    { handle: "RealAlexJones", name: "Alex Jones" },
+    [{ id: "1" }, { id: "2" }],
+    [{ handle: "AlexJones", name: "Alex Jones" }]
+  ).length, 0);
+  assert.equal(api.pinnedBarLimit(412), 2);
+  assert.equal(api.pinnedBarLimit(768), 3);
+  assert.equal(api.pinnedBarLimit(1024), 5);
+  assert.equal(api.pinnedBarLimit(1440), 6);
+  const pins = Array.from({ length: 15 }, (_, i) => ({ handle: "pin" + i, name: "Channel " + i }));
+  const phonePins = api.pinnedBarSlice(pins, api.pinnedBarLimit(412));
+  assert.equal(phonePins.shown.length, 2);
+  assert.equal(phonePins.more, true);
+  assert.equal(phonePins.hidden, 13);
+  assert.equal(api.pinnedBarSlice(pins, 6).shown.length, 6);
+  assert.deepEqual(api.pinnedSearchPlan(pins, "@pin1").map((channel) => channel.handle), ["pin1", "pin10", "pin11", "pin12", "pin13", "pin14"]);
+  assert.deepEqual(api.pinnedMove(pins, "pin14", "pin0").map((channel) => channel.handle).slice(0, 2), ["pin14", "pin0"]);
+  assert.equal(api.unpinChannelConfirm({ handle: "pin3", name: "Channel 3" }).confirm, "Unpin");
+  assert.match(content, /text: "More"/);
+  const sheet = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
+  assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
+  assert.match(content, /Drag to reorder/);
+  const tip = api.linkPlan("https://t.co/abc", "usemorphx.com/tip", "https://usemorphx.com/tip");
+  assert.equal(tip.kind, "url");
+  assert.equal(tip.url, "https://usemorphx.com/tip");
+  assert.equal(tip.text, "usemorphx.com/tip");
+  assert.equal(api.linkPlan("https://t.co/abc", "t.co/abc").url, "https://t.co/abc");
+  assert.equal(api.linkPlan("/RealAlexJones", "@RealAlexJones").kind, "mention");
+  assert.equal(api.linkPlan("/hashtag/InfoWars?src=hashtag_click", "#InfoWars").kind, "hashtag");
+  assert.equal(api.linkPlan("javascript:alert(1)", "x").kind, "text");
+  const entityParts = api.partsFromEntities("Tip https://t.co/abc @RealAlexJones #InfoWars", {
+    urls: [{ indices: [4, 20], url: "https://t.co/abc", expanded_url: "https://usemorphx.com/tip", display_url: "usemorphx.com/tip" }],
+    user_mentions: [{ indices: [21, 35], screen_name: "RealAlexJones" }],
+    hashtags: [{ indices: [36, 45], text: "InfoWars" }]
+  });
+  assert.equal(entityParts.find((part) => part.kind === "url").url, "https://usemorphx.com/tip");
+  assert.equal(entityParts.find((part) => part.kind === "mention").handle, "RealAlexJones");
+  assert.equal(entityParts.find((part) => part.kind === "hashtag").tag, "InfoWars");
+  assert.equal(api.linkifyPlain("see @NASA and #Space").filter((part) => part.kind !== "text").length, 2);
+  assert.match(content, /fillRichText\(body/);
+  assert.doesNotMatch(content, /body\.innerHTML/);
+  assert.match(content, /parsed\.handle\.toLowerCase\(\) === clean\.toLowerCase\(\)/);
   assert.equal(api.channelProfileFromBody({
     data: { user: { result: {
       rest_id: "42",
