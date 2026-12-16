@@ -757,9 +757,33 @@
   }
 
   function displayNameOf(tweet) {
-    const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
-    const legacy = core && core.legacy;
-    return String((legacy && legacy.name) || "").replace(/\s+/g, " ").trim();
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = user && user.legacy;
+    const nested = user && user.core;
+    // X moved the display name from legacy.name onto user.core.name.
+    // Leaving it unread made the card copy the @handle into the name line.
+    const raw = (nested && nested.name) || (legacy && legacy.name) || "";
+    return String(raw).replace(/\s+/g, " ").trim();
+  }
+
+  function cardAuthorLines(item) {
+    const handle = String(item && item.handle || "").replace(/^@+/, "").trim();
+    const name = String(item && item.name || "").replace(/\s+/g, " ").trim().replace(/^@+/, "");
+    const time = String(item && item.timeText || "").trim();
+    const at = handle ? "@" + handle : "";
+    const same = !!(name && handle && name.toLowerCase() === handle.toLowerCase());
+    if (name && !same) {
+      return { author: name, sub: [at, time].filter(Boolean).join(" · ") };
+    }
+    return { author: at || name, sub: time };
+  }
+
+  function bookmarkButtonLabel(view, folderName) {
+    if (view === "folder") {
+      const name = String(folderName || "").replace(/\s+/g, " ").trim();
+      if (name) return name;
+    }
+    return "Bookmarks";
   }
 
   function avatarOf(tweet) {
@@ -852,7 +876,7 @@
       id,
       url: "https://x.com/" + (handle || "i") + "/status/" + id,
       handle: handle ? "@" + handle : "",
-      name: displayNameOf(tweet) || (handle ? "@" + handle : ""),
+      name: displayNameOf(tweet),
       caption: String(legacy.full_text || "").replace(/\s+/g, " ").trim().slice(0, 280),
       lang: languagePrimary(legacy.lang),
       poster: String(clip.media_url_https || ""),
@@ -2763,14 +2787,26 @@
     const link = permalinkOf(article);
     if (!link) return null;
 
-    // Author
-    let name = "", handle = "@" + link.handle, avatar = "";
+    // Author. A parent span's text includes the @handle, so only leaf text counts.
+    // The handle is not copied into the name; the card shows it once when there
+    // is no separate display name.
+    let name = "", handle = link.handle ? "@" + String(link.handle).replace(/^@+/, "") : "", avatar = "";
     const userBlock = $('[data-testid="User-Name"]', article);
     if (userBlock) {
-      const spans = $$("span", userBlock).map((s) => s.textContent.trim()).filter(Boolean);
-      name = spans.find((t) => !t.startsWith("@") && t !== "·") || "";
-      const h = spans.find((t) => t.startsWith("@"));
-      if (h) handle = h;
+      const texts = [];
+      for (const node of $$("span, a", userBlock)) {
+        if (node.querySelector("span, a")) continue;
+        const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (text && text !== "·") texts.push(text);
+      }
+      const at = texts.find((text) => text.startsWith("@"));
+      if (at) handle = at.split(/\s/)[0];
+      const handleKey = handle.replace(/^@+/, "").toLowerCase();
+      const plain = texts.find((text) => {
+        if (text.startsWith("@")) return false;
+        return text.replace(/^@+/, "").toLowerCase() !== handleKey;
+      });
+      name = plain || "";
     }
     const avatarImg = $('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]', article);
     if (avatarImg) avatar = avatarImg.src;
@@ -2814,7 +2850,7 @@
 
     return {
       likes, views,
-      id: link.id, url: link.url, handle, name: name || link.handle,
+      id: link.id, url: link.url, handle, name,
       avatar, timeText, datetime, caption, poster, duration,
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
@@ -3077,7 +3113,9 @@
     const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     if (item.avatar) av.src = item.avatar;
 
-    const authorEl = el("div", { class: "xvt-card-author", text: item.name });
+    const authorLines = cardAuthorLines(item);
+    const authorEl = el("div", { class: "xvt-card-author", text: authorLines.author });
+    if (!authorLines.author) authorEl.hidden = true;
     if (item.handle) {
       const channelTitle = `More videos from ${item.handle}`;
       av.classList.add("xvt-channel-link");
@@ -3089,7 +3127,7 @@
       authorEl.addEventListener("click", onChannelClick);
     }
 
-    const title = el("div", { class: "xvt-card-title", text: item.caption || `Video from ${item.name}` });
+    const title = el("div", { class: "xvt-card-title", text: item.caption || `Video from ${authorLines.author || item.handle || "this post"}` });
     const translateBtn = el("button", {
       class: "xvt-translate", type: "button", hidden: "", text: "Translate"
     });
@@ -3102,7 +3140,7 @@
       title,
       translateBtn,
       authorEl,
-      el("div", { class: "xvt-card-sub", text: [item.handle, item.timeText].filter(Boolean).join(" · ") })
+      el("div", { class: "xvt-card-sub", text: authorLines.sub, hidden: authorLines.sub ? null : "" })
     ]);
 
     const saveBtn = el("button", {
@@ -4852,10 +4890,9 @@
   function bookmarkToggleText() {
     if (xFolderView === "folder") {
       const folder = xFolders.find((item) => String(item.id) === String(xFolderId));
-      if (folder && folder.name) return folder.name;
+      return bookmarkButtonLabel("folder", folder && folder.name);
     }
-    if (xFolderView === "all") return "All Bookmarks";
-    return "Bookmarks";
+    return bookmarkButtonLabel(xFolderView, "");
   }
 
   function syncBookmarkToggleLabel() {
@@ -4992,58 +5029,65 @@
   }
 
   function armFolderDelete(chip, folder) {
-    chip.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+    const open = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      chip.dataset.xvtLongPress = "1";
       openFolderMenu(chip, folder);
-    });
+    };
+    chip.addEventListener("contextmenu", open);
     let press = null;
     const clearPress = () => {
       if (!press) return;
       clearTimeout(press.timer);
       press = null;
     };
-    chip.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse") return;
+    const startPress = (x, y) => {
       clearPress();
       press = {
-        x: e.clientX,
-        y: e.clientY,
+        x: x,
+        y: y,
         timer: setTimeout(() => {
           press = null;
-          chip.dataset.xvtLongPress = "1";
-          openFolderMenu(chip, folder);
-        }, 550)
+          open(null);
+        }, 500)
       };
+    };
+    // A mouse uses the right-click menu. Android WebView often reports a
+    // finger as a mouse pointer and does not fire contextmenu on a button,
+    // so touchstart arms the same timer. The click that follows a long-press
+    // is ignored via xvtLongPress.
+    chip.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      startPress(e.clientX, e.clientY);
     });
+    chip.addEventListener("touchstart", (e) => {
+      const touch = e.changedTouches && e.changedTouches[0];
+      if (!touch) return;
+      startPress(touch.clientX, touch.clientY);
+    }, { passive: true });
     chip.addEventListener("pointerup", clearPress);
     chip.addEventListener("pointercancel", clearPress);
-    chip.addEventListener("pointermove", (e) => {
+    chip.addEventListener("touchend", clearPress);
+    chip.addEventListener("touchcancel", clearPress);
+    const moved = (x, y) => {
       if (!press) return;
-      if (Math.abs(e.clientX - press.x) > 8 || Math.abs(e.clientY - press.y) > 8) clearPress();
-    });
+      if (Math.abs(x - press.x) > 10 || Math.abs(y - press.y) > 10) clearPress();
+    };
+    chip.addEventListener("pointermove", (e) => moved(e.clientX, e.clientY));
+    chip.addEventListener("touchmove", (e) => {
+      const touch = e.changedTouches && e.changedTouches[0];
+      if (touch) moved(touch.clientX, touch.clientY);
+    }, { passive: true });
   }
 
   function folderRow(folder) {
     const on = xFolderView === "folder" && String(xFolderId) === String(folder.id);
     const chip = bookmarkChip(folder.name, on, () => openBookmarkList("folder", folder.id), folderChipMark("folder"));
     armFolderDelete(chip, folder);
-    const more = el("button", {
-      class: "xvt-folder-more", type: "button",
-      title: "Folder actions",
-      "aria-label": "Folder actions for " + folder.name
-    }, [el("span", { "aria-hidden": "true", text: "⋮" })]);
-    more.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openFolderMenu(more, folder);
-    });
-    more.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openFolderMenu(more, folder);
-    });
-    return el("span", { class: "xvt-folder-row" }, [chip, more]);
+    return chip;
   }
 
   function confirmDeleteFolder(folder) {
@@ -6723,8 +6767,11 @@
     if (!data && article) { try { data = extract(article) || extractAny(article); } catch { data = null; } }
     data = data || {};
     if (data.avatar) { watchAvatar.src = data.avatar; watchAvatar.hidden = false; } else { watchAvatar.hidden = true; }
-    watchName.textContent = data.name || "";
-    watchHandle.textContent = [data.handle, data.timeText].filter(Boolean).join(" · ");
+    const authorLines = cardAuthorLines(data);
+    watchName.textContent = authorLines.author;
+    watchName.hidden = !authorLines.author;
+    watchHandle.textContent = authorLines.sub;
+    watchHandle.hidden = !authorLines.sub;
     if (watchMeta) {
       watchMeta.dataset.handle = data.handle || "";
       const tip = data.handle ? `More videos from ${data.handle}` : "";

@@ -37,8 +37,7 @@ html {
 .xvt-watch-action,
 .xvt-card-action,
 .xvt-saved-rename,
-.xvt-saved-x,
-.xvt-folder-more {
+.xvt-saved-x {
   min-height: 44px;
   min-width: 44px;
 }

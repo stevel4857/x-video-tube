@@ -222,6 +222,8 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .xvt-card-author, .xvt-card-sub { font-size: 13px; color: var(--xvt-muted); margin-top: 3px; }
+.xvt-card-author[hidden], .xvt-card-sub[hidden],
+.xvt-watch-name[hidden], .xvt-watch-handle[hidden] { display: none !important; }
 .xvt-translate {
   appearance: none; border: 0; cursor: pointer;
   display: inline-flex; align-items: center;
@@ -1181,6 +1183,13 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   font: 700 16px/1 "Segoe UI", Roboto, Arial, sans-serif;
 }
 .xvt-folder-more:hover { background: rgba(255, 255, 255, 0.12); }
+.xvt-folder-chip,
+.xvt-bookmark-chip {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
 .xvt-folder-confirm-backdrop {
   position: fixed;
   inset: 0;
@@ -1192,15 +1201,6 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   padding: 16px;
 }
 .xvt-folder-confirm-title { font-weight: 700; font-size: 16px; }
-@media (pointer: coarse), (max-width: 1199px) {
-  .xvt-folder-more {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-  }
-}
 .xvt-folder-chip {
   background: #7a1a17;
   color: #ffffff;
