@@ -321,6 +321,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 @media (max-width: 599px) {
   .xvt-channel-lead-card { flex-wrap: wrap; }
   .xvt-channel-lead-pin { flex: 1 1 100%; }
+  .xvt-channel-suggest { flex-wrap: wrap; }
+  .xvt-channel-suggest-list { flex: 1 1 100%; }
 }
 @media (max-width: 1199px) {
   .xvt-topbar {
@@ -958,6 +960,30 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   color: #aaa;
   font-size: 14px;
 }
+.xvt-channel-suggest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-top: 12px;
+}
+.xvt-channel-suggest-label {
+  flex: 0 0 auto;
+  color: #aaa;
+  font-size: 14px;
+}
+.xvt-channel-suggest-list {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.xvt-channel-suggest-list::-webkit-scrollbar { display: none; }
 .xvt-channel-matches {
   flex: 0 0 auto;
   display: flex;

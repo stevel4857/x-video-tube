@@ -2006,6 +2006,38 @@
     };
   }
 
+  // People search uses the display name ("Alex Jones"), not the typed handle.
+  function channelSuggestionTerm(profile) {
+    const handle = String(profile && profile.handle || "").replace(/^@+/, "").trim();
+    const name = String(profile && profile.name || "").replace(/\s+/g, " ").trim();
+    if (name && name.toLowerCase() !== handle.toLowerCase()) return name;
+    return handle;
+  }
+
+  // No videos, or only one, is too thin. Suggest other accounts from that name.
+  function channelSuggestionPlan(profile, ownVideos, people) {
+    const own = (Array.isArray(ownVideos) ? ownVideos : []).filter((video) => video && video.id);
+    if (own.length >= 2) return [];
+    const self = String(profile && profile.handle || "").replace(/^@+/, "").trim().toLowerCase();
+    const out = [];
+    const seen = new Set();
+    for (const person of Array.isArray(people) ? people : []) {
+      const handle = String(person && person.handle || "").replace(/^@+/, "").trim();
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) continue;
+      const key = handle.toLowerCase();
+      if (key === self || seen.has(key)) continue;
+      seen.add(key);
+      const avatar = String(person && person.avatar || "");
+      out.push({
+        handle,
+        name: String(person && person.name || "").replace(/\s+/g, " ").trim(),
+        avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
+      });
+      if (out.length >= 4) break;
+    }
+    return out;
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -2107,6 +2139,7 @@
   let channelLeadKey = "";
   let channelLeadProfile = null;
   let channelLeadVideos = [];
+  let channelLeadSuggestions = [];
   // v1.5 queue / autoplay
   let watchQueue = [];
   let watchIndex = -1;
@@ -3347,6 +3380,46 @@
     return studioVideosFromTimeline(search && search.body, handle);
   }
 
+  // "yes" has a video, "no" is an empty timeline, "unknown" is a failed request.
+  async function channelVideoVerdict(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    let res = null;
+    try {
+      res = await gql("UserByScreenName", { screen_name: clean, withSafetyModeUserFields: true }, "GET");
+    } catch { return "unknown"; }
+    const profile = channelProfileFromBody(res && res.body);
+    if (!profile.userId || !profile.handle || profile.handle.toLowerCase() !== clean.toLowerCase()) return "unknown";
+    const media = await gqlTimeline("UserMedia", {
+      userId: profile.userId,
+      count: 20,
+      includePromotedContent: false,
+      withClientEventToken: false,
+      withBirdwatchNotes: false,
+      withVoice: true
+    });
+    const status = media && media.httpStatus;
+    if (!status || status < 200 || status >= 300) return "unknown";
+    const videos = studioVideosFromTimeline(media.body, profile.handle);
+    return videos.length ? "yes" : "no";
+  }
+
+  async function loadChannelSuggestions(profile, videos) {
+    if ((videos || []).filter((video) => video && video.id).length >= 2) return [];
+    const term = channelSuggestionTerm(profile);
+    let people = [];
+    try { people = await fetchChannelMatches(term); } catch { people = []; }
+    const candidates = channelSuggestionPlan(profile, videos, people);
+    const kept = [];
+    for (const person of candidates) {
+      let verdict = "unknown";
+      try { verdict = await channelVideoVerdict(person.handle); } catch { verdict = "unknown"; }
+      if (verdict === "no") continue;
+      kept.push(person);
+      if (kept.length >= 4) break;
+    }
+    return kept;
+  }
+
   async function loadChannelLead(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     let profile = { handle: clean, name: "", avatar: "", userId: "" };
@@ -3370,6 +3443,7 @@
     if (!plan.show || plan.mode !== "mentions") {
       channelLeadProfile = null;
       channelLeadVideos = [];
+      channelLeadSuggestions = [];
       paintChannelLead();
       return;
     }
@@ -3378,12 +3452,20 @@
     if (token !== channelLeadToken) return;
     channelLeadProfile = loaded.channel;
     channelLeadVideos = loaded.videos || [];
+    channelLeadSuggestions = [];
     if (searchField && loaded.channel && loaded.channel.handle) {
       const typed = String(searchField.value || "").replace(/^@+/, "").trim();
       if (!typed || typed.toLowerCase() === loaded.channel.handle.toLowerCase()) {
         searchField.value = "@" + loaded.channel.handle;
       }
     }
+    paintChannelLead();
+    if ((loaded.videos || []).length >= 2 || !loaded.channel) return;
+    let suggestions = [];
+    try { suggestions = await loadChannelSuggestions(loaded.channel, loaded.videos || []); }
+    catch { suggestions = []; }
+    if (token !== channelLeadToken) return;
+    channelLeadSuggestions = suggestions;
     paintChannelLead();
   }
 
@@ -3393,8 +3475,9 @@
     const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideos) : { show: false, channel: null, videos: [] };
     const pinned = !!(plan.show && plan.channel && isPinned(plan.channel.handle));
     const videoKey = (plan.videos || []).map((video) => video.id).join(",");
+    const suggestKey = (live ? channelLeadSuggestions : []).map((person) => person.handle).join(",");
     const key = plan.show && plan.channel
-      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, videoKey, pinned ? "1" : "0"].join("|")
+      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, videoKey, suggestKey, pinned ? "1" : "0"].join("|")
       : "";
     if (key === channelLeadKey && (key || channelLead.hidden)) return;
     channelLeadKey = key;
@@ -3431,6 +3514,39 @@
         class: "xvt-channel-lead-empty",
         text: "No videos from this account yet."
       }));
+    }
+    const suggestions = live ? channelLeadSuggestions : [];
+    if (suggestions.length) {
+      const list = el("div", { class: "xvt-channel-suggest-list" });
+      for (const person of suggestions) {
+        const face = el("img", { class: "xvt-channel-match-avatar", alt: "", referrerpolicy: "no-referrer" });
+        if (person.avatar) face.src = person.avatar;
+        else face.hidden = true;
+        const label = person.name && person.name.toLowerCase() !== person.handle.toLowerCase()
+          ? person.name
+          : "@" + person.handle;
+        const btn = el("button", {
+          class: "xvt-channel-match",
+          type: "button",
+          title: "Videos from @" + person.handle
+        }, [
+          face,
+          el("span", { class: "xvt-channel-match-copy" }, [
+            el("span", { class: "xvt-channel-match-name", text: label }),
+            el("span", { class: "xvt-channel-match-handle", text: "@" + person.handle })
+          ])
+        ]);
+        if (!person.name || person.name.toLowerCase() === person.handle.toLowerCase()) {
+          const handleLine = btn.querySelector(".xvt-channel-match-handle");
+          if (handleLine) handleLine.hidden = true;
+        }
+        btn.addEventListener("click", () => openCreatorChannel(person.handle, { fromSearch: true }));
+        list.append(btn);
+      }
+      channelLead.append(el("div", { class: "xvt-channel-suggest", "aria-label": "Did you mean" }, [
+        el("span", { class: "xvt-channel-suggest-label", text: "Did you mean" }),
+        list
+      ]));
     }
     channelLead.hidden = false;
     if (featured) {
