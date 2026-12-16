@@ -1835,6 +1835,43 @@
     return { add: false, keepBookmark: true };
   }
 
+  // @name and from:name are a channel. A single word might be a handle.
+  // Anything else stays a video search. filter:native_video is added once.
+  function videoSearchPlan(raw) {
+    const text = String(raw || "").replace(/\s+/g, " ").trim();
+    const stripped = text.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    const from = stripped.match(/^from:@?([A-Za-z0-9_]{1,15})$/i);
+    if (from) return { kind: "channel", handle: from[1], query: "" };
+    const at = stripped.match(/^@([A-Za-z0-9_]{1,15})$/);
+    if (at) return { kind: "channel", handle: at[1], query: "" };
+    const bare = stripped.match(/^([A-Za-z0-9_]{1,15})$/);
+    if (bare) return { kind: "maybe-channel", handle: bare[1], query: bare[1] + " filter:native_video" };
+    if (!text) return { kind: "videos", handle: "", query: "filter:native_video" };
+    const query = /filter:native_video/i.test(text) ? text : text + " filter:native_video";
+    return { kind: "videos", handle: "", query };
+  }
+
+  function channelMatchesFromTypeahead(body) {
+    const users = body && Array.isArray(body.users) ? body.users : [];
+    const out = [];
+    const seen = new Set();
+    for (const user of users) {
+      const handle = String(user && (user.screen_name || user.screenName) || "").replace(/^@+/, "").trim();
+      if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) continue;
+      const key = handle.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const avatar = String((user && (user.profile_image_url_https || user.profile_image_url)) || "").trim();
+      out.push({
+        handle: handle,
+        name: String(user && user.name || "").replace(/\s+/g, " ").trim(),
+        avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
+      });
+      if (out.length >= 8) break;
+    }
+    return out;
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -1930,6 +1967,8 @@
   // v1.5 pinned channels
   let pinnedChannels = [];
   let pinnedBar, pinnedList, channelPinBtn;
+  let channelMatchBar, channelMatchList;
+  let channelMatchToken = 0;
   // v1.5 queue / autoplay
   let watchQueue = [];
   let watchIndex = -1;
@@ -2233,9 +2272,7 @@
     searchForm.addEventListener("submit", (e) => {
       e.preventDefault();
       dismissSavedFilter();
-      const q = searchInput.value.trim();
-      const query = q ? `${q} filter:native_video` : "filter:native_video";
-      navigateApp(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`);
+      submitVideoSearch(searchInput.value);
     });
 
     countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
@@ -2319,6 +2356,11 @@
       pinnedList,
       pinAddBtn,
       channelPinBtn
+    ]);
+    channelMatchList = el("div", { class: "xvt-channel-match-list" });
+    channelMatchBar = el("div", { class: "xvt-channel-matches", hidden: "", "aria-label": "Matching people" }, [
+      el("span", { class: "xvt-pinned-label", text: "People:" }),
+      channelMatchList
     ]);
 
     savedList = el("div", { class: "xvt-saved-list" });
@@ -2439,7 +2481,7 @@
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [emptyMsg, featured, grid, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -3082,10 +3124,10 @@
     }
   }
 
-  function openCreatorChannel(handle) {
+  function openCreatorChannel(handle, opts) {
     dismissSavedFilter();
     const clean = String(handle || "").replace(/^@+/, "").trim();
-    if (!clean) return;
+    if (!clean || !/^[A-Za-z0-9_]{1,15}$/.test(clean)) return;
     // If the Watch Stage is open, close it without going back in history,
     // then navigate to the creator's video-only channel.
     if (mode === "theater") {
@@ -3093,8 +3135,123 @@
       theaterFrom = null;
       applyVisibility();
     }
+    if (opts && opts.fromSearch && searchField) searchField.value = "@" + clean;
     const q = `from:${clean} filter:native_video`;
     navigateApp(`https://x.com/search?q=${encodeURIComponent(q)}&f=live`, "href");
+  }
+
+  async function lookupScreenName(handle) {
+    const wanted = String(handle || "").replace(/^@+/, "").trim();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(wanted)) return "";
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    let res = null;
+    try {
+      res = await gql("UserByScreenName", { screen_name: wanted, withSafetyModeUserFields: true }, "GET");
+    } catch { return ""; }
+    const profile = studioProfileFromBody(res && res.body);
+    if (!profile.userId || !profile.handle) return "";
+    if (profile.handle.toLowerCase() !== wanted.toLowerCase()) return "";
+    return profile.handle;
+  }
+
+  async function submitVideoSearch(raw) {
+    const plan = videoSearchPlan(raw);
+    if (plan.kind === "videos") {
+      navigateApp("https://x.com/search?q=" + encodeURIComponent(plan.query) + "&f=live");
+      return;
+    }
+    const found = await lookupScreenName(plan.handle);
+    if (plan.kind === "maybe-channel" && !found) {
+      navigateApp("https://x.com/search?q=" + encodeURIComponent(plan.query) + "&f=live");
+      return;
+    }
+    openCreatorChannel(found || plan.handle, { fromSearch: true });
+  }
+
+  function searchQueryFromLocation() {
+    try {
+      const url = new URL(location.href);
+      if (!url.pathname.startsWith("/search")) return "";
+      return url.searchParams.get("q") || "";
+    } catch { return ""; }
+  }
+
+  function renderChannelMatchBar(users) {
+    if (!channelMatchBar || !channelMatchList) return;
+    const list = Array.isArray(users) ? users : [];
+    channelMatchList.replaceChildren();
+    if (!list.length) {
+      channelMatchBar.hidden = true;
+      return;
+    }
+    for (const user of list) {
+      const avatar = el("img", { class: "xvt-channel-match-avatar", alt: "", referrerpolicy: "no-referrer" });
+      if (user.avatar) avatar.src = user.avatar;
+      else avatar.hidden = true;
+      const label = user.name && user.name.toLowerCase() !== user.handle.toLowerCase()
+        ? user.name
+        : "@" + user.handle;
+      const btn = el("button", {
+        class: "xvt-channel-match",
+        type: "button",
+        title: "Videos from @" + user.handle
+      }, [
+        avatar,
+        el("span", { class: "xvt-channel-match-copy" }, [
+          el("span", { class: "xvt-channel-match-name", text: label }),
+          el("span", { class: "xvt-channel-match-handle", text: "@" + user.handle })
+        ])
+      ]);
+      if (!user.name || user.name.toLowerCase() === user.handle.toLowerCase()) {
+        const handleLine = btn.querySelector(".xvt-channel-match-handle");
+        if (handleLine) handleLine.hidden = true;
+      }
+      btn.addEventListener("click", () => openCreatorChannel(user.handle, { fromSearch: true }));
+      channelMatchList.append(btn);
+    }
+    channelMatchBar.hidden = false;
+    markScrollRows();
+  }
+
+  async function fetchChannelMatches(term) {
+    const q = String(term || "").trim();
+    if (!q) return [];
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    const url = "https://x.com/i/api/1.1/search/typeahead.json?" + new URLSearchParams({
+      q: q,
+      src: "search_box",
+      result_type: "users"
+    });
+    const res = await fetch(url, {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        authorization: "Bearer " + (xBearer || X_WEB_BEARER),
+        "x-csrf-token": readCt0(),
+        "x-twitter-auth-type": "OAuth2Session",
+        "x-twitter-active-user": "yes",
+        accept: "application/json"
+      }
+    });
+    if (!res.ok) return [];
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    return channelMatchesFromTypeahead(body);
+  }
+
+  async function refreshChannelMatches() {
+    const token = ++channelMatchToken;
+    const query = searchQueryFromLocation();
+    const plan = videoSearchPlan(query);
+    if (!query || plan.kind === "channel") {
+      renderChannelMatchBar([]);
+      return;
+    }
+    const term = query.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    let users = [];
+    try { users = await fetchChannelMatches(term); } catch { users = []; }
+    if (token !== channelMatchToken) return;
+    renderChannelMatchBar(users);
   }
 
   function buildCard(item, badge) {
@@ -4157,7 +4314,7 @@
       el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "X Video Tube Help" }), closeBtn]),
       el("div", { class: "xvt-help-body" }, [
         el("h3", { class: "xvt-help-section", text: "Search Tips" }),
-        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. Click an example to try it:" }),
+        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle opens that person's videos. Click an example to try it:" }),
         searchList,
         el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
         tips
@@ -4949,7 +5106,7 @@
   }
 
   function markScrollRows() {
-    const rows = $$(".xvt-pills, .xvt-topics, .xvt-pinned-list, .xvt-bookmarks-actions, .xvt-saved-list");
+    const rows = $$(".xvt-pills, .xvt-topics, .xvt-pinned-list, .xvt-bookmarks-actions, .xvt-saved-list, .xvt-channel-match-list");
     for (const row of rows) {
       const more = row.scrollWidth > row.clientWidth + 2;
       const atEnd = row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
@@ -7936,6 +8093,7 @@
     applyPendingHomeTab();
     updateActiveChips();
     renderPinnedBar();
+    refreshChannelMatches();
     setTimeout(scan, 600);
     if (!currentStatusId()) scheduleAutoFill(2500);
   }
@@ -8152,6 +8310,7 @@
       updateActiveChips();
       scan();
       scheduleRender();
+      refreshChannelMatches();
       if (mode === "grid") scheduleAutoFill(2500);
     });
 

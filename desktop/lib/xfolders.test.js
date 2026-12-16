@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -676,6 +676,38 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   const mobileCss = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
   assert.match(mobileCss, /\.xvt-topbar \.xvt-search-row \.xvt-normal-x \{[^}]*padding:\s*0/);
   assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
+});
+
+test("an @handle search opens that channel and keywords stay video searches", () => {
+  assert.deepEqual(api.videoSearchPlan("@realalexjones"), { kind: "channel", handle: "realalexjones", query: "" });
+  assert.deepEqual(api.videoSearchPlan("@RealAlexJones"), { kind: "channel", handle: "RealAlexJones", query: "" });
+  assert.deepEqual(api.videoSearchPlan("from:RealAlexJones"), { kind: "channel", handle: "RealAlexJones", query: "" });
+  assert.deepEqual(api.videoSearchPlan("from:@realalexjones filter:native_video"), { kind: "channel", handle: "realalexjones", query: "" });
+  assert.deepEqual(api.videoSearchPlan("realalexjones"), {
+    kind: "maybe-channel",
+    handle: "realalexjones",
+    query: "realalexjones filter:native_video"
+  });
+  assert.deepEqual(api.videoSearchPlan("AI film"), { kind: "videos", handle: "", query: "AI film filter:native_video" });
+  assert.deepEqual(api.videoSearchPlan("music filter:native_video"), {
+    kind: "maybe-channel",
+    handle: "music",
+    query: "music filter:native_video"
+  });
+  assert.equal(api.videoSearchPlan("AI film filter:native_video").kind, "videos");
+  assert.equal(api.videoSearchPlan("AI film filter:native_video").query, "AI film filter:native_video");
+  assert.deepEqual(api.videoSearchPlan(""), { kind: "videos", handle: "", query: "filter:native_video" });
+  const people = api.channelMatchesFromTypeahead({
+    users: [
+      { screen_name: "RealAlexJones", name: "Alex Jones", profile_image_url_https: "https://pbs.twimg.com/a.jpg" },
+      { screen_name: "realalexjones", name: "Duplicate" },
+      { screen_name: "bad name", name: "Nope" }
+    ]
+  });
+  assert.deepEqual(people, [{ handle: "RealAlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" }]);
+  assert.match(content, /submitVideoSearch\(searchInput\.value\)/);
+  assert.match(content, /from:\$\{clean\} filter:native_video/);
+  assert.match(content, /text: "People:"/);
 });
 
 test("folder fetches stay at three at a time", async () => {
