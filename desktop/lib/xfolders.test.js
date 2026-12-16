@@ -670,6 +670,11 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.equal(guest.navigate, true);
   assert.equal(guest.showFolders, false);
   assert.match(css, /xvt-normal-x-short/);
+  assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*justify-content:\s*center/);
+  assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*width:\s*44px/);
+  assert.match(css, /\.xvt-normal-x-label \{ display: none; \}/);
+  const mobileCss = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
+  assert.match(mobileCss, /\.xvt-topbar \.xvt-search-row \.xvt-normal-x \{[^}]*padding:\s*0/);
   assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
 });
 
