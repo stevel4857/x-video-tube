@@ -1878,7 +1878,9 @@
     const clean = String(handle || "").replace(/^@+/, "").trim();
     return {
       from: "from:" + clean + " filter:native_video",
-      mentions: "(@" + clean + " OR url:x.com/" + clean + " OR url:twitter.com/" + clean + ") -from:" + clean + " filter:native_video"
+      mentions: "(@" + clean + " OR url:x.com/" + clean + " OR url:twitter.com/" + clean + ") -from:" + clean + " filter:native_video",
+      fromFeed: "live",
+      mentionsFeed: "top"
     };
   }
 
@@ -3169,7 +3171,8 @@
     if (opts && opts.fromSearch && searchField) searchField.value = "@" + clean;
     const queries = channelViewQueries(clean);
     const q = mode === "mentions" ? queries.mentions : queries.from;
-    navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=live", "href");
+    const feed = mode === "mentions" ? queries.mentionsFeed : queries.fromFeed;
+    navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + feed, "href");
   }
 
   function renderChannelSwitch() {

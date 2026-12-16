@@ -710,6 +710,9 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.match(view.mentions, /@RealAlexJones/);
   assert.match(view.mentions, /-from:RealAlexJones/);
   assert.match(view.mentions, /url:x\.com\/RealAlexJones/);
+  assert.match(view.mentions, /filter:native_video/);
+  assert.equal(view.fromFeed, "live");
+  assert.equal(view.mentionsFeed, "top");
   assert.deepEqual(api.channelViewPlan(view.from), { show: true, mode: "from", handle: "RealAlexJones" });
   assert.deepEqual(api.channelViewPlan(view.mentions), { show: true, mode: "mentions", handle: "RealAlexJones" });
   assert.equal(api.channelViewPlan("AI film filter:native_video").show, false);

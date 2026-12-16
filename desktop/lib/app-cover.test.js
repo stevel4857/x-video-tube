@@ -144,7 +144,7 @@ test("the cover waits until documentElement exists", () => {
 test("in-app routes arm the cover before they navigate", () => {
   assert.match(contentSource, /function navigateApp\(/);
   assert.match(contentSource, /xvt:coverNext/);
-  assert.match(contentSource, /navigateApp\("https:\/\/x\.com\/search\?q=" \+ encodeURIComponent\(q\) \+ "&f=live", "href"\)/);
+  assert.match(contentSource, /navigateApp\("https:\/\/x\.com\/search\?q=" \+ encodeURIComponent\(q\) \+ "&f=" \+ feed, "href"\)/);
   assert.match(contentSource, /navigateApp\("https:\/\/x\.com\/home"\)/);
   assert.match(contentSource, /navigateApp\("https:\/\/x\.com\/i\/bookmarks"\)/);
   assert.match(contentSource, /navigateApp\(plan\.url, "replace"\)/);
