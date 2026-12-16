@@ -1739,6 +1739,13 @@
     const key = String(id || "");
     return (folders || []).filter((folder) => folder && String(folder.id) !== key);
   }
+
+  // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
+  function versionLabel(version) {
+    const text = String(version == null ? "" : version).trim();
+    if (!/^\d+\.\d+\.\d+$/.test(text) || text === "0.0.0") return "";
+    return "Version " + text;
+  }
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2014,7 +2021,8 @@
       menuAction("Export Saved", () => downloadLibrary()),
       menuAction("Import Saved", () => importInput.click()),
       importInput,
-      watchMenuSection
+      watchMenuSection,
+      versionLine()
     ]);
     menu.addEventListener("click", (e) => e.stopPropagation());
     return menu;
@@ -7603,6 +7611,35 @@
     }
     try { chrome.storage.local.set({ xvtUpdateDismissed: updateRemote }); } catch { /* ignore */ }
     applyUpdateNotice({ show: false, text: "" });
+  }
+
+  function shellVersion() {
+    try {
+      const desktop = window.xvtDesktop && window.xvtDesktop.appVersion;
+      if (desktop) return String(desktop);
+    } catch { /* ignore */ }
+    try {
+      const android = window.XvtAndroid && window.XvtAndroid.appVersion;
+      if (typeof android === "function") {
+        const value = android.call(window.XvtAndroid);
+        if (value) return String(value);
+      }
+    } catch { /* ignore */ }
+    return "";
+  }
+
+  function runningAppVersion() {
+    const shell = shellVersion();
+    if (shell) return shell;
+    const manifest = extensionManifest();
+    return manifest && manifest.version || "";
+  }
+
+  function versionLine() {
+    const text = versionLabel(runningAppVersion());
+    const line = el("div", { class: "xvt-version", text: text });
+    if (!text) line.hidden = true;
+    return line;
   }
 
   function extensionManifest() {

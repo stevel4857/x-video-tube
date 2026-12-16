@@ -126,7 +126,8 @@ async function start() {
   ipcMain.on("xvt-preload-bootstrap", (event, url) => {
     event.returnValue = {
       cover: sessionReady && shouldInjectContent(String(url || "")),
-      source: appCoverSource
+      source: appCoverSource,
+      version: app.getVersion()
     };
   });
 

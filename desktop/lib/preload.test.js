@@ -73,6 +73,7 @@ test("sandboxed preload exposes xvtDesktop and installs the passkey block in wor
   assert.equal(worlds.length, 1);
   assert.equal(worlds[0].worldId, 0);
   assert.equal(worlds[0].code, PAGE_BLOCKER_SOURCE);
+  assert.equal(window.xvtDesktop.appVersion, "");
   assert.equal(typeof window.xvtDesktop.storageGet, "function");
   assert.equal(typeof window.xvtDesktop.storageSet, "function");
   assert.equal(typeof window.xvtDesktop.subscribeStorage, "function");
@@ -138,6 +139,22 @@ test("a throwing passkey block still exposes xvtDesktop", () => {
   assert.equal(typeof window.xvtDesktop.storageGet, "function");
   assert.equal(typeof window.xvtDesktop.storageSet, "function");
   assert.equal(typeof window.xvtDesktop.subscribeStorage, "function");
+});
+
+test("the preload keeps the desktop shell version from the bootstrap", () => {
+  const { window, logs } = loadPreload({
+    webFrame: { executeJavaScriptInIsolatedWorld() {} },
+    ipcRenderer: {
+      sendSync(channel) {
+        assert.equal(channel, "xvt-preload-bootstrap");
+        return { cover: false, source: "", version: "1.6.2" };
+      },
+      invoke() { return Promise.resolve(null); },
+      on() {}
+    }
+  });
+  assert.equal(logs.length, 0);
+  assert.equal(window.xvtDesktop.appVersion, "1.6.2");
 });
 
 test("a missing webFrame still exposes xvtDesktop", () => {

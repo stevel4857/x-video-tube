@@ -16,7 +16,7 @@ function loadFeatures() {
   assert.ok(start !== -1 && end > start, "feature policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeLibrary, createCategory, renameCategory, deleteCategory, categoryIdsForVideo, toggleVideoInCategory, videosForFilter, exportLibrary, importLibrary, storageWritePlan, storageFailurePlan, pickNewerLibrary, homeClickPlan, likeControlPlan, likeButtonView, toggleLikeView, bookmarkControlPlan, bookmarkButtonView, toggleBookmarkView, emptyLibrary };"
+    body + "\nreturn { normalizeLibrary, createCategory, renameCategory, deleteCategory, categoryIdsForVideo, toggleVideoInCategory, videosForFilter, exportLibrary, importLibrary, storageWritePlan, storageFailurePlan, pickNewerLibrary, homeClickPlan, likeControlPlan, likeButtonView, toggleLikeView, bookmarkControlPlan, bookmarkButtonView, toggleBookmarkView, emptyLibrary, versionLabel };"
   )();
 }
 
@@ -265,6 +265,23 @@ test("support links use the dedicated Stripe payment link", () => {
     assert.ok(text.includes(TIP), rel);
     assert.equal(text.includes(OLD_TIP), false, rel);
   }
+});
+
+test("the menu version line uses the shell or manifest version", () => {
+  assert.equal(api.versionLabel("1.6.2"), "Version 1.6.2");
+  assert.equal(api.versionLabel(" 10.0.1 "), "Version 10.0.1");
+  assert.equal(api.versionLabel("0.0.0"), "");
+  assert.equal(api.versionLabel(""), "");
+  assert.equal(api.versionLabel("1.6"), "");
+  assert.equal(api.versionLabel(null), "");
+  assert.match(content, /class: "xvt-version"/);
+  assert.match(content, /xvtDesktop\.appVersion/);
+  assert.match(content, /XvtAndroid\.appVersion/);
+  assert.match(css, /\.xvt-version\s*\{[^}]*color:\s*#888/);
+  const bridge = fs.readFileSync(path.join(root, "android/app/src/main/java/com/steveknowsweb/xvideotube/XvtJsBridge.kt"), "utf8");
+  assert.match(bridge, /fun appVersion\(\): String = BuildConfig\.VERSION_NAME/);
+  const main = fs.readFileSync(path.join(root, "desktop/main.js"), "utf8");
+  assert.match(main, /version: app\.getVersion\(\)/);
 });
 
 test("the download list keeps Chrome and Edge first", () => {

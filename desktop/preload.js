@@ -44,6 +44,7 @@ const PAGE_BLOCKER_SOURCE = `(() => {
 
 let desktopCover = false;
 let appCoverSource = "";
+let appVersion = "";
 try {
   const href = typeof location !== "undefined" && location ? location.href : "";
   if (ipcRenderer && typeof ipcRenderer.sendSync === "function") {
@@ -51,6 +52,7 @@ try {
     if (payload && typeof payload === "object") {
       desktopCover = payload.cover === true;
       appCoverSource = typeof payload.source === "string" ? payload.source : "";
+      appVersion = typeof payload.version === "string" ? payload.version : "";
     }
   }
 } catch (err) { /* the cover is optional; the storage bridge is not */ }
@@ -73,6 +75,7 @@ try {
   console.error("X Video Tube: could not install the passkey block:", err && err.message ? err.message : err);
 } finally {
   contextBridge.exposeInMainWorld("xvtDesktop", {
+    appVersion: appVersion,
     storageGet: (defaults) => ipcRenderer.invoke("xvt-storage-get", defaults),
     storageSet: (items) => ipcRenderer.invoke("xvt-storage-set", items),
     subscribeStorage: (callback) => {
