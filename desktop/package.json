@@ -1,7 +1,7 @@
 {
   "name": "x-video-tube",
   "productName": "X Video Tube",
-  "version": "1.6.4",
+  "version": "1.6.5",
   "description": "Desktop app for X Video Tube. Turns x.com into a YouTube-style, video-only viewer.",
   "main": "main.js",
   "private": true,
