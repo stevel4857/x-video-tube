@@ -1059,8 +1059,9 @@ button.xvt-text-link { display: inline; }
 .xvt-pinned-label { color: var(--xvt-muted); font-size: 13px; flex: 0 0 auto; }
 .xvt-pinned-list {
   display: flex; gap: 8px; flex-wrap: nowrap; overflow: hidden;
-  min-width: 0; flex: 1 1 auto;
+  min-width: 0; flex: 0 1 auto;
 }
+.xvt-pinned-bar > .xvt-pin-add { margin-left: auto; }
 .xvt-pinned-empty { color: #777; font-size: 13px; white-space: nowrap; }
 .xvt-pinned-pill {
   display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 190px;
@@ -1503,8 +1504,8 @@ button.xvt-text-link { display: inline; }
     overflow: hidden;
   }
   .xvt-saved-list,
-  .xvt-pinned-list,
   .xvt-bookmarks-actions { flex: 1 1 auto; }
+  .xvt-pinned-list { flex: 0 1 auto; }
   .xvt-bookmarks-list {
     flex-wrap: wrap;
     overflow: visible;

@@ -787,6 +787,11 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.equal(api.unpinChannelConfirm({ handle: "pin3", name: "Channel 3" }).confirm, "Unpin");
   assert.match(content, /text: "More"/);
   const sheet = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(sheet, /\.xvt-pinned-list \{[^}]*flex:\s*0 1 auto/);
+  assert.match(sheet, /\.xvt-pinned-bar > \.xvt-pin-add \{[^}]*margin-left:\s*auto/);
+  const mobileSheet = fs.readFileSync(path.join(__dirname, "..", "..", "android/app/src/main/assets/xvt-mobile.css"), "utf8");
+  assert.match(mobileSheet, /\.xvt-pinned-list \{ flex: 0 1 auto; \}/);
+  assert.doesNotMatch(mobileSheet, /\.xvt-pinned-list \{ flex: 1 1 auto; \}/);
   assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
   assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
   assert.match(content, /Drag to reorder/);
