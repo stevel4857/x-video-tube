@@ -1087,7 +1087,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.6.7");
+  assert.equal(manifest.version, "1.6.8");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);
   assert.match(content, /text: "Download zip"/);
