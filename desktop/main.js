@@ -16,7 +16,7 @@ const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = re
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
 const { videoDownloadUrl, videoSaveName, downloadVideoFile } = require("./lib/video-download");
-const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent } = require("./lib/navigation");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent, composerWindowPlan } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
@@ -389,22 +389,25 @@ function openComposerWindow(parent) {
     composerWindow.focus();
     return;
   }
-  const width = 700;
-  const height = 800;
-  const bounds = parent && !parent.isDestroyed()
-    ? parent.getBounds()
-    : { x: 0, y: 0, width: 1280, height: 900 };
+  const owner = mainWindow && !mainWindow.isDestroyed()
+    ? mainWindow
+    : (parent && !parent.isDestroyed() ? parent : null);
+  const plan = composerWindowPlan(owner ? owner.getBounds() : null);
   const win = new BrowserWindow({
-    parent: parent && !parent.isDestroyed() ? parent : undefined,
-    width,
-    height,
-    x: Math.max(0, Math.round(bounds.x + (bounds.width - width) / 2)),
-    y: Math.max(0, Math.round(bounds.y + (bounds.height - height) / 2)),
-    title: "Post video",
+    parent: owner || undefined,
+    modal: !!owner && plan.modal,
+    width: plan.width,
+    height: plan.height,
+    x: plan.x,
+    y: plan.y,
+    title: plan.title,
+    skipTaskbar: plan.skipTaskbar,
     backgroundColor: BACKGROUND,
     autoHideMenuBar: true,
     webPreferences: webPreferences()
   });
+  win.setMenu(null);
+  win.on("page-title-updated", (event) => event.preventDefault());
   composerWindow = win;
   composerContents.add(win.webContents);
   let sawCompose = false;
@@ -414,6 +417,13 @@ function openComposerWindow(parent) {
   };
   win.webContents.on("did-navigate", note);
   win.webContents.on("did-navigate-in-page", note);
+  if (owner) {
+    const closeWithOwner = () => {
+      if (!win.isDestroyed()) win.close();
+    };
+    owner.once("closed", closeWithOwner);
+    win.on("closed", () => owner.removeListener("closed", closeWithOwner));
+  }
   win.on("closed", () => {
     if (composerWindow === win) composerWindow = null;
   });

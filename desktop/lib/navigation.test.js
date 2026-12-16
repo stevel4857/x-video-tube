@@ -2,6 +2,17 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const nav = require("./navigation");
 
+test("the composer window sits on top of its parent", () => {
+  const plan = nav.composerWindowPlan({ x: 80, y: 40, width: 1440, height: 900 });
+  assert.equal(plan.width, 700);
+  assert.equal(plan.height, 800);
+  assert.equal(plan.x, 80 + 370);
+  assert.equal(plan.y, 40 + 50);
+  assert.equal(plan.title, "Post video");
+  assert.equal(plan.modal, true);
+  assert.equal(plan.skipTaskbar, true);
+});
+
 test("the composer window closes after a sent post leaves /compose", () => {
   assert.equal(nav.composerIsOpen("https://x.com/compose/post"), true);
   assert.equal(nav.composerWasSent("https://x.com/nasa/status/99", true), true);
