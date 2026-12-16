@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -772,6 +772,21 @@ test("an @handle search opens that channel and keywords stay video searches", ()
     [{ id: "1" }, { id: "2" }],
     [{ handle: "AlexJones", name: "Alex Jones" }]
   ).length, 0);
+  assert.equal(api.pinnedBarLimit(412), 3);
+  assert.equal(api.pinnedBarLimit(768), 5);
+  assert.equal(api.pinnedBarLimit(1024), 6);
+  assert.equal(api.pinnedBarLimit(1440), 6);
+  const pins = Array.from({ length: 15 }, (_, i) => ({ handle: "pin" + i, name: "Channel " + i }));
+  const phonePins = api.pinnedBarSlice(pins, api.pinnedBarLimit(412));
+  assert.equal(phonePins.shown.length, 3);
+  assert.equal(phonePins.more, true);
+  assert.equal(phonePins.hidden, 12);
+  assert.equal(api.pinnedBarSlice(pins, 6).shown.length, 6);
+  assert.deepEqual(api.pinnedSearchPlan(pins, "@pin1").map((channel) => channel.handle), ["pin1", "pin10", "pin11", "pin12", "pin13", "pin14"]);
+  assert.deepEqual(api.pinnedMove(pins, "pin14", "pin0").map((channel) => channel.handle).slice(0, 2), ["pin14", "pin0"]);
+  assert.equal(api.unpinChannelConfirm({ handle: "pin3", name: "Channel 3" }).confirm, "Unpin");
+  assert.match(content, /text: "More"/);
+  assert.match(content, /Drag to reorder/);
   assert.match(content, /parsed\.handle\.toLowerCase\(\) === clean\.toLowerCase\(\)/);
   assert.equal(api.channelProfileFromBody({
     data: { user: { result: {

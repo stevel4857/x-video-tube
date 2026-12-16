@@ -2038,6 +2038,61 @@
     return out;
   }
 
+  // The bar stays one row. Phone shows fewer chips than a desktop window.
+  function pinnedBarLimit(width) {
+    const w = Number(width);
+    if (Number.isFinite(w) && w > 0 && w < 600) return 3;
+    if (Number.isFinite(w) && w > 0 && w < 1024) return 5;
+    return 6;
+  }
+
+  function pinnedBarSlice(channels, limit) {
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle);
+    const n = Math.max(0, Math.floor(Number(limit) || 0));
+    return {
+      shown: list.slice(0, n),
+      more: list.length > n,
+      hidden: Math.max(0, list.length - n)
+    };
+  }
+
+  function pinnedSearchPlan(channels, query) {
+    const q = String(query || "").replace(/^@+/, "").trim().toLowerCase();
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle);
+    if (!q) return list.slice();
+    return list.filter((channel) => {
+      const handle = String(channel.handle || "").toLowerCase();
+      const name = String(channel.name || "").toLowerCase();
+      return handle.indexOf(q) !== -1 || name.indexOf(q) !== -1;
+    });
+  }
+
+  function pinnedMove(channels, fromHandle, toHandle) {
+    const list = (Array.isArray(channels) ? channels : []).filter((channel) => channel && channel.handle).map((channel) => ({
+      handle: channel.handle,
+      name: channel.name || "",
+      avatar: channel.avatar || ""
+    }));
+    const fromKey = String(fromHandle || "").replace(/^@+/, "").toLowerCase();
+    const toKey = String(toHandle || "").replace(/^@+/, "").toLowerCase();
+    const from = list.findIndex((channel) => channel.handle.toLowerCase() === fromKey);
+    const to = list.findIndex((channel) => channel.handle.toLowerCase() === toKey);
+    if (from < 0 || to < 0 || from === to) return list;
+    const [item] = list.splice(from, 1);
+    list.splice(to, 0, item);
+    return list;
+  }
+
+  function unpinChannelConfirm(channel) {
+    const handle = String(channel && channel.handle || "").replace(/^@+/, "").trim();
+    return {
+      title: handle ? "Unpin @" + handle + "?" : "Unpin this channel?",
+      detail: "It leaves your pinned channels. You can pin it again later.",
+      confirm: "Unpin",
+      cancel: "Cancel"
+    };
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -2414,6 +2469,7 @@
     closeCardMenu();
     closeFolderMenu();
     closeFolderPicker();
+    closePinnedPanel();
   }
 
   function updateSavedToggle() {
@@ -2881,6 +2937,7 @@
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     window.addEventListener("resize", () => {
+      renderPinnedBar();
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
       if (sleepMenuOpen && sleepBtn) placeFloating(sleepMenu, sleepBtn);
@@ -4107,25 +4164,276 @@
     return { name: watchName ? watchName.textContent : "", avatar: watchAvatar && !watchAvatar.hidden ? watchAvatar.src : "" };
   }
 
+  function pinnedPill(channel) {
+    const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
+    const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${channel.name || "@" + channel.handle}'s video channel` }, [
+      av, el("span", { text: channel.name ? channel.name : "@" + channel.handle })
+    ]);
+    open.addEventListener("click", () => openCreatorChannel(channel.handle));
+    const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + channel.handle }, [open]);
+    const viewed = viewedChannelHandle();
+    if (viewed && viewed.toLowerCase() === channel.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
+    return pillEl;
+  }
+
+  let pinnedPanel = null;
+  let pinnedPanelOpen = false;
+  let pinnedPanelQuery = "";
+  let pinnedMoreBtn = null;
+
+  function placePinnedPanel(anchor) {
+    placeFloatingMenu(pinnedPanel, anchor);
+    if (!pinnedPanel || pinnedPanel.classList.contains("xvt-menu-sheet")) return;
+    const rect = anchor.getBoundingClientRect();
+    const margin = 8;
+    const below = window.innerHeight - rect.bottom - margin - 6;
+    if (below < 180) return;
+    const width = pinnedPanel.offsetWidth || 380;
+    let left = rect.left;
+    if (left + width > window.innerWidth - margin) left = window.innerWidth - width - margin;
+    if (left < margin) left = margin;
+    pinnedPanel.style.top = (rect.bottom + 6) + "px";
+    pinnedPanel.style.left = left + "px";
+    pinnedPanel.style.bottom = "auto";
+    pinnedPanel.style.maxHeight = below + "px";
+  }
+
+  function closePinnedPanel() {
+    pinnedPanelOpen = false;
+    if (pinnedPanel) pinnedPanel.hidden = true;
+    if (pinnedMoreBtn) {
+      pinnedMoreBtn.classList.remove("xvt-chip-active");
+      pinnedMoreBtn.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function openPinnedPanel() {
+    pinnedPanelOpen = true;
+    pinnedPanelQuery = "";
+    ensurePinnedPanel();
+    const input = pinnedPanel.querySelector(".xvt-pinned-search");
+    if (input) input.value = "";
+    renderPinnedBar();
+  }
+
+  function ensurePinnedPanel() {
+    if (pinnedPanel) return;
+    const input = el("input", {
+      class: "xvt-pinned-search", type: "search", placeholder: "Search pinned channels",
+      "aria-label": "Search pinned channels", autocomplete: "off"
+    });
+    input.addEventListener("input", () => {
+      pinnedPanelQuery = input.value;
+      renderPinnedPanelList();
+    });
+    input.addEventListener("click", (e) => e.stopPropagation());
+    const close = el("button", { class: "xvt-btn", type: "button", text: "Close", "aria-label": "Close pinned channels" });
+    close.addEventListener("click", (e) => { e.stopPropagation(); closePinnedPanel(); });
+    pinnedPanel = el("div", {
+      id: "xvt-pinned-panel", class: "xvt-float-panel xvt-pinned-panel", hidden: "",
+      role: "dialog", "aria-label": "Pinned channels"
+    }, [
+      el("div", { class: "xvt-pinned-panel-head" }, [
+        el("span", { class: "xvt-pinned-panel-title", text: "Pinned channels" }),
+        close
+      ]),
+      input,
+      el("p", { class: "xvt-pinned-panel-hint", text: "Drag to reorder. Right-click or hold to unpin." }),
+      el("div", { class: "xvt-pinned-panel-list" })
+    ]);
+    pinnedPanel.addEventListener("click", (e) => e.stopPropagation());
+    document.documentElement.append(pinnedPanel);
+  }
+
+  function renderPinnedPanelList() {
+    if (!pinnedPanel) return;
+    const list = pinnedPanel.querySelector(".xvt-pinned-panel-list");
+    if (!list) return;
+    const matches = pinnedSearchPlan(pinnedChannels, pinnedPanelQuery);
+    list.replaceChildren();
+    if (!matches.length) {
+      list.append(el("p", {
+        class: "xvt-pinned-panel-empty",
+        text: pinnedPanelQuery ? "No pinned channels match." : "No pinned channels yet."
+      }));
+      return;
+    }
+    for (const channel of matches) list.append(pinnedPanelRow(channel));
+  }
+
+  function renderPinnedPanel() {
+    ensurePinnedPanel();
+    const input = pinnedPanel.querySelector(".xvt-pinned-search");
+    if (input && document.activeElement !== input) input.value = pinnedPanelQuery;
+    renderPinnedPanelList();
+  }
+
+  function pinnedPanelRow(channel) {
+    const row = el("div", { class: "xvt-pin-row", "data-xvt-pin": channel.handle });
+    const grip = el("button", {
+      class: "xvt-pin-grip", type: "button", text: "⋮⋮",
+      title: "Drag to reorder", "aria-label": "Drag @" + channel.handle
+    });
+    const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (channel.avatar) av.src = channel.avatar; else av.hidden = true;
+    const label = channel.name && channel.name.toLowerCase() !== channel.handle.toLowerCase()
+      ? channel.name
+      : "@" + channel.handle;
+    const open = el("button", { class: "xvt-pin-row-open", type: "button" }, [
+      av,
+      el("span", { class: "xvt-pin-row-copy" }, [
+        el("span", { class: "xvt-pin-row-name", text: label }),
+        el("span", { class: "xvt-pin-row-handle", text: "@" + channel.handle })
+      ])
+    ]);
+    if (!channel.name || channel.name.toLowerCase() === channel.handle.toLowerCase()) {
+      open.querySelector(".xvt-pin-row-handle").hidden = true;
+    }
+    open.addEventListener("click", (e) => {
+      if (row.dataset.xvtLongPress === "1") {
+        delete row.dataset.xvtLongPress;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      closePinnedPanel();
+      openCreatorChannel(channel.handle);
+    });
+    armPinDrag(grip, channel.handle);
+    armPinUnpin(row, channel);
+    row.append(grip, open);
+    return row;
+  }
+
+  function armPinDrag(grip, handle) {
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      grip.setPointerCapture(e.pointerId);
+      let over = handle;
+      const move = (ev) => {
+        const node = document.elementFromPoint(ev.clientX, ev.clientY);
+        const row = node && node.closest ? node.closest("[data-xvt-pin]") : null;
+        over = row ? row.getAttribute("data-xvt-pin") : over;
+        if (!pinnedPanel) return;
+        for (const item of pinnedPanel.querySelectorAll("[data-xvt-pin]")) {
+          item.classList.toggle("xvt-pin-drop", item.getAttribute("data-xvt-pin") === over && over !== handle);
+        }
+      };
+      const finish = () => {
+        grip.removeEventListener("pointermove", move);
+        if (over && over.toLowerCase() !== String(handle).toLowerCase()) {
+          pinnedChannels = pinnedMove(pinnedChannels, handle, over);
+          savePinned();
+        } else if (pinnedPanel) {
+          for (const item of pinnedPanel.querySelectorAll(".xvt-pin-drop")) item.classList.remove("xvt-pin-drop");
+        }
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", finish, { once: true });
+      grip.addEventListener("pointercancel", finish, { once: true });
+    });
+  }
+
+  function armPinUnpin(row, channel) {
+    const open = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      row.dataset.xvtLongPress = "1";
+      confirmUnpinChannel(channel);
+    };
+    row.addEventListener("contextmenu", open);
+    let press = null;
+    const clearPress = () => {
+      if (!press) return;
+      clearTimeout(press.timer);
+      press = null;
+    };
+    row.addEventListener("pointerdown", (e) => {
+      if (e.button != null && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest(".xvt-pin-grip")) return;
+      if (e.pointerType === "mouse") return;
+      press = {
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          press = null;
+          open(null);
+        }, 500)
+      };
+    });
+    row.addEventListener("pointermove", (e) => {
+      if (!press) return;
+      if (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10) clearPress();
+    });
+    row.addEventListener("pointerup", clearPress);
+    row.addEventListener("pointercancel", clearPress);
+  }
+
+  function confirmUnpinChannel(channel) {
+    const existing = document.getElementById("xvt-pin-confirm");
+    if (existing) existing.remove();
+    const copy = unpinChannelConfirm(channel);
+    const cancel = el("button", { class: "xvt-btn", type: "button", text: copy.cancel });
+    const ok = el("button", { class: "xvt-btn xvt-studio-delete-confirm", type: "button", text: copy.confirm });
+    const dialog = el("div", {
+      class: "xvt-studio-confirm", role: "dialog", "aria-modal": "true", "aria-label": copy.title
+    }, [
+      el("p", { class: "xvt-folder-confirm-title", text: copy.title }),
+      el("p", { text: copy.detail }),
+      el("div", { class: "xvt-studio-confirm-actions" }, [cancel, ok])
+    ]);
+    const backdrop = el("div", { id: "xvt-pin-confirm", class: "xvt-folder-confirm-backdrop" }, [dialog]);
+    const close = () => backdrop.remove();
+    cancel.addEventListener("click", (e) => { e.stopPropagation(); close(); });
+    ok.addEventListener("click", (e) => {
+      e.stopPropagation();
+      close();
+      unpinChannel(channel.handle);
+    });
+    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) close(); });
+    document.documentElement.append(backdrop);
+    cancel.focus();
+  }
+
   function renderPinnedBar() {
     if (!pinnedList) return;
     pinnedList.replaceChildren();
+    if (pinnedMoreBtn) pinnedMoreBtn.remove();
+    pinnedMoreBtn = null;
+    const slice = pinnedBarSlice(pinnedChannels, pinnedBarLimit(window.innerWidth));
     if (!pinnedChannels.length) {
       pinnedList.append(el("span", { class: "xvt-pinned-empty", text: "No pinned channels yet" }));
     }
-    for (const c of pinnedChannels) {
-      const av = el("img", { class: "xvt-pinned-avatar", alt: "", referrerpolicy: "no-referrer" });
-      if (c.avatar) av.src = c.avatar; else av.hidden = true;
-      const open = el("button", { class: "xvt-pinned-open", type: "button", title: `Open ${c.name || "@" + c.handle}'s video channel` }, [
-        av, el("span", { text: c.name ? c.name : "@" + c.handle })
-      ]);
-      open.addEventListener("click", () => openCreatorChannel(c.handle));
-      const x = el("button", { class: "xvt-pinned-x", type: "button", text: "×", title: `Unpin @${c.handle}`, "aria-label": `Unpin @${c.handle}` });
-      x.addEventListener("click", (e) => { e.stopPropagation(); unpinChannel(c.handle); });
-      const pillEl = el("span", { class: "xvt-pinned-pill", title: "@" + c.handle }, [open, x]);
-      const viewed = viewedChannelHandle();
-      if (viewed && viewed.toLowerCase() === c.handle.toLowerCase()) pillEl.classList.add("xvt-pinned-current");
-      pinnedList.append(pillEl);
+    for (const channel of slice.shown) pinnedList.append(pinnedPill(channel));
+    if (slice.more) {
+      const more = el("button", {
+        class: "xvt-chip xvt-pinned-more" + (pinnedPanelOpen ? " xvt-chip-active" : ""),
+        type: "button",
+        text: "More",
+        title: slice.hidden + " more pinned channels",
+        "aria-expanded": pinnedPanelOpen ? "true" : "false",
+        "aria-haspopup": "dialog"
+      });
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (pinnedPanelOpen) closePinnedPanel();
+        else openPinnedPanel();
+      });
+      const addBtn = pinnedBar && pinnedBar.querySelector(".xvt-pin-add");
+      if (addBtn) addBtn.before(more);
+      else pinnedList.after(more);
+      pinnedMoreBtn = more;
+    } else if (pinnedPanelOpen && pinnedChannels.length === 0) {
+      closePinnedPanel();
+    }
+    if (pinnedPanelOpen) {
+      renderPinnedPanel();
+      if (pinnedMoreBtn) placePinnedPanel(pinnedMoreBtn);
     }
     const viewed = viewedChannelHandle();
     if (channelPinBtn) {
@@ -5557,7 +5865,7 @@
   }
 
   function markScrollRows() {
-    const rows = $$(".xvt-pills, .xvt-topics, .xvt-pinned-list, .xvt-bookmarks-actions, .xvt-saved-list, .xvt-channel-match-list");
+    const rows = $$(".xvt-pills, .xvt-topics, .xvt-bookmarks-actions, .xvt-saved-list, .xvt-channel-match-list");
     for (const row of rows) {
       const more = row.scrollWidth > row.clientWidth + 2;
       const atEnd = row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
@@ -8824,6 +9132,18 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.getElementById("xvt-pin-confirm")) {
+        e.preventDefault();
+        e.stopPropagation();
+        document.getElementById("xvt-pin-confirm").remove();
+        return;
+      }
+      if (e.key === "Escape" && pinnedPanelOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePinnedPanel();
+        return;
+      }
       if (e.key === "Escape" && document.getElementById("xvt-folder-confirm")) {
         e.preventDefault();
         e.stopPropagation();
