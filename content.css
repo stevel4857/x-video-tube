@@ -1248,56 +1248,81 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-bookmarks-load { color: var(--xvt-muted); font-size: 12px; }
 .xvt-bookmarks-load[hidden] { display: none !important; }
 
-@media (max-width: 599px) {
-  :root { --xvt-stage-bottom: 168px; }
-  .xvt-subbar { min-width: 0; max-width: 100%; }
-  .xvt-pills,
-  .xvt-topics {
-    display: flex;
-    flex: 1 1 auto;
-    flex-wrap: wrap;
-    width: 100%;
+@media (max-width: 1199px) {
+  .xvt-subbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     min-width: 0;
     max-width: 100%;
-    overflow: visible;
   }
+  .xvt-subbar-sep { display: none; }
+  .xvt-pills,
+  .xvt-topics,
+  .xvt-pinned-list,
+  .xvt-bookmarks-actions,
+  .xvt-saved-list {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-width: 0;
+    max-width: 100%;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  .xvt-pills,
+  .xvt-topics { width: 100%; flex: 0 0 auto; }
   .xvt-pills > .xvt-chip,
   .xvt-topics > .xvt-chip,
-  .xvt-pills > .xvt-pill {
-    flex: 0 0 auto;
-    flex-shrink: 0;
-    max-width: none;
-    white-space: nowrap;
-  }
-  .xvt-saved-bar {
-    flex-wrap: wrap;
-    overflow: visible;
-    align-items: center;
-  }
-  .xvt-saved-bar > .xvt-pinned-label,
-  .xvt-saved-bar > .xvt-pin-add,
-  .xvt-saved-bar > .xvt-playall-btn,
-  .xvt-saved-bar > .xvt-shuffle-btn,
-  .xvt-saved-bar > .xvt-saved-note {
-    flex: 0 0 auto;
-    flex-shrink: 0;
-  }
-  .xvt-saved-list {
-    flex: 1 0 auto;
-    flex-shrink: 0;
-    flex-wrap: wrap;
-    min-width: max-content;
-    width: auto;
-    overflow: visible;
-    min-height: 36px;
-  }
+  .xvt-pills > .xvt-pill,
   .xvt-saved-list > .xvt-chip,
   .xvt-saved-pill,
   .xvt-saved-open {
     flex: 0 0 auto;
     flex-shrink: 0;
+    max-width: none;
     white-space: nowrap;
-    min-width: max-content;
+  }
+  .xvt-pills::-webkit-scrollbar,
+  .xvt-topics::-webkit-scrollbar,
+  .xvt-pinned-list::-webkit-scrollbar,
+  .xvt-bookmarks-actions::-webkit-scrollbar,
+  .xvt-saved-list::-webkit-scrollbar { height: 0; display: none; }
+  .xvt-row-more {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+  .xvt-pinned-bar,
+  .xvt-bookmarks-row,
+  .xvt-saved-bar {
+    flex-wrap: nowrap;
+    align-items: center;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .xvt-saved-list,
+  .xvt-pinned-list,
+  .xvt-bookmarks-actions { flex: 1 1 auto; }
+  .xvt-bookmarks-list {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 599px) {
+  :root { --xvt-stage-bottom: 168px; }
+  .xvt-subbar { min-width: 0; max-width: 100%; }
+  .xvt-saved-bar > .xvt-pinned-label,
+  .xvt-saved-bar > .xvt-pin-add,
+  .xvt-saved-bar > .xvt-playall-btn,
+  .xvt-saved-bar > .xvt-shuffle-btn,
+  .xvt-saved-bar > .xvt-saved-note,
+  .xvt-bookmarks-toggle,
+  .xvt-bookmarks-actions .xvt-btn {
+    flex: 0 0 auto;
+    flex-shrink: 0;
   }
   .xvt-bookmark-chip { min-height: 44px; flex: 0 0 auto; }
   #xvt-card-menu:not([hidden]),

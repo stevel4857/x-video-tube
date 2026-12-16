@@ -1700,6 +1700,21 @@
     return onBookmarks ? "toggle" : "open";
   }
 
+  // Opening Bookmarks shows the folder row under the button. A later tap on
+  // that same view hides or shows the row. A narrow screen must not close it.
+  function bookmarkTapPlan(state) {
+    const action = bookmarksToggleAction({ path: state && state.path, view: state && state.view });
+    const folderMode = !!(state && state.folderMode);
+    const collapsed = !!(state && state.collapsed);
+    if (!folderMode) {
+      return { action: action, showFolders: false, loadAll: false, navigate: action === "open" };
+    }
+    if (action === "toggle") {
+      return { action: "toggle", showFolders: collapsed, loadAll: false, navigate: false };
+    }
+    return { action: "open", showFolders: true, loadAll: true, navigate: false };
+  }
+
   // X's web app deletes a folder with DeleteBookmarkFolder and
   // { bookmark_collection_id }. That call does not unbookmark the posts.
   // Unbookmarking is a separate DeleteBookmark. The posts stay in All Bookmarks.
@@ -2314,16 +2329,29 @@
     bookmarksToggle.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (bookmarksToggleAction({ path: location.pathname, view: xFolderView }) === "open") {
+      const plan = bookmarkTapPlan({
+        path: location.pathname,
+        view: xFolderView,
+        folderMode: xFolderMode,
+        collapsed: bookmarksCollapsed
+      });
+      if (plan.navigate) {
         dismissSavedFilter();
-        if (xFolderMode) {
-          openBookmarkList("all", "");
-          return;
-        }
         navigateApp("https://x.com/i/bookmarks");
         return;
       }
-      toggleBookmarksCollapsed();
+      if (plan.action === "toggle") {
+        toggleBookmarksCollapsed();
+        return;
+      }
+      if (plan.showFolders && bookmarksCollapsed) {
+        setBookmarksCollapsed(false);
+        try { chrome.storage.local.set({ xvt_bookmark_folders_open: true }); } catch { /* ignore */ }
+      }
+      if (plan.loadAll) {
+        dismissSavedFilter();
+        openBookmarkList("all", "");
+      }
     });
     bookmarksLeft = el("button", {
       class: "xvt-bookmark-nudge xvt-bookmark-nudge-left", type: "button", text: "‹",
@@ -2622,7 +2650,14 @@
         placeFloatingMenu(folderPicker, folderPickerAnchor);
       }
       updateBookmarkScroll();
+      markScrollRows();
     });
+    for (const row of [pills, topics, pinnedList, bookmarksList, bookmarksActions, savedList]) {
+      if (!row) continue;
+      row.addEventListener("scroll", () => markScrollRows(), { passive: true });
+    }
+    markScrollRows();
+    requestAnimationFrame(markScrollRows);
     renderSavedBar();
   }
 
@@ -4814,14 +4849,6 @@
     renderSavedBar();
   }
 
-  function narrowBookmarkLayout() {
-    try {
-      return window.matchMedia("(max-width: 1199px)").matches;
-    } catch {
-      return false;
-    }
-  }
-
   function bookmarkToggleText() {
     if (xFolderView === "folder") {
       const folder = xFolders.find((item) => String(item.id) === String(xFolderId));
@@ -4882,6 +4909,15 @@
     if (!bookmarksList) return;
     bookmarksList.scrollBy({ left: direction * Math.max(180, bookmarksList.clientWidth * 0.7), behavior: "smooth" });
     setTimeout(updateBookmarkScroll, 250);
+  }
+
+  function markScrollRows() {
+    const rows = $$(".xvt-pills, .xvt-topics, .xvt-pinned-list, .xvt-bookmarks-actions, .xvt-saved-list");
+    for (const row of rows) {
+      const more = row.scrollWidth > row.clientWidth + 2;
+      const atEnd = row.scrollLeft + row.clientWidth >= row.scrollWidth - 2;
+      row.classList.toggle("xvt-row-more", more && !atEnd);
+    }
   }
 
   function updateBookmarkScroll() {
@@ -5081,7 +5117,10 @@
       for (const folder of xFolders) bookmarksList.append(folderRow(folder));
       bookmarksList.append(bookmarkChip("+ New folder", false, () => createXFolder(), folderChipMark("new")));
     }
-    requestAnimationFrame(updateBookmarkScroll);
+    requestAnimationFrame(() => {
+      updateBookmarkScroll();
+      markScrollRows();
+    });
   }
 
   function clearXFolderView() {
@@ -5508,10 +5547,6 @@
     savedFilter = null;
     xFolderView = kind;
     xFolderId = folderId || "";
-    if (narrowBookmarkLayout()) {
-      bookmarksCollapsed = true;
-      try { chrome.storage.local.set({ xvt_bookmark_folders_open: false }); } catch { /* ignore */ }
-    }
     xFolderVideos = [];
     savedSig = "";
     if (grid) {

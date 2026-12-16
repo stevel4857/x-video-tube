@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -624,9 +624,28 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /\.xvt-search-row/);
   assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
   assert.match(content, /xvt-bookmarks-folders/);
-  assert.match(content, /narrowBookmarkLayout/);
+  assert.doesNotMatch(content, /narrowBookmarkLayout/);
+  assert.doesNotMatch(content, /xvt_bookmark_folders_open: false/);
   assert.doesNotMatch(content, /xvt-folder-sheet/);
   assert.match(css, /flex-wrap: wrap/);
+  assert.match(css, /flex-wrap: nowrap/);
+  assert.match(css, /xvt-row-more/);
+  const openHome = api.bookmarkTapPlan({ path: "/home", view: "", folderMode: true, collapsed: true });
+  assert.equal(openHome.showFolders, true);
+  assert.equal(openHome.loadAll, true);
+  assert.equal(openHome.navigate, false);
+  const keepOpen = api.bookmarkTapPlan({ path: "/home", view: "", folderMode: true, collapsed: false });
+  assert.equal(keepOpen.showFolders, true);
+  assert.equal(keepOpen.loadAll, true);
+  const hide = api.bookmarkTapPlan({ path: "/home", view: "all", folderMode: true, collapsed: false });
+  assert.equal(hide.action, "toggle");
+  assert.equal(hide.showFolders, false);
+  const reveal = api.bookmarkTapPlan({ path: "/i/bookmarks", view: "all", folderMode: true, collapsed: true });
+  assert.equal(reveal.action, "toggle");
+  assert.equal(reveal.showFolders, true);
+  const guest = api.bookmarkTapPlan({ path: "/home", view: "", folderMode: false, collapsed: true });
+  assert.equal(guest.navigate, true);
+  assert.equal(guest.showFolders, false);
   assert.match(css, /xvt-normal-x-short/);
   assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
 });
