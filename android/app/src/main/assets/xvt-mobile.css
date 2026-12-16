@@ -216,7 +216,7 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-topics::-webkit-scrollbar { display: none; }
 
   .xvt-pinned-bar { padding: 8px 10px; gap: 8px; }
-  .xvt-pinned-list { flex: 1 1 auto; }
+  .xvt-pinned-list { flex: 0 1 auto; }
   /* Hover-only unpin buttons never appear on a touch screen. */
   .xvt-pinned-x {
     opacity: 1;

@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedMove, unpinChannelConfirm, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedPanelGroups, pinnedPlace, pinnedInsert, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, postComposerUrl, postComposerStillOpen, postComposerFinished, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -675,7 +675,19 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /\.xvt-normal-x-label \{ display: none; \}/);
   const mobileCss = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
   assert.match(mobileCss, /\.xvt-topbar \.xvt-search-row \.xvt-normal-x \{[^}]*padding:\s*0/);
-  assert.match(content, /\[searchForm, normalBtn, gridMenuBtn\]/);
+  assert.match(content, /\[searchForm, postBtn, normalBtn, gridMenuBtn\]/);
+  assert.equal(api.postComposerUrl(), "https://x.com/compose/post");
+  assert.equal(api.postComposerStillOpen("https://x.com/compose/post"), true);
+  assert.equal(api.postComposerStillOpen("https://twitter.com/compose/post/"), true);
+  assert.equal(api.postComposerStillOpen("https://x.com/home"), false);
+  assert.equal(api.postComposerStillOpen("https://x.com/nasa/status/99"), false);
+  assert.equal(api.postComposerStillOpen("https://evil.test/compose/post"), false);
+  assert.equal(api.postComposerFinished("about:blank"), false);
+  assert.equal(api.postComposerFinished("https://x.com/compose/post"), false);
+  assert.equal(api.postComposerFinished("https://x.com/nasa/status/99"), true);
+  assert.match(content, /text: "\+ Post video"/);
+  assert.match(content, /src: postComposerUrl\(\)/);
+  assert.match(css, /\.xvt-post-long \{ display: none; \}/);
 });
 
 test("an @handle search opens that channel and keywords stay video searches", () => {
@@ -784,12 +796,59 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.equal(api.pinnedBarSlice(pins, 6).shown.length, 6);
   assert.deepEqual(api.pinnedSearchPlan(pins, "@pin1").map((channel) => channel.handle), ["pin1", "pin10", "pin11", "pin12", "pin13", "pin14"]);
   assert.deepEqual(api.pinnedMove(pins, "pin14", "pin0").map((channel) => channel.handle).slice(0, 2), ["pin14", "pin0"]);
+  const six = Array.from({ length: 6 }, (_, i) => ({ handle: "pin" + i, name: "Channel " + i, avatar: "" }));
+  const added = api.pinnedInsert(six, { handle: "veritasium", name: "Veritasium", avatar: "https://pbs.twimg.com/v.jpg" });
+  assert.equal(added[0].handle, "veritasium");
+  assert.equal(added.length, 7);
+  assert.equal(api.pinnedBarSlice(added, api.pinnedBarLimit(1440)).shown[0].handle, "veritasium");
+  assert.equal(api.pinnedBarSlice(added, 6).more, true);
+  const moved = api.pinnedInsert(added, { handle: "Veritasium", name: "Veritasium", avatar: "https://pbs.twimg.com/v.jpg" });
+  assert.equal(moved.length, 7);
+  assert.equal(moved[0].handle, "Veritasium");
+  assert.match(content, /pinnedChannels = pinnedInsert\(pinnedChannels/);
+  assert.match(content, /function savePinned\(\) \{[\s\S]*?renderPinnedBar\(\)/);
   assert.equal(api.unpinChannelConfirm({ handle: "pin3", name: "Channel 3" }).confirm, "Unpin");
   assert.match(content, /text: "More"/);
   const sheet = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(sheet, /\.xvt-pinned-list \{[^}]*flex:\s*0 1 auto/);
+  assert.match(sheet, /\.xvt-pinned-bar > \.xvt-pin-add \{[^}]*margin-left:\s*auto/);
+  const mobileSheet = fs.readFileSync(path.join(__dirname, "..", "..", "android/app/src/main/assets/xvt-mobile.css"), "utf8");
+  assert.match(mobileSheet, /\.xvt-pinned-list \{ flex: 0 1 auto; \}/);
+  assert.doesNotMatch(mobileSheet, /\.xvt-pinned-list \{ flex: 1 1 auto; \}/);
   assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
   assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
   assert.match(content, /Drag to reorder/);
+  const grouped = api.pinnedPanelGroups(pins, 6, "");
+  assert.equal(grouped.onBar.length, 6);
+  assert.equal(grouped.more.length, 9);
+  assert.equal(grouped.more[0].handle, "pin6");
+  assert.equal(api.pinnedPanelGroups(pins, api.pinnedBarLimit(412), "").onBar.length, 2);
+  const searched = api.pinnedPanelGroups(pins, 6, "pin1");
+  assert.deepEqual(searched.onBar.map((channel) => channel.handle), ["pin1"]);
+  assert.deepEqual(searched.more.map((channel) => channel.handle), ["pin10", "pin11", "pin12", "pin13", "pin14"]);
+  const promoted = api.pinnedPlace(pins, "pin8", 5);
+  assert.equal(promoted[5].handle, "pin8");
+  assert.equal(promoted.findIndex((channel) => channel.handle === "pin8") < 6, true);
+  assert.equal(promoted.length, 15);
+  assert.match(content, /text: "On the bar"/);
+  assert.match(content, /text: "In More"/);
+  assert.match(content, /text: "Move to bar"/);
+  assert.match(content, /pinnedPlace\(pinnedChannels, handle, Math\.max\(0, limit - 1\)\)/);
+  assert.equal(api.pinnedAvatarUrl("http://x.test/a.jpg"), "");
+  assert.equal(api.pinnedAvatarUrl("https://pbs.twimg.com/a.jpg"), "https://pbs.twimg.com/a.jpg");
+  assert.equal(api.pinnedNeedsProfile({ handle: "NYKChannel", name: "", avatar: "" }), true);
+  assert.equal(api.pinnedNeedsProfile({ handle: "elonmusk", name: "Elon Musk", avatar: "https://pbs.twimg.com/e.jpg" }), false);
+  assert.equal(api.pinnedNeedsProfile({ handle: "InfoWars", name: "InfoWars", avatar: "https://pbs.twimg.com/i.jpg" }), false);
+  assert.deepEqual(api.pinnedLabel({ handle: "RealAlexJones", name: "Alex Jones" }), { label: "Alex Jones", tip: "@RealAlexJones" });
+  assert.deepEqual(api.pinnedLabel({ handle: "InfoWars", name: "InfoWars" }), { label: "InfoWars", tip: "@InfoWars" });
+  assert.deepEqual(api.pinnedLabel({ handle: "NYKChannel", name: "" }), { label: "@NYKChannel", tip: "@NYKChannel" });
+  assert.equal(api.pinnedInitial({ handle: "stevenknowsweb", name: "Steve Knows" }), "S");
+  assert.equal(api.pinnedInitial({ handle: "NYKChannel", name: "" }), "N");
+  assert.deepEqual(api.pinnedProfileMerge(
+    { handle: "TuckerCarlson", name: "", avatar: "" },
+    { name: "Tucker Carlson", avatar: "https://pbs.twimg.com/t.jpg" }
+  ), { handle: "TuckerCarlson", name: "Tucker Carlson", avatar: "https://pbs.twimg.com/t.jpg" });
+  assert.match(content, /backfillPinnedProfiles\(\)/);
   const tip = api.linkPlan("https://t.co/abc", "usemorphx.com/tip", "https://usemorphx.com/tip");
   assert.equal(tip.kind, "url");
   assert.equal(tip.url, "https://usemorphx.com/tip");
