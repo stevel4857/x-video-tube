@@ -2041,8 +2041,9 @@
   // The bar stays one row. Phone shows fewer chips than a desktop window.
   function pinnedBarLimit(width) {
     const w = Number(width);
-    if (Number.isFinite(w) && w > 0 && w < 600) return 3;
-    if (Number.isFinite(w) && w > 0 && w < 1024) return 5;
+    if (Number.isFinite(w) && w > 0 && w < 600) return 2;
+    if (Number.isFinite(w) && w > 0 && w < 1024) return 3;
+    if (Number.isFinite(w) && w > 0 && w < 1280) return 5;
     return 6;
   }
 
@@ -2566,7 +2567,10 @@
     const subbar = el("div", { class: "xvt-subbar" }, [pills, el("span", { class: "xvt-subbar-sep", "aria-hidden": "true" }), topics]);
 
     pinnedList = el("div", { class: "xvt-pinned-list" });
-    const pinAddBtn = el("button", { class: "xvt-pin-add", type: "button", text: "+ Pin @handle", title: "Pin any X account's video channel" });
+    const pinAddBtn = el("button", { class: "xvt-pin-add", type: "button", title: "Pin any X account's video channel" }, [
+      el("span", { class: "xvt-pin-add-long", text: "+ Pin @handle" }),
+      el("span", { class: "xvt-pin-add-short", text: "+ Pin", "aria-hidden": "true" })
+    ]);
     pinAddBtn.addEventListener("click", () => {
       const entered = window.prompt("Pin a channel. Enter an X @handle:", "");
       if (!entered) return;

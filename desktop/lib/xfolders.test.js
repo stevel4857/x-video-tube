@@ -772,20 +772,23 @@ test("an @handle search opens that channel and keywords stay video searches", ()
     [{ id: "1" }, { id: "2" }],
     [{ handle: "AlexJones", name: "Alex Jones" }]
   ).length, 0);
-  assert.equal(api.pinnedBarLimit(412), 3);
-  assert.equal(api.pinnedBarLimit(768), 5);
-  assert.equal(api.pinnedBarLimit(1024), 6);
+  assert.equal(api.pinnedBarLimit(412), 2);
+  assert.equal(api.pinnedBarLimit(768), 3);
+  assert.equal(api.pinnedBarLimit(1024), 5);
   assert.equal(api.pinnedBarLimit(1440), 6);
   const pins = Array.from({ length: 15 }, (_, i) => ({ handle: "pin" + i, name: "Channel " + i }));
   const phonePins = api.pinnedBarSlice(pins, api.pinnedBarLimit(412));
-  assert.equal(phonePins.shown.length, 3);
+  assert.equal(phonePins.shown.length, 2);
   assert.equal(phonePins.more, true);
-  assert.equal(phonePins.hidden, 12);
+  assert.equal(phonePins.hidden, 13);
   assert.equal(api.pinnedBarSlice(pins, 6).shown.length, 6);
   assert.deepEqual(api.pinnedSearchPlan(pins, "@pin1").map((channel) => channel.handle), ["pin1", "pin10", "pin11", "pin12", "pin13", "pin14"]);
   assert.deepEqual(api.pinnedMove(pins, "pin14", "pin0").map((channel) => channel.handle).slice(0, 2), ["pin14", "pin0"]);
   assert.equal(api.unpinChannelConfirm({ handle: "pin3", name: "Channel 3" }).confirm, "Unpin");
   assert.match(content, /text: "More"/);
+  const sheet = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(sheet, /\.xvt-folder-confirm-backdrop \{[^}]*font-family:\s*"Roboto"/);
+  assert.match(sheet, /\.xvt-studio-confirm \{[^}]*font-family:\s*"Roboto"/);
   assert.match(content, /Drag to reorder/);
   assert.match(content, /parsed\.handle\.toLowerCase\(\) === clean\.toLowerCase\(\)/);
   assert.equal(api.channelProfileFromBody({

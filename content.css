@@ -1052,7 +1052,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 }
 .xvt-pinned-empty { color: #777; font-size: 13px; white-space: nowrap; }
 .xvt-pinned-pill {
-  display: inline-flex; align-items: center; flex: 1 1 auto; min-width: 0; max-width: 180px;
+  display: inline-flex; align-items: center; flex: 0 0 auto; max-width: 190px;
   background: var(--xvt-surface-2); border-radius: 16px; overflow: hidden;
 }
 .xvt-pinned-pill.xvt-pinned-current { outline: 1px solid #f1f1f1; }
@@ -1113,6 +1113,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-pin-row-name { font-weight: 600; }
 .xvt-pin-row-handle { color: #aaa; font-size: 12px; }
 .xvt-pin-row-handle[hidden] { display: none !important; }
+.xvt-pin-add-short { display: none; }
 .xvt-pin-add {
   appearance: none; cursor: pointer; flex: 0 0 auto;
   background: transparent; color: var(--xvt-muted); border: 1px dashed #555;
@@ -1383,6 +1384,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
   align-items: center;
   justify-content: center;
   padding: 16px;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
 }
 .xvt-folder-confirm-title { font-weight: 700; font-size: 16px; }
 .xvt-folder-chip {
@@ -1496,7 +1498,10 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 
 @media (max-width: 599px) {
   :root { --xvt-stage-bottom: 168px; }
-  .xvt-pinned-open { max-width: none; }
+  .xvt-pinned-bar > .xvt-pinned-label { display: none; }
+  .xvt-pin-add-long { display: none; }
+  .xvt-pin-add-short { display: inline; }
+  .xvt-pinned-open { max-width: 168px; }
   .xvt-subbar { min-width: 0; max-width: 100%; }
   .xvt-saved-bar > .xvt-pinned-label,
   .xvt-saved-bar > .xvt-pin-add,
@@ -1776,6 +1781,8 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   padding: 16px;
   max-width: 380px;
   width: 100%;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  font-size: 14px;
 }
 .xvt-studio-confirm p { margin: 0 0 14px; line-height: 1.4; }
 .xvt-studio-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
