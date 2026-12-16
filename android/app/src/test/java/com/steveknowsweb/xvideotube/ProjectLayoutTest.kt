@@ -48,6 +48,7 @@ class ProjectLayoutTest {
         assertTrue(script.contains("[searchForm, postBtn, normalBtn, gridMenuBtn]"))
         val bridge = File(moduleDir, "src/main/java/com/steveknowsweb/xvideotube/XvtJsBridge.kt").readText()
         assertTrue(bridge.contains("fun saveVideo"))
+        assertTrue(bridge.contains("fun openComposer"))
         assertTrue(bridge.contains("DIRECTORY_DOWNLOADS"))
         assertTrue(script.contains("https://x.com/compose/post"))
         val activity = File(moduleDir, "src/main/java/com/steveknowsweb/xvideotube/MainActivity.kt").readText()

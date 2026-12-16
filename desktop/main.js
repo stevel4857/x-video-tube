@@ -16,7 +16,7 @@ const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = re
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
 const { videoDownloadUrl, videoSaveName, downloadVideoFile } = require("./lib/video-download");
-const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession } = require("./lib/navigation");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
@@ -130,6 +130,11 @@ async function start() {
       source: appCoverSource,
       version: app.getVersion()
     };
+  });
+
+  ipcMain.handle("xvt-open-composer", (event) => {
+    openComposerWindow(BrowserWindow.fromWebContents(event.sender));
+    return true;
   });
 
   ipcMain.handle("xvt-save-video", async (event, payload) => {
@@ -376,6 +381,45 @@ function toggleFullscreen() {
   win.setFullScreen(!win.isFullScreen());
 }
 
+const composerContents = new WeakSet();
+let composerWindow = null;
+
+function openComposerWindow(parent) {
+  if (composerWindow && !composerWindow.isDestroyed()) {
+    composerWindow.focus();
+    return;
+  }
+  const width = 700;
+  const height = 800;
+  const bounds = parent && !parent.isDestroyed()
+    ? parent.getBounds()
+    : { x: 0, y: 0, width: 1280, height: 900 };
+  const win = new BrowserWindow({
+    parent: parent && !parent.isDestroyed() ? parent : undefined,
+    width,
+    height,
+    x: Math.max(0, Math.round(bounds.x + (bounds.width - width) / 2)),
+    y: Math.max(0, Math.round(bounds.y + (bounds.height - height) / 2)),
+    title: "Post video",
+    backgroundColor: BACKGROUND,
+    autoHideMenuBar: true,
+    webPreferences: webPreferences()
+  });
+  composerWindow = win;
+  composerContents.add(win.webContents);
+  let sawCompose = false;
+  const note = (_event, url) => {
+    if (composerIsOpen(url)) sawCompose = true;
+    else if (composerWasSent(url, sawCompose) && !win.isDestroyed()) win.close();
+  };
+  win.webContents.on("did-navigate", note);
+  win.webContents.on("did-navigate-in-page", note);
+  win.on("closed", () => {
+    if (composerWindow === win) composerWindow = null;
+  });
+  win.loadURL("https://x.com/compose/post");
+}
+
 let toggleBusy = false;
 async function toggleVideoMode() {
   if (toggleBusy) return;
@@ -465,6 +509,7 @@ async function readSessionCookies(ses) {
 
 async function syncGrid(contents, generation) {
   if (!contents || contents.isDestroyed()) return;
+  if (composerContents.has(contents)) return;
   if (typeof contents.getType === "function" && contents.getType() !== "window") return;
   const url = contents.getURL() || "";
   if (!url.startsWith("http")) return;

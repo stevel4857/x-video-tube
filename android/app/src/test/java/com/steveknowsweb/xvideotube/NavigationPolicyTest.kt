@@ -156,6 +156,16 @@ class NavigationPolicyTest {
     }
 
     @Test
+    fun composerClosesAfterASentPostLeavesCompose() {
+        assertTrue(NavigationPolicy.composerIsOpen("https://x.com/compose/post"))
+        assertTrue(NavigationPolicy.composerWasSent("https://x.com/nasa/status/99", true))
+        assertTrue(NavigationPolicy.composerWasSent("https://x.com/home", true))
+        assertFalse(NavigationPolicy.composerWasSent("https://x.com/home", false))
+        assertFalse(NavigationPolicy.composerWasSent("https://x.com/i/flow/login", true))
+        assertFalse(NavigationPolicy.composerWasSent("https://x.com/compose/post", true))
+    }
+
+    @Test
     fun loggedOutLandingAndLoginScreensStayUncovered() {
         val guest = "guest_id=v1%3A170000; ct0=csrf; gt=111; personalization_id=abc"
         val loggedOutUrls = listOf(

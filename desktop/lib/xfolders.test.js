@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedPanelGroups, pinnedPlace, pinnedInsert, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, postComposerUrl, postComposerStillOpen, postComposerFinished, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, channelSuggestionTerm, channelSuggestionPlan, pinnedBarLimit, pinnedBarSlice, pinnedSearchPlan, pinnedPanelGroups, pinnedPlace, pinnedInsert, pinnedMove, unpinChannelConfirm, pinnedAvatarUrl, pinnedNeedsProfile, pinnedLabel, pinnedInitial, pinnedProfileMerge, postComposerUrl, postComposerStillOpen, postComposerFinished, postComposerSent, postComposerPopupPlan, linkPlan, linkifyPlain, partsFromEntities, displayUrlToHref, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -685,8 +685,22 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.equal(api.postComposerFinished("about:blank"), false);
   assert.equal(api.postComposerFinished("https://x.com/compose/post"), false);
   assert.equal(api.postComposerFinished("https://x.com/nasa/status/99"), true);
+  assert.equal(api.postComposerSent("https://x.com/nasa/status/99"), true);
+  assert.equal(api.postComposerSent("https://x.com/home"), true);
+  assert.equal(api.postComposerSent("https://x.com/i/flow/login"), false);
+  assert.equal(api.postComposerSent("https://x.com/compose/post"), false);
+  const popup = api.postComposerPopupPlan({ width: 1440, height: 900, left: 0, top: 0 });
+  assert.equal(popup.url, "https://x.com/compose/post");
+  assert.equal(popup.width, 700);
+  assert.equal(popup.height, 800);
+  assert.equal(popup.left, 370);
+  assert.equal(popup.top, 50);
+  assert.equal(popup.features, "popup=yes,width=700,height=800,left=370,top=50");
   assert.match(content, /text: "\+ Post video"/);
-  assert.match(content, /src: postComposerUrl\(\)/);
+  assert.match(content, /window\.open\(plan\.url, "xvt-post-video", plan\.features\)/);
+  assert.doesNotMatch(content, /xvt-post-backdrop/);
+  assert.doesNotMatch(css, /xvt-post-backdrop/);
+  assert.doesNotMatch(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"), /"windows"/);
   assert.match(css, /\.xvt-post-long \{ display: none; \}/);
 });
 

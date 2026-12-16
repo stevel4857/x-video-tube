@@ -83,6 +83,7 @@ try {
         callback(changes);
       });
     },
+    openComposer: (url) => ipcRenderer.invoke("xvt-open-composer", url),
     saveVideo: (payload) => ipcRenderer.invoke("xvt-save-video", payload),
     onDownloadProgress: (callback) => {
       const listener = (_event, data) => callback(data);

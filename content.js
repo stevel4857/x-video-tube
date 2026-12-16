@@ -2378,6 +2378,34 @@
     return !postComposerStillOpen(text);
   }
 
+  function postComposerSent(url) {
+    if (!postComposerFinished(url)) return false;
+    let parsed;
+    try { parsed = new URL(String(url || ""), "https://x.com"); } catch { return false; }
+    const path = parsed.pathname || "/";
+    if (path === "/" || path === "/home" || path === "/home/") return true;
+    return /\/status\/\d+(?:\/|$)/.test(path);
+  }
+
+  function postComposerPopupPlan(screen) {
+    const width = 700;
+    const height = 800;
+    const availW = Number(screen && screen.width) || 1280;
+    const availH = Number(screen && screen.height) || 900;
+    const originX = Number(screen && screen.left) || 0;
+    const originY = Number(screen && screen.top) || 0;
+    const left = Math.max(0, Math.round(originX + (availW - width) / 2));
+    const top = Math.max(0, Math.round(originY + (availH - height) / 2));
+    return {
+      url: postComposerUrl(),
+      width: width,
+      height: height,
+      left: left,
+      top: top,
+      features: "popup=yes,width=" + width + ",height=" + height + ",left=" + left + ",top=" + top
+    };
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -4369,60 +4397,58 @@
     try { if (window.__xvtReleaseAppCover) window.__xvtReleaseAppCover(); } catch { /* ignore */ }
   }
 
-  let postComposer = null;
   let postComposerTimer = null;
 
-  function closePostComposer() {
-    if (postComposerTimer) {
-      clearInterval(postComposerTimer);
-      postComposerTimer = null;
-    }
-    if (postComposer) {
-      postComposer.remove();
-      postComposer = null;
-    }
+  function watchPostComposer(popup) {
+    if (postComposerTimer) clearInterval(postComposerTimer);
+    let sawComposer = false;
+    postComposerTimer = setInterval(() => {
+      if (!popup || popup.closed) {
+        clearInterval(postComposerTimer);
+        postComposerTimer = null;
+        return;
+      }
+      let href = "";
+      try { href = popup.location.href; } catch { return; }
+      if (postComposerStillOpen(href)) {
+        sawComposer = true;
+        return;
+      }
+      if (sawComposer && postComposerSent(href)) {
+        clearInterval(postComposerTimer);
+        postComposerTimer = null;
+        try { popup.close(); } catch { /* the window may already be gone */ }
+      }
+    }, 500);
   }
 
   function openPostComposer() {
     closeAppMenu();
     closeSavedPanel();
-    closePostComposer();
-    const closeBtn = el("button", {
-      class: "xvt-btn", type: "button", text: "Close", "aria-label": "Close composer"
+    const screen = window.screen || {};
+    const plan = postComposerPopupPlan({
+      width: screen.availWidth,
+      height: screen.availHeight,
+      left: screen.availLeft,
+      top: screen.availTop
     });
-    const frame = el("iframe", {
-      class: "xvt-post-frame",
-      title: "Post a video on X",
-      src: postComposerUrl(),
-      referrerpolicy: "origin"
-    });
-    const dialog = el("div", {
-      class: "xvt-post-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Post video"
-    }, [
-      el("div", { class: "xvt-post-head" }, [
-        el("span", { class: "xvt-post-title", text: "Post video" }),
-        closeBtn
-      ]),
-      frame
-    ]);
-    const backdrop = el("div", { id: "xvt-post-composer", class: "xvt-post-backdrop" }, [dialog]);
-    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); closePostComposer(); });
-    dialog.addEventListener("click", (e) => e.stopPropagation());
-    backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closePostComposer(); });
-    document.documentElement.append(backdrop);
-    postComposer = backdrop;
-    closeBtn.focus();
-    let sawComposer = false;
-    postComposerTimer = setInterval(() => {
-      if (!postComposer || !frame.isConnected) return;
-      let href = "";
-      try { href = frame.contentWindow && frame.contentWindow.location.href; } catch { return; }
-      if (postComposerStillOpen(href)) {
-        sawComposer = true;
-        return;
-      }
-      if (sawComposer && postComposerFinished(href)) closePostComposer();
-    }, 400);
+    const desktop = window.xvtDesktop;
+    if (desktop && typeof desktop.openComposer === "function") {
+      desktop.openComposer(plan.url);
+      return;
+    }
+    const android = window.XvtAndroid;
+    if (android && typeof android.openComposer === "function") {
+      android.openComposer(plan.url);
+      return;
+    }
+    const popup = window.open(plan.url, "xvt-post-video", plan.features);
+    if (!popup) {
+      showBookmarkToast("Could not open the post window. Allow popups for x.com and try again.");
+      return;
+    }
+    try { popup.focus(); } catch { /* ignore */ }
+    watchPostComposer(popup);
   }
 
   function setEnabled(value, persist = true) {
@@ -4430,7 +4456,7 @@
     closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); closePostComposer(); }
+    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -9782,12 +9808,6 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && document.getElementById("xvt-post-composer")) {
-        e.preventDefault();
-        e.stopPropagation();
-        closePostComposer();
-        return;
-      }
       if (e.key === "Escape" && document.getElementById("xvt-pin-menu")) {
         e.preventDefault();
         e.stopPropagation();

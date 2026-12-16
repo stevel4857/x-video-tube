@@ -85,23 +85,6 @@
   min-height: 40px; padding: 0 14px; border-radius: 20px; white-space: nowrap;
 }
 .xvt-post-short { display: none; }
-.xvt-post-backdrop {
-  position: fixed; inset: 0; z-index: 2147483646;
-  display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: rgba(0, 0, 0, 0.72);
-  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
-}
-.xvt-post-dialog {
-  width: min(920px, 100%); height: min(860px, calc(100vh - 48px));
-  display: flex; flex-direction: column; overflow: hidden;
-  background: #000; color: #f1f1f1; border: 1px solid #3a3a3a; border-radius: 16px;
-}
-.xvt-post-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  flex: 0 0 auto; padding: 8px 12px; background: #0f0f0f;
-}
-.xvt-post-title { font-weight: 700; }
-.xvt-post-frame { flex: 1 1 auto; width: 100%; border: 0; background: #000; }
 .xvt-normal-x { white-space: nowrap; }
 .xvt-saved-toggle.xvt-on { background: #f1f1f1; color: #0f0f0f; }
 .xvt-menu-btn {
@@ -374,12 +357,8 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
   }
   .xvt-post-long { display: none; }
   .xvt-post-short { display: block; font-size: 12px; font-weight: 700; line-height: 1; }
-  .xvt-post-backdrop { padding: 12px; }
-  .xvt-post-dialog { width: 100%; height: calc(100vh - 24px); }
 }
 @media (max-width: 599px) {
-  .xvt-post-backdrop { padding: 0; }
-  .xvt-post-dialog { height: 100%; border-radius: 0; }
   .xvt-search-row { gap: 6px; }
   .xvt-search-btn { width: 40px; flex: 0 0 40px; }
   .xvt-search-row .xvt-menu-btn { width: 40px; height: 40px; }

@@ -338,6 +338,31 @@ object NavigationPolicy {
         }
     }
 
+    fun composerIsOpen(url: String?): Boolean {
+        val path = try {
+            URI(url ?: return false).path ?: "/"
+        } catch (_: Exception) {
+            return false
+        }
+        return path == "/compose" || path.startsWith("/compose/")
+    }
+
+    /** Close the composer after a sent post leaves it for Home or the new post. Login stays open. */
+    fun composerWasSent(url: String?, sawCompose: Boolean): Boolean {
+        if (!sawCompose || url.isNullOrBlank()) return false
+        val uri = try {
+            URI(url)
+        } catch (_: Exception) {
+            return false
+        }
+        if (uri.scheme != "https") return false
+        val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
+        if (host != "x.com" && host != "twitter.com") return false
+        val path = uri.path ?: "/"
+        if (path == "/" || path == "/home" || path == "/home/") return true
+        return Regex("/status/\\d+(?:/|$)").containsMatchIn(path)
+    }
+
     /** An OAuth popup that has landed on X should hand the session to the main WebView. */
     fun shouldReturnAuthToMain(url: String?): Boolean {
         return isXHost(hostnameOf(url))

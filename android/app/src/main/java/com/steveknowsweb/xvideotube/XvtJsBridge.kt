@@ -1,5 +1,6 @@
 package com.steveknowsweb.xvideotube
 
+import android.app.Activity
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
@@ -7,7 +8,11 @@ import android.os.Environment
 import android.webkit.JavascriptInterface
 
 /** Page-world entry for the chrome.storage.local shim. Methods run off the UI thread. */
-class XvtJsBridge(private val store: XvtStore, private val app: Context) {
+class XvtJsBridge(
+    private val store: XvtStore,
+    private val app: Context,
+    private val openComposerUi: (String) -> Unit
+) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
 
@@ -16,6 +21,14 @@ class XvtJsBridge(private val store: XvtStore, private val app: Context) {
 
     @JavascriptInterface
     fun storageSet(payload: String?): String = store.update(payload)
+
+    @JavascriptInterface
+    fun openComposer(url: String?) {
+        val target = url ?: return
+        if (!target.startsWith("https://x.com/compose/post") && !target.startsWith("https://twitter.com/compose/post")) return
+        val activity = app as? Activity ?: return
+        activity.runOnUiThread { openComposerUi(target) }
+    }
 
     /** Enqueues an MP4 into the public Downloads folder. Returns the download id, or "error". */
     @JavascriptInterface

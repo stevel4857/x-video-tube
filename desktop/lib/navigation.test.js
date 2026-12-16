@@ -2,6 +2,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const nav = require("./navigation");
 
+test("the composer window closes after a sent post leaves /compose", () => {
+  assert.equal(nav.composerIsOpen("https://x.com/compose/post"), true);
+  assert.equal(nav.composerWasSent("https://x.com/nasa/status/99", true), true);
+  assert.equal(nav.composerWasSent("https://x.com/home", true), true);
+  assert.equal(nav.composerWasSent("https://x.com/home", false), false);
+  assert.equal(nav.composerWasSent("https://x.com/i/flow/login", true), false);
+  assert.equal(nav.composerWasSent("https://x.com/compose/post", true), false);
+});
+
 test("keeps X, Twitter, and sign-in hosts inside the app", () => {
   const inside = [
     "https://x.com/home",
