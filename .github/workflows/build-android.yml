@@ -113,9 +113,9 @@ jobs:
           {
             echo "X Video Tube ${version}"
             echo
-            echo "Opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page. The dark video grid is in place before X paints."
+            echo "The menu shows Version ${version} at the bottom. The Android app shows its own app version."
             echo
-            echo "Right-click a bookmark folder and choose Delete folder. On a phone, long-press the folder or use the menu on that row. The app asks \"Delete this folder?\" first. Only the folder is removed. Bookmarked posts stay in All Bookmarks."
+            echo "This release also includes the 1.6.2 fixes: opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page, and a bookmark folder can be deleted without removing the bookmarked posts."
             echo
             echo "SHA-256"
             echo

@@ -81,23 +81,26 @@ jobs:
       - name: Package the Chrome and Edge extension
         run: node scripts/package-extensions.js
 
-      - name: Collect the extension zip and write release notes
+      - name: Collect the extension packages and write release notes
         run: |
           set -euo pipefail
           version="$(node -p "require('./manifest.json').version")"
-          zip="x-video-tube-chrome-edge-${version}.zip"
-          test -f "$zip"
-          cp "$zip" artifacts/
+          chrome="x-video-tube-chrome-edge-${version}.zip"
+          firefox="x-video-tube-firefox-${version}.zip"
+          test -f "$chrome"
+          test -f "$firefox"
+          cp "$chrome" "$firefox" artifacts/
+          cp "$firefox" "artifacts/x-video-tube-firefox-${version}.xpi"
           {
             echo "X Video Tube ${version}"
             echo
-            echo "Opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page. The dark video grid is in place before X paints."
+            echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
             echo
-            echo "Right-click a bookmark folder and choose Delete folder. On a phone, long-press the folder or use the menu on that row. The app asks \"Delete this folder?\" first. Only the folder is removed. Bookmarked posts stay in All Bookmarks."
+            echo "This release also includes the 1.6.2 fixes: opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page, and a bookmark folder can be deleted without removing the bookmarked posts."
             echo
             echo "SHA-256"
             echo
-            (cd artifacts && sha256sum -- *.exe *.AppImage *.dmg *.zip)
+            (cd artifacts && sha256sum -- *.exe *.AppImage *.dmg *.zip *.xpi)
           } > release-notes.md
 
       - name: Publish release assets
@@ -113,3 +116,4 @@ jobs:
             artifacts/*.AppImage
             artifacts/*.dmg
             artifacts/*.zip
+            artifacts/*.xpi
