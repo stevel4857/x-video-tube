@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -745,6 +745,67 @@ test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async
   assert.match(content, /DeleteBookmark: \["Wlmlj2-xzyS1GN3a6cj-mQ"\]/);
   assert.match(content, /CreateBookmark: \["aoDbu3RHznuiSkQ9aNM67Q"\]/);
   assert.match(content, /folders/);
+});
+
+test("a new bookmark can be added to an X folder and dismissing leaves it bookmarked", () => {
+  const plan = api.folderAddPlan("1612576476183908369", "12");
+  assert.equal(plan.operation, "bookmarkTweetToFolder");
+  assert.equal(plan.method, "POST");
+  assert.deepEqual(plan.variables, {
+    tweet_id: "1612576476183908369",
+    bookmark_collection_id: "12"
+  });
+  assert.equal(api.folderAddResult({
+    httpStatus: 200,
+    body: { data: { bookmark_collection_tweet_put: "Done" } }
+  }, "Shows").ok, true);
+  assert.equal(api.folderAddResult({
+    httpStatus: 200,
+    body: { data: { bookmark_collection_tweet_put: { id: "12" } } }
+  }, "Shows").ok, true);
+  const refused = api.folderAddResult({
+    httpStatus: 200,
+    body: { errors: [{ message: "no" }] }
+  }, "Shows");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, "Couldn't add that to Shows.");
+  assert.equal(api.folderAddResult({ httpStatus: 403, body: null }, "").error, "Couldn't add that to the folder.");
+
+  const folders = [
+    { id: "12", name: "Shows" },
+    { id: "  ", name: "Skip" },
+    { id: "15", name: "  AI Film  " }
+  ];
+  assert.equal(api.bookmarkFolderOfferPlan({ bookmarked: true, bookmarkOk: true, folders }).action, "remove");
+  assert.equal(api.bookmarkFolderOfferPlan({ bookmarked: true, bookmarkOk: true, folders }).show, false);
+  const failed = api.bookmarkFolderOfferPlan({ bookmarked: false, bookmarkOk: false, folders });
+  assert.equal(failed.show, false);
+  assert.equal(failed.note, "Couldn't bookmark that video.");
+  const plain = api.bookmarkFolderOfferPlan({ bookmarked: false, bookmarkOk: true, folders: [] });
+  assert.equal(plain.show, false);
+  assert.equal(plain.note, "Bookmarked");
+  const offer = api.bookmarkFolderOfferPlan({ bookmarked: false, bookmarkOk: true, folders });
+  assert.equal(offer.show, true);
+  assert.deepEqual(offer.folders, [
+    { id: "12", name: "Shows" },
+    { id: "15", name: "AI Film" }
+  ]);
+
+  assert.deepEqual(api.folderListRefreshPlan("folder", "12", "12"), { dropId: "12", reload: true });
+  assert.deepEqual(api.folderListRefreshPlan("folder", "15", "12"), { dropId: "12", reload: false });
+  assert.deepEqual(api.folderListRefreshPlan("all", "", "12"), { dropId: "12", reload: false });
+  assert.deepEqual(api.folderPickerDismissPlan(), { add: false, keepBookmark: true });
+
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(content, /text: "Add to folder"/);
+  assert.match(content, /text: "Not now"/);
+  assert.match(content, /id: "xvt-folder-picker"/);
+  assert.match(content, /bookmarkTweetToFolder: \["4KHZvvNbHNf07bsgnL9gWA"\]/);
+  assert.match(content, /addVideoToXFolder\(target, chosen, "picker"\)/);
+  assert.match(content, /closeFolderPicker\(\)/);
+  assert.match(content, /bookmarkCache\.folders\.delete\(refresh\.dropId\)/);
+  assert.match(css, /#xvt-folder-picker \.xvt-folder-pick/);
+  assert.match(css, /min-height:\s*48px/);
 });
 
 test("manual installs can see a newer version and store installs stay quiet", () => {

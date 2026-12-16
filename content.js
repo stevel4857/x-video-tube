@@ -1740,6 +1740,62 @@
     return (folders || []).filter((folder) => folder && String(folder.id) !== key);
   }
 
+  // X web adds a bookmarked post to a folder with bookmarkTweetToFolder.
+  // The body variables are tweet_id and bookmark_collection_id. Success is
+  // data.bookmark_collection_tweet_put === "Done". Closing the picker does
+  // not send this request, so the post stays in All Bookmarks.
+  function folderAddPlan(tweetId, folderId) {
+    return {
+      operation: "bookmarkTweetToFolder",
+      method: "POST",
+      variables: {
+        tweet_id: String(tweetId || "").trim(),
+        bookmark_collection_id: String(folderId || "").trim()
+      }
+    };
+  }
+
+  function folderAddResult(response, folderName) {
+    const label = String(folderName || "").replace(/\s+/g, " ").trim();
+    const error = label ? "Couldn't add that to " + label + "." : "Couldn't add that to the folder.";
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false, error: error };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) return { ok: false, error: error };
+    if (!bookmarkAddOk(body)) return { ok: false, error: error };
+    return { ok: true, error: "" };
+  }
+
+  function bookmarkFolderOfferPlan(state) {
+    if (state && state.bookmarked) return { action: "remove", show: false, folders: [], note: "" };
+    if (!state || !state.bookmarkOk) {
+      return { action: "error", show: false, folders: [], note: "Couldn't bookmark that video." };
+    }
+    const folders = [];
+    for (const folder of state.folders || []) {
+      if (!folder || folder.id == null) continue;
+      const name = String(folder.name || "").replace(/\s+/g, " ").trim();
+      const id = String(folder.id).trim();
+      if (!name || !id) continue;
+      folders.push({ id: id, name: name });
+    }
+    if (!folders.length) return { action: "plain", show: false, folders: [], note: "Bookmarked" };
+    return { action: "pick", show: true, folders: folders, note: "" };
+  }
+
+  function folderListRefreshPlan(view, openId, addedId) {
+    const added = String(addedId || "");
+    return {
+      dropId: added,
+      reload: view === "folder" && added !== "" && String(openId || "") === added
+    };
+  }
+
+  function folderPickerDismissPlan() {
+    return { add: false, keepBookmark: true };
+  }
+
   // "0.0.0" is the desktop storage shim's stand-in before the shell version arrives.
   function versionLabel(version) {
     const text = String(version == null ? "" : version).trim();
@@ -1895,6 +1951,14 @@
   let bookmarkToastTimer = null;
   let bookmarkUndo = null;
   const removedBookmarkIds = new Set();
+  const addedBookmarkIds = new Set();
+  let bookmarkAddBusy = false;
+  let folderPicker = null;
+  let folderPickerItem = null;
+  let folderPickerAnchor = null;
+  let folderPickerTimer = null;
+  let xFoldersReady = false;
+  let xFolderLoad = null;
   let cardMenu = null;
   let cardMenuAnchor = null;
   let updateBanner = null;
@@ -2100,6 +2164,7 @@
     if (sleepMenuOpen) closeSleepMenu();
     closeCardMenu();
     closeFolderMenu();
+    closeFolderPicker();
   }
 
   function updateSavedToggle() {
@@ -2460,7 +2525,7 @@
       id: "xvt-watch-bookmark", class: "xvt-watch-action xvt-watch-bookmark", type: "button",
       "aria-pressed": "false", "aria-label": "Bookmark on X", title: "Bookmark on X"
     }, [iconBookmark(), el("span", { class: "xvt-watch-action-label", text: "Bookmark on X" })]);
-    watchBookmarkBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchBookmark(); });
+    watchBookmarkBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleWatchBookmark(watchBookmarkBtn); });
     watchRemoveBtn = el("button", {
       id: "xvt-watch-remove", class: "xvt-watch-action xvt-watch-remove", type: "button", hidden: "",
       "aria-label": "Remove bookmark", title: "Remove bookmark"
@@ -2553,6 +2618,9 @@
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
       if (sleepMenuOpen && sleepBtn) placeFloating(sleepMenu, sleepBtn);
+      if (folderPicker && !folderPicker.hidden && folderPickerAnchor && folderPickerAnchor.isConnected) {
+        placeFloatingMenu(folderPicker, folderPickerAnchor);
+      }
       updateBookmarkScroll();
     });
     renderSavedBar();
@@ -3011,7 +3079,7 @@
       class: "xvt-card-action xvt-card-xbookmark", type: "button",
       title: "Bookmark on X", "aria-label": "Bookmark on X", "aria-pressed": "false"
     }, [iconBookmark()]);
-    markBtn.addEventListener("click", (e) => { e.stopPropagation(); bookmarkItem(item); });
+    markBtn.addEventListener("click", (e) => { e.stopPropagation(); bookmarkItem(item, markBtn); });
     const moreBtn = el("button", {
       class: "xvt-card-action xvt-card-more", type: "button", hidden: "",
       title: "More actions", "aria-label": "More actions", "aria-haspopup": "menu"
@@ -3999,7 +4067,7 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help / Comments panel, then exit Watch Stage" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Share Channel" }), el("span", { class: "xvt-help-desc", text: "Copies a direct link to your own video channel" })]),
@@ -4009,7 +4077,7 @@
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Home" }), el("span", { class: "xvt-help-desc", text: "The top-left logo returns to the Home video grid and clears Watch Stage, search, and a saved category" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Like" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Like uses X's own like button. The heart turns red while the post is liked" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Saved" }), el("span", { class: "xvt-help-desc", text: "Create categories, save a video into one or more of them, and filter the grid. Export and Import keep a JSON backup" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Bookmark on X" }), el("span", { class: "xvt-help-desc", text: "Presses X's own bookmark control, including X Premium bookmark folders" })])
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Bookmark on X" }), el("span", { class: "xvt-help-desc", text: "Bookmarks the video on X. After it lands, Add to folder lists your Bookmarks folders. Not now leaves it bookmarked" })])
     ]);
 
     const dialog = el("div", { class: "xvt-help-dialog", role: "dialog", "aria-modal": "true", "aria-label": "X Video Tube Help" }, [
@@ -5475,6 +5543,12 @@
     scheduleRender();
   }
 
+  function ensureXFolders() {
+    if (xFoldersReady) return Promise.resolve();
+    if (!xFolderLoad) xFolderLoad = refreshXFolders();
+    return xFolderLoad;
+  }
+
   async function refreshXFolders() {
     try {
       discoverXFolderOps();
@@ -5492,6 +5566,8 @@
     } catch {
       logXFolderFallback("request");
       leaveXFolders();
+    } finally {
+      xFoldersReady = true;
     }
   }
 
@@ -5522,22 +5598,33 @@
     return id ? { id, name } : null;
   }
 
-  async function addVideoToXFolder(item, folder) {
-    const res = await gql("bookmarkTweetToFolder", {
-      bookmark_collection_id: folder.id,
-      tweet_id: String(item.id)
-    }, "POST");
-    if (res.httpStatus === 404 || res.httpStatus === 422) {
+  async function addVideoToXFolder(item, folder, surface) {
+    const plan = folderAddPlan(item && item.id, folder && folder.id);
+    const tell = (text) => {
+      if (surface === "picker") showBookmarkToast(text);
+      else setSavedNote(text);
+    };
+    if (!/^\d{1,30}$/.test(plan.variables.tweet_id) || !plan.variables.bookmark_collection_id) {
+      tell(folderAddResult({ httpStatus: 400, body: null }, folder && folder.name).error);
+      return false;
+    }
+    let res = null;
+    try { res = await gql(plan.operation, plan.variables, plan.method); }
+    catch { res = { httpStatus: 0, body: null }; }
+    if (res && (res.httpStatus === 404 || res.httpStatus === 422)) {
       logXFolderFallback("endpoint");
       leaveXFolders();
-      return;
     }
-    if (!bookmarkAddOk(res.body)) {
-      setSavedNote("Couldn't save to " + folder.name + ".");
-      return;
+    const result = folderAddResult(res, folder && folder.name);
+    if (!result.ok) {
+      tell(result.error);
+      return false;
     }
-    setSavedNote("Saved to " + folder.name + ".");
-    if (xFolderView === "folder" && xFolderId === folder.id) openBookmarkList("folder", folder.id);
+    const refresh = folderListRefreshPlan(xFolderView, xFolderId, folder.id);
+    if (refresh.dropId) bookmarkCache.folders.delete(refresh.dropId);
+    if (refresh.reload) openBookmarkList("folder", refresh.dropId);
+    tell("Saved to " + folder.name + ".");
+    return true;
   }
 
   async function moveLocalSavesToX() {
@@ -5740,7 +5827,9 @@
   function placeFloatingMenu(panel, anchor) {
     if (!panel || !anchor) return;
     panel.hidden = false;
-    const host = document.getElementById("xvt-overlay") || document.documentElement;
+    // The grid overlay is display:none in Watch Stage, so a menu inside it
+    // would have no box. Keep pickers on the document, above the watch bar.
+    const host = document.documentElement;
     host.append(panel);
     const rect = anchor.getBoundingClientRect();
     const plan = anchoredMenuPlan(
@@ -5857,6 +5946,14 @@
     return map;
   }
 
+  function bookmarkFlagsFor(id, article) {
+    const key = String(id || "");
+    const flags = readBookmarkFlags(article);
+    if (removedBookmarkIds.has(key)) return { hasBookmark: true, hasRemove: false, node: flags.node || null };
+    if (addedBookmarkIds.has(key)) return { hasRemove: true, hasBookmark: false, node: flags.node || null };
+    return flags;
+  }
+
   function readBookmarkFlags(article) {
     if (!article) return { hasBookmark: false, hasRemove: false };
     const remove = $('[data-testid="removeBookmark"]', article);
@@ -5931,7 +6028,7 @@
   function removeBookmarkVisible(id) {
     const key = String(id || "");
     const article = typeof findArticleById === "function" ? findArticleById(key) : null;
-    const flags = article ? readBookmarkFlags(article) : null;
+    const flags = bookmarkFlagsFor(key, article);
     const inView = (xFolderView === "all" || xFolderView === "folder") && xFolderVideos.some((video) => video && video.id === key);
     return showRemoveBookmark({
       id: key,
@@ -6022,17 +6119,181 @@
     if (mode === "theater") syncWatchActions();
   }
 
-  function bookmarkItem(item) {
-    const article = item && findArticleById(String(item.id));
-    const ok = activateBookmark(article);
+  function bookmarkTransport(request) {
+    return gql(request.operation, request.variables, request.method).catch(() => ({ httpStatus: 0, body: null }));
+  }
+
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function waitForNativeBookmark(id) {
+    const start = Date.now();
+    while (Date.now() - start < 900) {
+      const flags = readBookmarkFlags(findArticleById(id));
+      if (bookmarkControlPlan(flags).bookmarked) return true;
+      await waitMs(150);
+    }
+    return false;
+  }
+
+  function closeFolderPicker() {
+    if (folderPickerTimer) clearTimeout(folderPickerTimer);
+    folderPickerTimer = null;
+    folderPickerItem = null;
+    folderPickerAnchor = null;
+    if (folderPicker) folderPicker.hidden = true;
+  }
+
+  function openFolderPicker(anchor, item, folders) {
+    closeSaveMenu();
+    closeCardMenu();
+    closeFolderMenu();
+    folderPickerItem = item;
+    folderPickerAnchor = anchor && anchor.isConnected ? anchor : null;
+    if (!folderPicker) {
+      folderPicker = el("div", {
+        id: "xvt-folder-picker",
+        class: "xvt-float-panel",
+        role: "dialog",
+        "aria-label": "Add to folder",
+        hidden: ""
+      });
+      folderPicker.addEventListener("click", (e) => e.stopPropagation());
+      folderPicker.addEventListener("pointerdown", (e) => e.stopPropagation());
+      document.documentElement.append(folderPicker);
+    }
+    if (folderPickerTimer) clearTimeout(folderPickerTimer);
+    folderPicker.replaceChildren();
+    folderPicker.append(el("p", { class: "xvt-folder-picker-title", text: "Add to folder" }));
+    for (const folder of folders) {
+      const btn = el("button", {
+        class: "xvt-menu-item xvt-folder-pick",
+        type: "button",
+        text: folder.name,
+        "aria-label": "Add to " + folder.name
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const chosen = folder;
+        const target = folderPickerItem;
+        closeFolderPicker();
+        addVideoToXFolder(target, chosen, "picker");
+      });
+      folderPicker.append(btn);
+    }
+    const dismiss = el("button", {
+      class: "xvt-menu-item xvt-folder-picker-dismiss",
+      type: "button",
+      text: "Not now"
+    });
+    dismiss.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeFolderPicker();
+    });
+    folderPicker.append(dismiss);
+    if (folderPickerAnchor) placeFloatingMenu(folderPicker, folderPickerAnchor);
+    else {
+      folderPicker.hidden = false;
+      folderPicker.classList.add("xvt-menu-sheet");
+      folderPicker.style.left = "0px";
+      folderPicker.style.right = "0px";
+      folderPicker.style.top = "auto";
+      folderPicker.style.bottom = "0px";
+      folderPicker.style.width = "100%";
+    }
+    let coarse = false;
+    try { coarse = window.matchMedia("(pointer: coarse)").matches; } catch { coarse = false; }
+    if (!coarse) folderPickerTimer = setTimeout(() => closeFolderPicker(), 8000);
+  }
+
+  async function showFolderOffer(anchor, item) {
+    try { await ensureXFolders(); } catch { /* ignore */ }
+    const plan = bookmarkFolderOfferPlan({ bookmarked: false, bookmarkOk: true, folders: xFolders });
+    if (!plan.show) {
+      if (plan.note) showBookmarkToast(plan.note);
+      return;
+    }
+    openFolderPicker(anchor, item, plan.folders);
+  }
+
+  function scheduleBookmarkPaint() {
     setTimeout(syncCardActions, 250);
     setTimeout(syncCardActions, 900);
     if (mode === "theater") {
       setTimeout(syncWatchActions, 250);
       setTimeout(syncWatchActions, 900);
     }
-    if (!ok) setSavedNote("Bookmark on X isn't available for this video on the current page.");
-    return ok;
+  }
+
+  async function clearBookmark(item, article) {
+    const id = String(item && item.id || "");
+    closeFolderPicker();
+    addedBookmarkIds.delete(id);
+    const raw = readBookmarkFlags(article);
+    if (raw.hasRemove) {
+      const ok = clickNativeControl(article, "removeBookmark", raw.node);
+      scheduleBookmarkPaint();
+      if (!ok) setSavedNote("Bookmark on X isn't available for this video on the current page.");
+      return ok;
+    }
+    const removed = await runBookmarkMutation(removeBookmarkPlan(id), bookmarkTransport);
+    if (!removed.ok) {
+      addedBookmarkIds.add(id);
+      showBookmarkToast("Could not remove that bookmark.");
+      syncCardActions();
+      if (mode === "theater") syncWatchActions();
+      return false;
+    }
+    removedBookmarkIds.add(id);
+    dropCachedBookmark(id);
+    syncCardActions();
+    if (mode === "theater") syncWatchActions();
+    return true;
+  }
+
+  async function addBookmarkAndOfferFolder(item, anchor) {
+    const id = String(item && item.id || "");
+    if (!/^\d{1,30}$/.test(id)) {
+      setSavedNote("Bookmark on X isn't available for this video on the current page.");
+      return false;
+    }
+    if (bookmarkAddBusy) return false;
+    bookmarkAddBusy = true;
+    try {
+      const article = findArticleById(id);
+      const raw = readBookmarkFlags(article);
+      let clicked = false;
+      if (raw.hasBookmark) clicked = clickNativeControl(article, "bookmark", raw.node);
+      const result = await runBookmarkMutation(createBookmarkPlan(id), bookmarkTransport);
+      let ok = !!(result && result.ok);
+      if (!ok && clicked) ok = await waitForNativeBookmark(id);
+      if (!ok && !clicked && raw.hasBookmark) {
+        clicked = clickNativeControl(article, "bookmark", raw.node);
+        if (clicked) ok = await waitForNativeBookmark(id);
+      }
+      if (!ok) {
+        showBookmarkToast("Couldn't bookmark that video.");
+        return false;
+      }
+      removedBookmarkIds.delete(id);
+      addedBookmarkIds.add(id);
+      syncCardActions();
+      if (mode === "theater") syncWatchActions();
+      await showFolderOffer(anchor, item);
+      return true;
+    } finally {
+      bookmarkAddBusy = false;
+    }
+  }
+
+  function bookmarkItem(item, anchor) {
+    const id = String(item && item.id || "");
+    const article = id && findArticleById(id);
+    const flags = bookmarkFlagsFor(id, article);
+    const plan = bookmarkControlPlan(flags);
+    if (plan.bookmarked) return clearBookmark(item, article);
+    return addBookmarkAndOfferFolder(item, anchor);
   }
 
   function syncCardActions() {
@@ -6043,7 +6304,7 @@
     for (const card of cards) {
       const id = card.dataset.xvtId;
       paintCardSave(card, id);
-      const plan = bookmarkControlPlan(readBookmarkFlags(map.get(id) || null));
+      const plan = bookmarkControlPlan(bookmarkFlagsFor(id, map.get(id) || null));
       const view = bookmarkButtonView(plan.bookmarked, plan.available);
       const btn = card.querySelector(".xvt-card-xbookmark");
       if (!btn) continue;
@@ -6108,9 +6369,9 @@
     const info = article ? likeInfo(article) : null;
     const likePlan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
     paintLikeButton(watchLikeBtn, likeButtonView(likePlan.liked, likePlan.available));
-    const bookmarkPlan = bookmarkControlPlan(readBookmarkFlags(article));
-    paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
     const watchItem = currentWatchItem();
+    const bookmarkPlan = bookmarkControlPlan(bookmarkFlagsFor(theaterId || (watchItem && watchItem.id), article));
+    paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
     if (watchRemoveBtn) watchRemoveBtn.hidden = !removeBookmarkVisible(theaterId || (watchItem && watchItem.id));
     if (watchSaveBtn) {
       const on = !!(theaterId && categoryIdsForVideo(library, theaterId).length);
@@ -6133,7 +6394,12 @@
     setTimeout(syncWatchActions, 900);
   }
 
-  function toggleWatchBookmark() {
+  function toggleWatchBookmark(anchor) {
+    const item = currentWatchItem();
+    if (item && item.id) {
+      bookmarkItem(item, anchor || watchBookmarkBtn);
+      return;
+    }
     const ok = activateBookmark(currentTheaterArticle());
     setTimeout(syncWatchActions, 250);
     setTimeout(syncWatchActions, 900);
@@ -7769,7 +8035,7 @@
       studioTab = studioTabPlan(s.xvtStudioTab);
       checkExtensionUpdate(s);
       xFolderBanner = String(s.xvtXFolderBanner || "");
-      refreshXFolders();
+      ensureXFolders();
       const handed = takeSleepHandoff();
       if (handed.resume && handed.choice !== "off") {
         sleepActive = true;
@@ -7888,6 +8154,12 @@
         e.preventDefault();
         e.stopPropagation();
         closeSaveMenu();
+        return;
+      }
+      if (e.key === "Escape" && folderPicker && !folderPicker.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeFolderPicker();
         return;
       }
       if (e.key === "Escape" && helpOpen) {
