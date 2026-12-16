@@ -96,6 +96,8 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
             echo
+            echo "Bookmarking a video offers Add to folder. On a phone, the nav and topic chips are one swipeable row, and tapping Bookmarks opens the folder list. A card shows the display name, then the handle."
+            echo
             echo "This release also includes the 1.6.2 fixes: opening My Channel, Home, Bookmarks, a topic, or a video no longer flashes the normal X page, and a bookmark folder can be deleted without removing the bookmarked posts."
             echo
             echo "SHA-256"
