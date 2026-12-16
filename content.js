@@ -1911,13 +1911,78 @@
     };
   }
 
-  // The first result is the account itself. The second is its newest video.
+  // Flags the media timeline accepts. The small set used for bookmarks is not
+  // enough here: X answers UserMedia with "features cannot be null" and an
+  // empty body, so the channel card appears and the account's videos do not.
+  function channelTimelineFeatures() {
+    return {
+      rweb_video_screen_enabled: false,
+      rweb_cashtags_enabled: true,
+      profile_label_improvements_pcf_label_in_post_enabled: true,
+      responsive_web_profile_redirect_enabled: true,
+      rweb_tipjar_consumption_enabled: false,
+      verified_phone_label_enabled: false,
+      creator_subscriptions_tweet_preview_api_enabled: true,
+      responsive_web_graphql_timeline_navigation_enabled: true,
+      premium_content_api_read_enabled: false,
+      communities_web_enable_tweet_community_results_fetch: true,
+      c9s_tweet_anatomy_moderator_badge_enabled: true,
+      responsive_web_grok_analyze_button_fetch_trends_enabled: false,
+      responsive_web_grok_analyze_post_followups_enabled: true,
+      rweb_cashtags_composer_attachment_enabled: true,
+      responsive_web_jetfuel_frame: true,
+      responsive_web_grok_share_attachment_enabled: true,
+      responsive_web_grok_annotations_enabled: true,
+      articles_preview_enabled: true,
+      responsive_web_edit_tweet_api_enabled: true,
+      rweb_conversational_replies_downvote_enabled: false,
+      graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+      view_counts_everywhere_api_enabled: true,
+      longform_notetweets_consumption_enabled: true,
+      responsive_web_twitter_article_tweet_consumption_enabled: true,
+      content_disclosure_indicator_enabled: true,
+      content_disclosure_ai_generated_indicator_enabled: true,
+      responsive_web_grok_show_grok_translated_post: true,
+      responsive_web_grok_analysis_button_from_backend: true,
+      post_ctas_fetch_enabled: false,
+      freedom_of_speech_not_reach_fetch_enabled: true,
+      standardized_nudges_misinfo: true,
+      tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
+      longform_notetweets_rich_text_read_enabled: true,
+      longform_notetweets_inline_media_enabled: false,
+      responsive_web_grok_image_annotation_enabled: true,
+      responsive_web_grok_imagine_annotation_enabled: true,
+      responsive_web_grok_community_note_auto_translation_is_enabled: true,
+      responsive_web_enhance_cards_enabled: false
+    };
+  }
+
+  function missingFeatureNames(body) {
+    const errors = body && Array.isArray(body.errors) ? body.errors : [];
+    const names = [];
+    for (const err of errors) {
+      const msg = String(err && err.message || "");
+      const match = msg.match(/features cannot be null:\s*([A-Za-z0-9_,\s-]+)/i);
+      if (!match) continue;
+      for (const part of match[1].split(",")) {
+        const name = part.trim();
+        if (/^[A-Za-z0-9_]+$/.test(name) && names.indexOf(name) === -1) names.push(name);
+      }
+    }
+    return names;
+  }
+
+  function channelVideoStamp(video) {
+    if (video && video.time) return video.time;
+    return snowflakeMs(video && video.id);
+  }
+
+  // The channel card, then that account's two newest videos.
   function channelLeadPlan(profile, videos) {
     const handle = String(profile && profile.handle || "").replace(/^@+/, "").trim();
-    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { show: false, channel: null, video: null };
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return { show: false, channel: null, videos: [] };
     const list = (Array.isArray(videos) ? videos : []).filter((video) => video && video.id);
-    list.sort((a, b) => (b.time || 0) - (a.time || 0));
-    const newest = list[0] || null;
+    list.sort((a, b) => channelVideoStamp(b) - channelVideoStamp(a));
     const avatar = String(profile.avatar || "");
     return {
       show: true,
@@ -1926,18 +1991,18 @@
         name: String(profile.name || "").replace(/\s+/g, " ").trim(),
         avatar: /^https:\/\//i.test(avatar) ? avatar.slice(0, 500) : ""
       },
-      video: newest ? {
-        id: String(newest.id),
-        url: newest.url || "",
-        handle: newest.handle || ("@" + handle),
-        name: newest.name || profile.name || "",
-        caption: String(newest.caption || newest.text || ""),
-        poster: newest.poster || "",
-        avatar: newest.avatar || "",
-        duration: newest.duration || "",
-        views: newest.views,
-        likes: newest.likes
-      } : null
+      videos: list.slice(0, 2).map((video) => ({
+        id: String(video.id),
+        url: video.url || "",
+        handle: video.handle || ("@" + handle),
+        name: video.name || profile.name || "",
+        caption: String(video.caption || video.text || ""),
+        poster: video.poster || "",
+        avatar: video.avatar || "",
+        duration: video.duration || "",
+        views: video.views,
+        likes: video.likes
+      }))
     };
   }
 
@@ -2041,7 +2106,7 @@
   let channelLeadToken = 0;
   let channelLeadKey = "";
   let channelLeadProfile = null;
-  let channelLeadVideo = null;
+  let channelLeadVideos = [];
   // v1.5 queue / autoplay
   let watchQueue = [];
   let watchIndex = -1;
@@ -3122,7 +3187,7 @@
     }
     updateCount();
     paintChannelLead();
-    placeLeadVideo();
+    placeLeadVideos();
     if (channelLead && !channelLead.hidden) {
       if (featured) {
         featured.hidden = true;
@@ -3232,6 +3297,56 @@
     navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + feed, "href");
   }
 
+  async function gqlTimeline(name, variables) {
+    let features = channelTimelineFeatures();
+    const toggles = { withArticlePlainText: false };
+    let last = { httpStatus: 0, body: null };
+    for (const id of opIds(name)) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try { last = await gqlOnce(id, name, variables, "GET", features, toggles); }
+        catch { last = { httpStatus: 0, body: null }; break; }
+        const missing = missingFeatureNames(last.body);
+        let added = false;
+        for (const flag of missing) {
+          if (!Object.prototype.hasOwnProperty.call(features, flag)) {
+            features[flag] = false;
+            added = true;
+          }
+        }
+        if (added) continue;
+        break;
+      }
+      const status = last && last.httpStatus;
+      if (status >= 200 && status < 300) return last;
+      if (status && status !== 404 && status !== 400 && status !== 422) return last;
+    }
+    return last;
+  }
+
+  async function loadOwnChannelVideos(profile) {
+    const handle = profile.handle;
+    const variables = {
+      userId: profile.userId,
+      count: 20,
+      includePromotedContent: false,
+      withClientEventToken: false,
+      withBirdwatchNotes: false,
+      withVoice: true
+    };
+    for (const name of ["UserMedia", "UserTweets"]) {
+      const res = await gqlTimeline(name, variables);
+      const videos = studioVideosFromTimeline(res && res.body, handle);
+      if (videos.length) return videos;
+    }
+    const search = await gqlTimeline("SearchTimeline", {
+      rawQuery: "from:" + handle + " filter:native_video",
+      count: 20,
+      querySource: "typed_query",
+      product: "Latest"
+    });
+    return studioVideosFromTimeline(search && search.body, handle);
+  }
+
   async function loadChannelLead(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     let profile = { handle: clean, name: "", avatar: "", userId: "" };
@@ -3244,19 +3359,7 @@
     if (parsed.userId && parsed.handle && parsed.handle.toLowerCase() === clean.toLowerCase()) profile = parsed;
     let videos = [];
     if (profile.userId) {
-      const variables = {
-        userId: profile.userId,
-        count: 20,
-        includePromotedContent: false,
-        withVoice: true,
-        withV2Timeline: true
-      };
-      let media = null;
-      try { media = await gql("UserMedia", variables, "GET"); } catch { media = null; }
-      if (media && (media.httpStatus === 404 || media.httpStatus === 422)) {
-        try { media = await gql("UserTweets", variables, "GET"); } catch { media = null; }
-      }
-      if (media && media.body) videos = studioVideosFromTimeline(media.body, profile.handle || clean);
+      try { videos = await loadOwnChannelVideos(profile); } catch { videos = []; }
     }
     return channelLeadPlan(profile, videos);
   }
@@ -3266,7 +3369,7 @@
     const plan = channelViewPlan(searchQueryFromLocation());
     if (!plan.show || plan.mode !== "mentions") {
       channelLeadProfile = null;
-      channelLeadVideo = null;
+      channelLeadVideos = [];
       paintChannelLead();
       return;
     }
@@ -3274,17 +3377,24 @@
     const loaded = await loadChannelLead(plan.handle);
     if (token !== channelLeadToken) return;
     channelLeadProfile = loaded.channel;
-    channelLeadVideo = loaded.video;
+    channelLeadVideos = loaded.videos || [];
+    if (searchField && loaded.channel && loaded.channel.handle) {
+      const typed = String(searchField.value || "").replace(/^@+/, "").trim();
+      if (!typed || typed.toLowerCase() === loaded.channel.handle.toLowerCase()) {
+        searchField.value = "@" + loaded.channel.handle;
+      }
+    }
     paintChannelLead();
   }
 
   function paintChannelLead() {
     if (!channelLead) return;
     const live = !savedFilter && !xFolderView;
-    const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideo ? [channelLeadVideo] : []) : { show: false, channel: null, video: null };
+    const plan = live ? channelLeadPlan(channelLeadProfile, channelLeadVideos) : { show: false, channel: null, videos: [] };
     const pinned = !!(plan.show && plan.channel && isPinned(plan.channel.handle));
+    const videoKey = (plan.videos || []).map((video) => video.id).join(",");
     const key = plan.show && plan.channel
-      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, plan.video && plan.video.id || "", pinned ? "1" : "0"].join("|")
+      ? [plan.channel.handle, plan.channel.name, plan.channel.avatar, videoKey, pinned ? "1" : "0"].join("|")
       : "";
     if (key === channelLeadKey && (key || channelLead.hidden)) return;
     channelLeadKey = key;
@@ -3316,6 +3426,12 @@
       ]),
       pin
     ]));
+    if (!plan.videos || !plan.videos.length) {
+      channelLead.append(el("p", {
+        class: "xvt-channel-lead-empty",
+        text: "No videos from this account yet."
+      }));
+    }
     channelLead.hidden = false;
     if (featured) {
       featured.hidden = true;
@@ -3323,31 +3439,31 @@
       featuredKey = "";
     }
     if (emptyMsg) emptyMsg.hidden = true;
-    placeLeadVideo();
+    placeLeadVideos();
   }
 
-  function placeLeadVideo() {
+  function placeLeadVideos() {
     if (!grid) return;
-    const show = channelLead && !channelLead.hidden && channelLeadVideo && !savedFilter && !xFolderView;
-    const existing = grid.querySelector(":scope > .xvt-lead-video");
-    if (!show) {
-      if (existing) {
-        renderedIds.delete(existing.dataset.xvtId);
-        existing.remove();
-      }
+    const show = channelLead && !channelLead.hidden && !savedFilter && !xFolderView;
+    const videos = show ? channelLeadVideos : [];
+    const existing = Array.from(grid.querySelectorAll(":scope > .xvt-lead-video"));
+    const want = videos.map((video) => String(video.id));
+    const have = existing.map((node) => node.dataset.xvtId);
+    if (have.length === want.length && have.every((id, index) => id === want[index])) {
+      for (let i = existing.length - 1; i >= 0; i--) grid.prepend(existing[i]);
+      for (const id of want) renderedIds.add(id);
       return;
     }
-    const id = String(channelLeadVideo.id);
-    if (existing && existing.dataset.xvtId === id) {
-      if (grid.firstElementChild !== existing) grid.prepend(existing);
-      renderedIds.add(id);
-      return;
+    for (const node of existing) {
+      renderedIds.delete(node.dataset.xvtId);
+      node.remove();
     }
-    if (existing) existing.remove();
-    const card = buildCard(channelLeadVideo, "LATEST");
-    card.classList.add("xvt-lead-video");
-    grid.prepend(card);
-    renderedIds.add(id);
+    for (let i = videos.length - 1; i >= 0; i--) {
+      const card = buildCard(videos[i], i === 0 ? "LATEST" : "");
+      card.classList.add("xvt-lead-video");
+      grid.prepend(card);
+      renderedIds.add(String(videos[i].id));
+    }
   }
 
   async function lookupScreenName(handle) {
@@ -4526,7 +4642,7 @@
       el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "X Video Tube Help" }), closeBtn]),
       el("div", { class: "xvt-help-body" }, [
         el("h3", { class: "xvt-help-section", text: "Search Tips" }),
-        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle puts that channel first, with a pin, then videos other people posted about them. Click an example to try it:" }),
+        el("p", { class: "xvt-help-note", text: "X Video Tube automatically adds filter:native_video, so every search shows videos only. An @handle puts that channel first, with a pin and their latest videos, then videos other people posted about them. Click an example to try it:" }),
         searchList,
         el("h3", { class: "xvt-help-section", text: "Quick Tips & Shortcuts" }),
         tips
@@ -5123,8 +5239,9 @@
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
-    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w"],
-    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q"],
+    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
+    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
+    SearchTimeline: ["BYppgupFFS2yqVmmRNjlsw"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
@@ -5194,7 +5311,7 @@
     return ids;
   }
 
-  async function gqlOnce(id, name, variables, method) {
+  async function gqlOnce(id, name, variables, method, features, fieldToggles) {
     const headers = {
       authorization: "Bearer " + (xBearer || X_WEB_BEARER),
       "x-csrf-token": readCt0(),
@@ -5203,15 +5320,20 @@
       "content-type": "application/json",
       accept: "application/json"
     };
+    const featureSet = features || X_GQL_FEATURES;
     let url = "https://x.com/i/api/graphql/" + id + "/" + name;
     const init = { method: method || "GET", credentials: "include", headers };
     if ((method || "GET") === "GET") {
-      url += "?" + new URLSearchParams({
+      const params = {
         variables: JSON.stringify(variables || {}),
-        features: JSON.stringify(X_GQL_FEATURES)
-      });
+        features: JSON.stringify(featureSet)
+      };
+      if (fieldToggles) params.fieldToggles = JSON.stringify(fieldToggles);
+      url += "?" + new URLSearchParams(params);
     } else {
-      init.body = JSON.stringify({ variables: variables || {}, features: X_GQL_FEATURES, queryId: id });
+      const body = { variables: variables || {}, features: featureSet, queryId: id };
+      if (fieldToggles) body.fieldToggles = fieldToggles;
+      init.body = JSON.stringify(body);
     }
     const res = await fetch(url, init);
     let body = null;

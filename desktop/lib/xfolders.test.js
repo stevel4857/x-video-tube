@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
+    body + "\nreturn { xFolderAccessPlan, parseBookmarkFolders, bookmarkVideosFromTimeline, readBookmarkPage, localSaveMovePlan, bookmarksCollapsedPlan, moveToXFoldersPlan, createdFolderId, bookmarkAddOk, emptyLibrary, createCategory, toggleVideoInCategory, folderChipMark, nextBookmarkCursor, followBookmarkPages, bookmarkPageApplies, bookmarkFetchStop, bookmarkFoldersOpenPlan, bookmarksToggleTip, bookmarksToggleAction, bookmarkTapPlan, bookmarkButtonLabel, cardAuthorLines, videoSearchPlan, channelMatchesFromTypeahead, channelViewQueries, channelViewPlan, channelProfileFromBody, channelLeadPlan, channelTimelineFeatures, missingFeatureNames, languagePrimary, scriptLanguage, translationOffer, xTranslationPath, parseXTranslation, unionBookmarkVideos, bookmarkPool, showRemoveBookmark, removeBookmarkPlan, createBookmarkPlan, bookmarkMutationResult, runBookmarkMutation, bookmarkCacheWithout, bookmarkListAfterRemove, anchoredMenuPlan, manualInstallPlan, shouldCheckForUpdate, updateNoticePlan, versionFromManifestText, isNewerVersion, UPDATE_MANIFEST_URL, UPDATE_STORE_URL, UPDATE_ZIP_URL, UPDATE_CHECK_MS, deleteBookmarkFolderPlan, deleteBookmarkFolderResult, folderDeleteConfirm, foldersAfterDelete, folderAddPlan, folderAddResult, bookmarkFolderOfferPlan, folderListRefreshPlan, folderPickerDismissPlan };"
   )();
 }
 
@@ -724,18 +724,32 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.match(content, /Pin @" \+ channel\.handle/);
   assert.doesNotMatch(content, /xvt-channel-switch/);
   const lead = api.channelLeadPlan(
-    { handle: "RealAlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" },
+    { handle: "AlexJones", name: "Alex Jones", avatar: "https://pbs.twimg.com/a.jpg" },
     [
-      { id: "1", time: 10, text: "older", url: "https://x.com/RealAlexJones/status/1" },
-      { id: "2", time: 20, text: "newer", url: "https://x.com/RealAlexJones/status/2" }
+      { id: "1", time: 10, text: "oldest", url: "https://x.com/AlexJones/status/1" },
+      { id: "3", time: 30, text: "newest", url: "https://x.com/AlexJones/status/3" },
+      { id: "2", time: 20, text: "middle", url: "https://x.com/AlexJones/status/2" }
     ]
   );
   assert.equal(lead.show, true);
-  assert.equal(lead.channel.handle, "RealAlexJones");
+  assert.equal(lead.channel.handle, "AlexJones");
   assert.equal(lead.channel.name, "Alex Jones");
-  assert.equal(lead.video.id, "2");
-  assert.equal(lead.video.caption, "newer");
+  assert.equal(lead.videos.length, 2);
+  assert.equal(lead.videos[0].id, "3");
+  assert.equal(lead.videos[0].caption, "newest");
+  assert.equal(lead.videos[1].id, "2");
+  assert.equal(lead.videos[1].caption, "middle");
+  const none = api.channelLeadPlan({ handle: "AlexJones", name: "Alex Jones", avatar: "" }, []);
+  assert.equal(none.show, true);
+  assert.deepEqual(none.videos, []);
   assert.equal(api.channelLeadPlan({ handle: "not a handle" }, []).show, false);
+  assert.equal(api.channelTimelineFeatures().rweb_video_screen_enabled, false);
+  assert.deepEqual(api.missingFeatureNames({
+    errors: [{ message: "The following features cannot be null: rweb_video_screen_enabled, articles_preview_enabled" }]
+  }), ["rweb_video_screen_enabled", "articles_preview_enabled"]);
+  assert.match(content, /No videos from this account yet\./);
+  assert.match(content, /withArticlePlainText: false/);
+  assert.match(content, /parsed\.handle\.toLowerCase\(\) === clean\.toLowerCase\(\)/);
   assert.equal(api.channelProfileFromBody({
     data: { user: { result: {
       rest_id: "42",

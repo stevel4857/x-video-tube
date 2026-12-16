@@ -953,6 +953,11 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video { pointer-events: auto
 .xvt-channel-lead-name { font-size: 16px; font-weight: 700; color: #f1f1f1; }
 .xvt-channel-lead-handle { margin-top: 2px; color: #aaa; font-size: 14px; }
 .xvt-channel-lead-pin { flex: 0 0 auto; min-height: 44px; }
+.xvt-channel-lead-empty {
+  margin: 10px 2px 0;
+  color: #aaa;
+  font-size: 14px;
+}
 .xvt-channel-matches {
   flex: 0 0 auto;
   display: flex;
