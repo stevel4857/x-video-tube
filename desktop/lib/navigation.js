@@ -176,6 +176,23 @@ function decideWindowOpen(url) {
 }
 
 // An OAuth popup that has landed back on X should hand the session to the main window.
+function composerWindowPlan(bounds) {
+  const width = 700;
+  const height = 800;
+  const box = bounds && Number(bounds.width) > 0
+    ? bounds
+    : { x: 0, y: 0, width: 1280, height: 900 };
+  return {
+    width: width,
+    height: height,
+    x: Math.round(Number(box.x) + (Number(box.width) - width) / 2),
+    y: Math.round(Number(box.y) + (Number(box.height) - height) / 2),
+    title: "Post video",
+    modal: true,
+    skipTaskbar: true
+  };
+}
+
 function composerIsOpen(url) {
   try {
     const path = new URL(url).pathname || "/";
@@ -227,5 +244,6 @@ module.exports = {
   decideWindowOpen,
   shouldReturnAuthToMain,
   composerIsOpen,
-  composerWasSent
+  composerWasSent,
+  composerWindowPlan
 };

@@ -2387,15 +2387,15 @@
     return /\/status\/\d+(?:\/|$)/.test(path);
   }
 
-  function postComposerPopupPlan(screen) {
+  function postComposerPopupPlan(win) {
     const width = 700;
     const height = 800;
-    const availW = Number(screen && screen.width) || 1280;
-    const availH = Number(screen && screen.height) || 900;
-    const originX = Number(screen && screen.left) || 0;
-    const originY = Number(screen && screen.top) || 0;
-    const left = Math.max(0, Math.round(originX + (availW - width) / 2));
-    const top = Math.max(0, Math.round(originY + (availH - height) / 2));
+    const outerW = Number(win && (win.outerWidth != null ? win.outerWidth : win.width)) || 1280;
+    const outerH = Number(win && (win.outerHeight != null ? win.outerHeight : win.height)) || 900;
+    const originX = Number(win && (win.screenX != null ? win.screenX : win.left));
+    const originY = Number(win && (win.screenY != null ? win.screenY : win.top));
+    const left = Math.round((Number.isFinite(originX) ? originX : 0) + (outerW - width) / 2);
+    const top = Math.round((Number.isFinite(originY) ? originY : 0) + (outerH - height) / 2);
     return {
       url: postComposerUrl(),
       width: width,
@@ -4442,12 +4442,11 @@
   function openPostComposer() {
     closeAppMenu();
     closeSavedPanel();
-    const screen = window.screen || {};
     const plan = postComposerPopupPlan({
-      width: screen.availWidth,
-      height: screen.availHeight,
-      left: screen.availLeft,
-      top: screen.availTop
+      screenX: window.screenX,
+      screenY: window.screenY,
+      outerWidth: window.outerWidth,
+      outerHeight: window.outerHeight
     });
     const desktop = window.xvtDesktop;
     if (desktop && typeof desktop.openComposer === "function") {
