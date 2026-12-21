@@ -33,6 +33,7 @@
   let items = new Map();       // id -> item data, insertion order = feed order
   let renderedIds = new Set(); // ids currently drawn as cards
   let mode = "grid";           // "grid" | "theater"
+  let viewMode = "watch";      // "watch" | "read" — session choice, default Watch
   let theaterId = null;
   let theaterFrom = null;      // URL of the feed the theater was opened from
   let lastPath = location.pathname + location.search;
@@ -2412,6 +2413,179 @@
     if (!/^\d+\.\d+\.\d+$/.test(text) || text === "0.0.0") return "";
     return "Version " + text;
   }
+
+  /* READ_MODE_START */
+  const SS_VIEW_MODE = "xvt:viewMode";
+
+  function normalizeViewMode(value) {
+    return String(value || "").toLowerCase() === "read" ? "read" : "watch";
+  }
+
+  function viewModeLabel(mode) {
+    return normalizeViewMode(mode) === "read" ? "Read" : "Watch";
+  }
+
+  function preservePostText(text) {
+    return String(text == null ? "" : text)
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/^\s+/, "")
+      .replace(/\s+$/, "");
+  }
+
+  function mediaToggleLabel(counts, expanded) {
+    const photos = Math.max(0, Number(counts && counts.photos) || 0);
+    const videos = Math.max(0, Number(counts && counts.videos) || 0);
+    if (!photos && !videos) return "";
+    const photoWord = photos === 1 ? "photo" : "photos";
+    const videoWord = videos === 1 ? "video" : "videos";
+    let noun = "";
+    if (photos && videos) {
+      noun = (photos === 1 ? "photo" : photos + " photos") + " and " + (videos === 1 ? "video" : videos + " videos");
+    } else if (photos) {
+      noun = photos === 1 ? "photo" : photos + " photos";
+    } else {
+      noun = videos === 1 ? "video" : videos + " videos";
+    }
+    return (expanded ? "Hide " : "Show ") + noun;
+  }
+
+  function mediaCounts(post) {
+    const photos = Array.isArray(post && post.photos) ? post.photos.length : Math.max(0, Number(post && post.photoCount) || 0);
+    const videos = post && (post.hasVideo || post.videoPoster || (Array.isArray(post.videos) && post.videos.length))
+      ? Math.max(1, Array.isArray(post.videos) ? post.videos.length : 1)
+      : Math.max(0, Number(post && post.videoCount) || 0);
+    return { photos: photos, videos: videos };
+  }
+
+  function clipRead(value, max) {
+    return String(value == null ? "" : value).replace(/[^\S\n]+/g, " ").trim().slice(0, max);
+  }
+
+  function snapshotReadPost(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const photos = [];
+    const seenPhoto = new Set();
+    for (const src of Array.isArray(raw.photos) ? raw.photos : []) {
+      const url = String(src || "").trim().slice(0, 500);
+      if (!/^https?:\/\//i.test(url) || seenPhoto.has(url)) continue;
+      seenPhoto.add(url);
+      photos.push(url);
+      if (photos.length >= 8) break;
+    }
+    const quoteRaw = raw.quote && typeof raw.quote === "object" ? raw.quote : null;
+    const quote = quoteRaw ? {
+      name: clipRead(quoteRaw.name, 80),
+      handle: clipRead(quoteRaw.handle, 40),
+      text: preservePostText(quoteRaw.text).slice(0, 4000),
+      photos: (Array.isArray(quoteRaw.photos) ? quoteRaw.photos : []).map((src) => String(src || "").trim().slice(0, 500)).filter((url) => /^https?:\/\//i.test(url)).slice(0, 4),
+      hasVideo: !!quoteRaw.hasVideo
+    } : null;
+    return {
+      id: id,
+      url: clipRead(raw.url, 300),
+      handle: clipRead(raw.handle, 40),
+      name: clipRead(raw.name, 80),
+      avatar: String(raw.avatar || "").trim().slice(0, 500),
+      timeText: clipRead(raw.timeText, 40),
+      datetime: clipRead(raw.datetime, 40),
+      text: preservePostText(raw.text).slice(0, 12000),
+      title: clipRead(raw.title, 200),
+      longform: !!raw.longform || !!clipRead(raw.title, 200),
+      photos: photos,
+      hasVideo: !!raw.hasVideo,
+      videoPoster: String(raw.videoPoster || "").trim().slice(0, 500),
+      duration: clipRead(raw.duration, 16),
+      quote: quote && (quote.text || quote.name || quote.handle || quote.photos.length || quote.hasVideo) ? quote : null,
+      replyToId: /^\d{1,30}$/.test(String(raw.replyToId || "")) ? String(raw.replyToId) : "",
+      conversationId: /^\d{1,30}$/.test(String(raw.conversationId || "")) ? String(raw.conversationId) : "",
+      replyingTo: clipRead(raw.replyingTo, 40),
+      replies: Math.max(0, Number(raw.replies) || 0),
+      reposts: Math.max(0, Number(raw.reposts) || 0),
+      likes: Math.max(0, Number(raw.likes) || 0),
+      lang: clipRead(raw.lang, 16)
+    };
+  }
+
+  function handleKey(handle) {
+    return String(handle || "").replace(/^@+/, "").trim().toLowerCase();
+  }
+
+  function canJoinReadThread(prev, next) {
+    const a = snapshotReadPost(prev);
+    const b = snapshotReadPost(next);
+    if (!a || !b) return false;
+    if (!handleKey(a.handle) || handleKey(a.handle) !== handleKey(b.handle)) return false;
+    if (b.replyToId && b.replyToId === a.id) return true;
+    if (a.conversationId && b.conversationId && a.conversationId === b.conversationId) return true;
+    const reply = handleKey(b.replyingTo);
+    if (reply && reply === handleKey(a.handle)) return true;
+    return false;
+  }
+
+  function groupReadThreads(posts) {
+    const list = Array.isArray(posts) ? posts : [];
+    const groups = [];
+    for (const raw of list) {
+      const post = snapshotReadPost(raw);
+      if (!post) continue;
+      const last = groups[groups.length - 1];
+      if (last && canJoinReadThread(last.posts[last.posts.length - 1], post)) {
+        last.posts.push(post);
+        last.kind = "thread";
+        continue;
+      }
+      groups.push({
+        kind: post.longform ? "longform" : "post",
+        posts: [post]
+      });
+    }
+    return groups;
+  }
+
+  function readSearchPlan(raw) {
+    const text = String(raw || "").replace(/\s+/g, " ").trim();
+    const stripped = text.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    const from = stripped.match(/^from:@?([A-Za-z0-9_]{1,15})$/i);
+    if (from) return { kind: "profile", handle: from[1], query: "" };
+    const at = stripped.match(/^@([A-Za-z0-9_]{1,15})$/);
+    if (at) return { kind: "profile", handle: at[1], query: "" };
+    if (!stripped) return { kind: "home", handle: "", query: "" };
+    return { kind: "search", handle: "", query: stripped };
+  }
+
+  function readSaveSnapshot(post) {
+    const snap = snapshotReadPost(post);
+    if (!snap) return null;
+    return {
+      id: snap.id,
+      url: snap.url,
+      handle: snap.handle,
+      name: snap.name,
+      caption: snap.title || snap.text,
+      poster: snap.photos[0] || snap.videoPoster || "",
+      avatar: snap.avatar,
+      duration: snap.hasVideo ? (snap.duration || "Video") : "",
+      timeText: snap.timeText
+    };
+  }
+
+  function formatQuietCount(n) {
+    const value = Math.max(0, Number(n) || 0);
+    if (value >= 1e6) return (Math.round(value / 1e5) / 10).toString().replace(/\.0$/, "") + "M";
+    if (value >= 1e3) return (Math.round(value / 1e2) / 10).toString().replace(/\.0$/, "") + "K";
+    return String(value);
+  }
+
+  function readMetricLine(post) {
+    const snap = snapshotReadPost(post) || { replies: 0, reposts: 0, likes: 0 };
+    return formatQuietCount(snap.replies) + " replies · " + formatQuietCount(snap.reposts) + " reposts · " + formatQuietCount(snap.likes) + " likes";
+  }
+  /* READ_MODE_END */
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2483,6 +2657,10 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
+  let readList, modeWatchBtn, modeReadBtn, searchFormEl;
+  let readItems = new Map();
+  let readRendered = new Set();
+  const readMediaOpen = new Set();
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
@@ -2812,7 +2990,8 @@
     searchForm.addEventListener("submit", (e) => {
       e.preventDefault();
       dismissSavedFilter();
-      submitVideoSearch(searchInput.value);
+      if (viewMode === "read") submitReadSearch(searchInput.value);
+      else submitVideoSearch(searchInput.value);
     });
 
     countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
@@ -2848,7 +3027,11 @@
     const pills = el("div", { class: "xvt-pills" }, [
       pill("Following", () => goHomeTab("Following")),
       pill("For You", () => goHomeTab("For you")),
-      pill("Explore Videos", () => { dismissSavedFilter(); navigateApp("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live"); }),
+      pill("Explore Videos", () => {
+        dismissSavedFilter();
+        if (viewMode === "read") navigateApp("https://x.com/explore");
+        else navigateApp("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live");
+      }),
       pill("My Channel", () => openMyChannel()),
       pill("Share Channel", (e) => shareChannelLink(e.currentTarget))
     ]);
@@ -2871,8 +3054,24 @@
       updateZip,
       updateDismiss
     ]);
+    modeWatchBtn = el("button", {
+      class: "xvt-mode-btn", type: "button", text: "Watch",
+      title: "Watch videos", "aria-pressed": "true"
+    });
+    modeReadBtn = el("button", {
+      class: "xvt-mode-btn", type: "button", text: "Read",
+      title: "Read posts as articles", "aria-pressed": "false"
+    });
+    modeWatchBtn.addEventListener("click", () => setViewMode("watch"));
+    modeReadBtn.addEventListener("click", () => setViewMode("read"));
+    const modeSwitch = el("div", {
+      class: "xvt-mode-switch", role: "group", "aria-label": "Watch or Read"
+    }, [modeWatchBtn, modeReadBtn]);
+    searchFormEl = searchForm;
+
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
+      modeSwitch,
       el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
@@ -3023,6 +3222,7 @@
     bookmarksSection._actions = bookmarksActions;
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
+    readList = el("div", { class: "xvt-read-list", id: "xvt-read-list", hidden: "", "aria-label": "Read" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
       el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
@@ -3031,7 +3231,7 @@
 
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     channelLead = el("div", { class: "xvt-channel-lead", hidden: "", "aria-label": "This channel" });
-    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, loadMoreStatus]);
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, loadMoreStatus]);
 
     overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
 
@@ -3292,7 +3492,8 @@
   ];
 
   function topicUrl(t) {
-    return `https://x.com/search?q=${encodeURIComponent(t.q)}&src=typed_query`;
+    const q = viewMode === "read" ? String(t.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : t.q;
+    return `https://x.com/search?q=${encodeURIComponent(q)}&src=typed_query`;
   }
 
   function normQuery(q) {
@@ -3303,7 +3504,8 @@
     const onSearch = location.pathname === "/search";
     const q = onSearch ? normQuery(new URLSearchParams(location.search).get("q")) : "";
     for (const { def, node } of topicChips) {
-      const active = onSearch && q === normQuery(def.q);
+      const topicQ = viewMode === "read" ? String(def.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : def.q;
+      const active = onSearch && q === normQuery(topicQ);
       node.classList.toggle("xvt-chip-active", active);
       if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
     }
@@ -3452,6 +3654,177 @@
     };
   }
 
+  function quoteRootOf(article) {
+    return $('[data-testid="quoteTweet"]', article)
+      || $$('div[role="link"]', article).find((node) => node !== article && $('[data-testid="User-Name"]', node) && ($('[data-testid="tweetText"]', node) || $("time", node)))
+      || null;
+  }
+
+  function inQuote(node, quoteRoot) {
+    return !!(quoteRoot && node && quoteRoot.contains(node));
+  }
+
+  function partsFromReadText(root) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        if (node.textContent) parts.push({ kind: "text", text: node.textContent });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      if (node.tagName === "BR") {
+        parts.push({ kind: "text", text: "\n" });
+        return;
+      }
+      if (node.tagName === "A") {
+        const expanded = node.getAttribute("data-expanded-url") || node.getAttribute("title") || "";
+        parts.push(linkPlan(node.getAttribute("href") || "", node.innerText || "", expanded));
+        return;
+      }
+      if (node.tagName === "IMG" && node.alt) {
+        parts.push({ kind: "text", text: node.alt });
+        return;
+      }
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(root);
+    return parts.filter((part) => part && (part.text || part.url || part.handle || part.tag));
+  }
+
+  function photoUrls(root, quoteRoot, skipQuote) {
+    const urls = [];
+    const seen = new Set();
+    for (const img of $$('[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media"]', root)) {
+      if (skipQuote && inQuote(img, quoteRoot)) continue;
+      if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
+      const src = String(img.currentSrc || img.src || "").trim();
+      if (!/^https?:\/\//i.test(src) || seen.has(src)) continue;
+      seen.add(src);
+      urls.push(src);
+    }
+    return urls;
+  }
+
+  function replyMeta(article) {
+    let replyToId = "", conversationId = "", replyingTo = "";
+    const replyLine = $$("div, span", article).find((node) => {
+      if (node.closest('[data-testid="tweetText"]')) return false;
+      const t = (node.textContent || "").replace(/\s+/g, " ").trim();
+      return /^Replying to @/i.test(t) && t.length < 80;
+    });
+    if (replyLine) {
+      const a = $("a[href^='/']", replyLine);
+      const href = a ? (a.getAttribute("href") || "") : "";
+      const m = href.match(/^\/([A-Za-z0-9_]{1,15})/);
+      if (m) replyingTo = "@" + m[1];
+      else {
+        const named = (replyLine.textContent || "").match(/@([A-Za-z0-9_]{1,15})/);
+        if (named) replyingTo = "@" + named[1];
+      }
+    }
+    return { replyToId, conversationId, replyingTo };
+  }
+
+  function extractRead(article) {
+    if (!article || isPromoted(article)) return null;
+    const link = permalinkOf(article);
+    if (!link) return null;
+
+    let name = "", handle = link.handle ? "@" + String(link.handle).replace(/^@+/, "") : "", avatar = "";
+    const userBlock = $('[data-testid="User-Name"]', article);
+    if (userBlock) {
+      const texts = [];
+      for (const node of $$("span, a", userBlock)) {
+        if (node.querySelector("span, a")) continue;
+        const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+        if (text && text !== "·") texts.push(text);
+      }
+      const at = texts.find((text) => text.startsWith("@"));
+      if (at) handle = at.split(/\s/)[0];
+      const handleKeyName = handle.replace(/^@+/, "").toLowerCase();
+      const plain = texts.find((text) => {
+        if (text.startsWith("@")) return false;
+        return text.replace(/^@+/, "").toLowerCase() !== handleKeyName;
+      });
+      name = plain || "";
+    }
+    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]', article);
+    if (avatarImg) avatar = avatarImg.src;
+
+    let timeText = "", datetime = "";
+    if (link.timeEl) {
+      timeText = link.timeEl.textContent.trim();
+      datetime = link.timeEl.getAttribute("datetime") || "";
+    }
+
+    const quoteRoot = quoteRootOf(article);
+    const titleEl = $('[data-testid="twitter-article-title"]', article) || (article.querySelector("h1") && $('[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="twitterArticleReadView"]', article) ? article.querySelector("h1") : null);
+    const longBody = $('[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="twitterArticleReadView"]', article);
+    const texts = $$('[data-testid="tweetText"]', article).filter((node) => !inQuote(node, quoteRoot));
+    let text = "";
+    let parts = [];
+    if (longBody) {
+      text = preservePostText(longBody.innerText || "");
+      parts = partsFromReadText(longBody);
+    } else if (texts.length) {
+      text = preservePostText(texts.map((t) => t.innerText || "").filter(Boolean).join("\n\n"));
+      parts = partsFromReadText(texts[0]);
+    }
+    const title = titleEl ? preservePostText(titleEl.innerText || titleEl.textContent || "") : "";
+
+    const photos = photoUrls(article, quoteRoot, true);
+    const videoRoot = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], video', article);
+    const hasVideo = !!(videoRoot && !inQuote(videoRoot, quoteRoot));
+    let videoPoster = "";
+    const v = $("video[poster]", article);
+    if (hasVideo && v && v.poster && !v.poster.startsWith("blob:")) videoPoster = v.poster;
+    if (hasVideo && !videoPoster) {
+      const img = $(THUMB_SEL, article);
+      if (img) videoPoster = img.src;
+    }
+    let duration = "";
+    if (hasVideo) {
+      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article) || article;
+      const durMatch = $$("span, div", player).map((n) => n.childElementCount === 0 ? n.textContent.trim() : "")
+        .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
+      if (durMatch) duration = durMatch;
+    }
+
+    let quote = null;
+    if (quoteRoot) {
+      const qUser = $('[data-testid="User-Name"]', quoteRoot);
+      const qTexts = qUser ? $$("span, a", qUser).map((n) => (n.textContent || "").trim()).filter(Boolean) : [];
+      const qHandle = qTexts.find((t) => t.startsWith("@")) || "";
+      const qName = qTexts.find((t) => t && !t.startsWith("@") && t !== "·") || "";
+      const qTextEl = $('[data-testid="tweetText"]', quoteRoot);
+      quote = {
+        name: qName,
+        handle: qHandle,
+        text: qTextEl ? preservePostText(qTextEl.innerText || "") : "",
+        photos: photoUrls(quoteRoot, quoteRoot, false),
+        hasVideo: !!$(VIDEO_SEL, quoteRoot)
+      };
+    }
+
+    const replies = readCount($('[data-testid="reply"]', article));
+    const reposts = readCount($('[data-testid="retweet"], [data-testid="unretweet"]', article));
+    const likes = readCount($('[data-testid="like"], [data-testid="unlike"]', article));
+    const reply = replyMeta(article);
+    const postLang = (texts[0] && texts[0].getAttribute("lang")) || article.getAttribute("lang") || "";
+
+    const snap = snapshotReadPost({
+      id: link.id, url: link.url, handle, name, avatar, timeText, datetime,
+      text, title, longform: !!(title || longBody),
+      photos, hasVideo, videoPoster, duration, quote,
+      replyToId: reply.replyToId, conversationId: reply.conversationId, replyingTo: reply.replyingTo,
+      replies, reposts, likes,
+      lang: languagePrimary(postLang) || scriptLanguage(text)
+    });
+    if (snap) snap.parts = parts;
+    return snap;
+  }
+
   // Reads a count from a button/link's aria-label or text: "1,234", "12.5K", "3M".
   function readCount(node) {
     if (!node) return 0;
@@ -3465,29 +3838,57 @@
   function scan() {
     scanQueued = false;
     let added = 0;
+    let readAdded = 0;
     for (const article of $$('article[data-testid="tweet"]')) {
       let data;
       try { data = extract(article); } catch { data = null; }
-      if (!data) continue;
-      const prev = items.get(data.id);
-      if (!prev) {
-        if (items.size >= MAX_ITEMS) continue;
-        items.set(data.id, data);
-        added++;
+      if (data) {
+        const prev = items.get(data.id);
+        if (!prev) {
+          if (items.size < MAX_ITEMS) {
+            items.set(data.id, data);
+            added++;
+          }
+        } else {
+          // Fill in details that load lazily (poster, duration).
+          let changed = false;
+          for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
+            if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
+          }
+          for (const k of ["likes", "views"]) {
+            if ((data[k] || 0) > (prev[k] || 0)) { prev[k] = data[k]; changed = true; }
+          }
+          if (changed) featuredDirty = true;
+          if (changed && renderedIds.has(data.id)) updateCard(prev);
+        }
+      }
+      let read;
+      try { read = extractRead(article); } catch { read = null; }
+      if (!read) continue;
+      const prevRead = readItems.get(read.id);
+      if (!prevRead) {
+        if (readItems.size >= MAX_ITEMS) continue;
+        readItems.set(read.id, read);
+        readAdded++;
       } else {
-        // Fill in details that load lazily (poster, duration).
         let changed = false;
-        for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
-          if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
+        for (const k of ["avatar", "text", "title", "datetime", "videoPoster", "duration", "lang"]) {
+          if (!prevRead[k] && read[k]) { prevRead[k] = read[k]; changed = true; }
         }
-        for (const k of ["likes", "views"]) {
-          if ((data[k] || 0) > (prev[k] || 0)) { prev[k] = data[k]; changed = true; }
+        if ((!prevRead.photos || !prevRead.photos.length) && read.photos && read.photos.length) {
+          prevRead.photos = read.photos;
+          changed = true;
         }
-        if (changed) featuredDirty = true;
-        if (changed && renderedIds.has(data.id)) updateCard(prev);
+        if (!prevRead.quote && read.quote) { prevRead.quote = read.quote; changed = true; }
+        if (!prevRead.parts && read.parts) { prevRead.parts = read.parts; changed = true; }
+        if (read.hasVideo && !prevRead.hasVideo) { prevRead.hasVideo = true; changed = true; }
+        for (const k of ["likes", "replies", "reposts"]) {
+          if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
+        }
+        if (changed && viewMode === "read") readRendered.delete(read.id);
       }
     }
-    if (added || featuredDirty) scheduleRender();
+    if (added || featuredDirty || readAdded || (viewMode === "read" && readRendered.size !== readItems.size)) scheduleRender();
     if (mode === "theater") {
       refreshTheaterTarget();
       bindFullscreenPauseGuard(stageVideo());
@@ -3508,7 +3909,11 @@
     stopHarvest();
     items = new Map();
     renderedIds = new Set();
+    readItems = new Map();
+    readRendered = new Set();
+    readMediaOpen.clear();
     if (grid) grid.replaceChildren();
+    if (readList) readList.replaceChildren();
     if (featured) { featured.replaceChildren(); featured.hidden = true; }
     featuredKey = "";
     featuredDirty = true;
@@ -3519,7 +3924,11 @@
   function scheduleRender() {
     if (renderQueued) return;
     renderQueued = true;
-    requestAnimationFrame(() => { renderQueued = false; renderGrid(); });
+    requestAnimationFrame(() => {
+      renderQueued = false;
+      if (viewMode === "read") renderReadList();
+      else renderGrid();
+    });
   }
 
   function updateCount() {
@@ -3536,6 +3945,13 @@
       if (countBadge) countBadge.textContent = n === 1 ? "1 saved" : `${n} saved`;
       if (emptyMsg) emptyMsg.hidden = n > 0;
       setEmptyCopy("saved");
+      return;
+    }
+    if (viewMode === "read") {
+      const n = readItems.size;
+      if (countBadge) countBadge.textContent = n === 1 ? "1 post" : n + " posts";
+      if (emptyMsg) emptyMsg.hidden = n > 0;
+      setEmptyCopy("read");
       return;
     }
     if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
@@ -3592,6 +4008,9 @@
 
   function renderGrid() {
     if (!grid) return;
+    if (viewMode === "read") { renderReadList(); return; }
+    if (readList) readList.hidden = true;
+    grid.hidden = false;
     if (xFolderView) { renderXFolderGrid(); maybeAutoTranslate(); return; }
     if (savedFilter) { renderSavedView(); maybeAutoTranslate(); return; }
     setEmptyCopy("live");
@@ -3611,6 +4030,292 @@
       }
     } else if (featuredDirty) updateFeatured();
     maybeAutoTranslate();
+  }
+
+  function videoToReadPost(video) {
+    if (!video) return null;
+    return snapshotReadPost({
+      id: video.id,
+      url: video.url,
+      handle: video.handle,
+      name: video.name,
+      avatar: video.avatar,
+      timeText: video.timeText,
+      text: video.caption || "",
+      photos: video.poster && !video.duration ? [video.poster] : [],
+      hasVideo: !!video.duration || !!video.poster,
+      videoPoster: video.poster || "",
+      duration: video.duration || "",
+      likes: video.likes || 0
+    });
+  }
+
+  function currentReadPosts() {
+    if (xFolderView) return (xFolderVideos || []).map(videoToReadPost).filter(Boolean);
+    if (savedFilter) return videosForFilter(library, savedFilter).map(videoToReadPost).filter(Boolean);
+    return Array.from(readItems.values());
+  }
+
+  function fillReadText(container, post, parts) {
+    if (!container) return;
+    const list = Array.isArray(parts) && parts.length ? parts : null;
+    if (list) {
+      fillRichText(container, list);
+      container.style.whiteSpace = "pre-wrap";
+      return;
+    }
+    container.replaceChildren();
+    const text = preservePostText(post && (post.title ? post.text : post.text) || "");
+    const chunks = text.split(/(https?:\/\/[^\s]+)/g);
+    for (const chunk of chunks) {
+      if (/^https?:\/\//i.test(chunk)) {
+        container.append(el("a", {
+          class: "xvt-text-link", href: chunk, target: "_blank", rel: "noopener noreferrer", text: chunk
+        }));
+      } else if (chunk) {
+        container.append(document.createTextNode(chunk));
+      }
+    }
+    container.style.whiteSpace = "pre-wrap";
+  }
+
+  function buildReadMedia(post) {
+    const counts = mediaCounts(post);
+    if (!counts.photos && !counts.videos) return null;
+    const open = readMediaOpen.has(post.id);
+    const wrap = el("div", { class: "xvt-read-media" + (open ? " xvt-read-media-open" : "") });
+    const toggle = el("button", {
+      class: "xvt-read-media-toggle", type: "button",
+      text: mediaToggleLabel(counts, open),
+      "aria-expanded": open ? "true" : "false"
+    });
+    toggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (readMediaOpen.has(post.id)) readMediaOpen.delete(post.id);
+      else readMediaOpen.add(post.id);
+      readRendered.delete(post.id);
+      renderReadList(true);
+    });
+    wrap.append(toggle);
+    if (!open) return wrap;
+    const gallery = el("div", { class: "xvt-read-gallery" });
+    for (const src of post.photos || []) {
+      gallery.append(el("img", {
+        class: "xvt-read-photo", src: src, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
+      }));
+    }
+    if (post.hasVideo) {
+      const videoBox = el("div", { class: "xvt-read-video" });
+      if (post.videoPoster) {
+        videoBox.append(el("img", {
+          class: "xvt-read-photo", src: post.videoPoster, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
+        }));
+      }
+      const play = el("button", {
+        class: "xvt-btn xvt-read-play", type: "button",
+        text: post.duration ? "Play video · " + post.duration : "Play video"
+      });
+      play.addEventListener("click", (e) => {
+        e.preventDefault();
+        const item = items.get(post.id) || readSaveSnapshot(post);
+        if (item) openTheater(item);
+      });
+      videoBox.append(play);
+      gallery.append(videoBox);
+    }
+    wrap.append(gallery);
+    return wrap;
+  }
+
+  function buildQuoteCard(quote) {
+    if (!quote) return null;
+    const card = el("blockquote", { class: "xvt-read-quote" });
+    const who = [quote.name, quote.handle].filter(Boolean).join(" ");
+    if (who) card.append(el("div", { class: "xvt-read-quote-author", text: who }));
+    if (quote.text) {
+      const body = el("div", { class: "xvt-read-quote-text" });
+      fillReadText(body, { text: quote.text }, null);
+      card.append(body);
+    }
+    const counts = mediaCounts(quote);
+    if (counts.photos || counts.videos) {
+      card.append(el("div", {
+        class: "xvt-read-quote-media",
+        text: mediaToggleLabel(counts, false).replace(/^Show /, "") + " in quoted post"
+      }));
+    }
+    return card;
+  }
+
+  function buildReadArticle(post, threadIndex, threadSize) {
+    const article = el("article", {
+      class: "xvt-read-article" + (threadSize > 1 ? " xvt-read-thread-item" : ""),
+      "data-xvt-read-id": post.id
+    });
+    const avatar = el("img", { class: "xvt-read-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    if (post.avatar) avatar.src = post.avatar;
+    else avatar.hidden = true;
+    const name = el("div", { class: "xvt-read-name", text: post.name || post.handle || "Post" });
+    const metaBits = [post.handle, post.timeText].filter(Boolean).join(" · ");
+    const meta = el("div", { class: "xvt-read-meta", text: metaBits });
+    const head = el("header", { class: "xvt-read-head" }, [avatar, el("div", { class: "xvt-read-who" }, [name, meta])]);
+    article.append(head);
+    if (threadSize > 1) {
+      article.append(el("div", { class: "xvt-read-thread-kicker", text: "Thread · " + (threadIndex + 1) + " of " + threadSize }));
+    }
+    if (post.longform && post.title) {
+      article.append(el("h2", { class: "xvt-read-title", text: post.title }));
+    }
+    if (post.text) {
+      const body = el("div", { class: "xvt-read-body" });
+      fillReadText(body, post, post.parts);
+      article.append(body);
+    }
+    const quote = buildQuoteCard(post.quote);
+    if (quote) article.append(quote);
+    const media = buildReadMedia(post);
+    if (media) article.append(media);
+
+    const metrics = el("div", { class: "xvt-read-metrics", text: readMetricLine(post) });
+    const open = el("a", {
+      class: "xvt-read-open", href: post.url || ("https://x.com/i/status/" + post.id),
+      target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    const saveItem = readSaveSnapshot(post);
+    const saveBtn = el("button", {
+      class: "xvt-read-action xvt-card-save", type: "button", text: "Save",
+      title: "Save to a category", "aria-label": "Save to a category"
+    });
+    saveBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (saveItem) openSaveMenu(saveBtn, saveItem);
+    });
+    const markBtn = el("button", {
+      class: "xvt-read-action xvt-card-xbookmark", type: "button", text: "Bookmark",
+      title: "Bookmark on X", "aria-label": "Bookmark on X"
+    });
+    markBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (saveItem) bookmarkItem(saveItem, markBtn);
+    });
+    const foot = el("footer", { class: "xvt-read-foot" }, [metrics, open, saveBtn, markBtn]);
+    article.append(foot);
+    return article;
+  }
+
+  function renderReadList(force) {
+    if (!readList) return;
+    if (grid) grid.hidden = true;
+    if (featured) featured.hidden = true;
+    if (channelLead) channelLead.hidden = true;
+    readList.hidden = false;
+    const posts = currentReadPosts();
+    const groups = groupReadThreads(posts);
+    const ids = posts.map((p) => p.id).join(",");
+    const openKey = Array.from(readMediaOpen).sort().join(",");
+    const sig = ids + "##" + openKey + "##" + (savedFilter || "") + "##" + (xFolderView || "");
+    if (!force && readList.dataset.sig === sig && readRendered.size === posts.length) {
+      updateCount();
+      applyViewChrome();
+      return;
+    }
+    readList.dataset.sig = sig;
+    readList.replaceChildren();
+    readRendered = new Set();
+    for (const group of groups) {
+      const section = el("section", {
+        class: "xvt-read-group" + (group.kind === "thread" ? " xvt-read-thread" : "") + (group.kind === "longform" ? " xvt-read-longform" : "")
+      });
+      group.posts.forEach((post, index) => {
+        section.append(buildReadArticle(post, index, group.posts.length));
+        readRendered.add(post.id);
+      });
+      readList.append(section);
+    }
+    updateCount();
+    applyViewChrome();
+    syncReadActions();
+  }
+
+  function syncReadActions() {
+    if (!readList) return;
+    const map = articleByIdMap();
+    for (const article of readList.querySelectorAll(".xvt-read-article")) {
+      const id = article.getAttribute("data-xvt-read-id");
+      const saveBtn = article.querySelector(".xvt-card-save");
+      if (saveBtn) {
+        const on = categoryIdsForVideo(library, id).length > 0;
+        saveBtn.classList.toggle("xvt-on", on);
+        saveBtn.textContent = on ? "Saved" : "Save";
+      }
+      const plan = bookmarkControlPlan(bookmarkFlagsFor(id, map.get(id) || null));
+      const view = bookmarkButtonView(plan.bookmarked, plan.available);
+      const btn = article.querySelector(".xvt-card-xbookmark");
+      if (!btn) continue;
+      btn.classList.toggle("xvt-on", view.bookmarked);
+      btn.textContent = view.bookmarked ? "Bookmarked" : "Bookmark";
+    }
+  }
+
+  function applyViewChrome() {
+    if (!overlay) return;
+    const read = viewMode === "read";
+    overlay.classList.toggle("xvt-view-read", read);
+    overlay.classList.toggle("xvt-view-watch", !read);
+    if (modeWatchBtn) {
+      modeWatchBtn.classList.toggle("xvt-on", !read);
+      modeWatchBtn.setAttribute("aria-pressed", read ? "false" : "true");
+    }
+    if (modeReadBtn) {
+      modeReadBtn.classList.toggle("xvt-on", read);
+      modeReadBtn.setAttribute("aria-pressed", read ? "true" : "false");
+    }
+    if (searchField) {
+      searchField.placeholder = read ? "Search X posts" : "Search X videos";
+      searchField.setAttribute("aria-label", read ? "Search X posts" : "Search X videos");
+    }
+    if (loadMoreBtn) {
+      loadMoreBtn.textContent = read ? "Load More Posts" : "Load More Videos";
+      loadMoreBtn.title = read ? "Scrolls X's feed underneath to collect more posts" : "Scrolls X's feed underneath to collect more videos";
+    }
+    if (grid) grid.hidden = read;
+    if (readList) readList.hidden = !read;
+    if (featured && read) featured.hidden = true;
+    const topics = overlay.querySelector(".xvt-topics");
+    if (topics) topics.hidden = false;
+    const pinned = overlay.querySelector(".xvt-pinned-bar");
+    if (pinned) pinned.hidden = read;
+    if (playAllBtn) playAllBtn.hidden = read;
+    if (shuffleBtn) shuffleBtn.hidden = read;
+    const explore = overlay.querySelector(".xvt-pills .xvt-pill:nth-child(3)");
+    if (explore) explore.textContent = read ? "Explore" : "Explore Videos";
+  }
+
+  function setViewMode(next, persistSession = true) {
+    const modeName = normalizeViewMode(next);
+    if (viewMode === modeName) {
+      applyViewChrome();
+      return;
+    }
+    viewMode = modeName;
+    if (persistSession) ssSet(SS_VIEW_MODE, viewMode);
+    stopHarvest();
+    applyViewChrome();
+    scan();
+    if (viewMode === "read") renderReadList(true);
+    else {
+      if (readList) readList.hidden = true;
+      if (grid) grid.hidden = false;
+      renderGrid();
+    }
+    updateCount();
+    if (mode === "grid") scheduleAutoFill(400);
+  }
+
+  function restoreViewMode() {
+    viewMode = normalizeViewMode(ssGet(SS_VIEW_MODE));
+    applyViewChrome();
   }
 
   function detectMyHandle() {
@@ -3990,6 +4695,19 @@
       return;
     }
     openCreatorChannel(found || plan.handle, { fromSearch: true });
+  }
+
+  function submitReadSearch(raw) {
+    const plan = readSearchPlan(raw);
+    if (plan.kind === "profile") {
+      navigateApp("https://x.com/" + encodeURIComponent(plan.handle));
+      return;
+    }
+    if (plan.kind === "home") {
+      navigateApp("https://x.com/home");
+      return;
+    }
+    navigateApp("https://x.com/search?q=" + encodeURIComponent(plan.query) + "&f=live");
   }
 
   function searchQueryFromLocation() {
@@ -4928,6 +5646,7 @@
         channelPinBtn.title = p ? `Unpin @${viewed}` : `Pin @${viewed}'s channel`;
       }
     }
+    if (viewMode === "read" && pinnedBar) pinnedBar.hidden = true;
   }
 
   function updateWatchPinBtn() {
@@ -5532,6 +6251,7 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Your choice is remembered for this session." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
@@ -6161,6 +6881,9 @@
     } else if (kind === "bookmarks") {
       title.textContent = "No videos in this list";
       sub.textContent = "Text posts and image-only bookmarks stay on X. This grid shows videos only.";
+    } else if (kind === "read") {
+      title.textContent = "Looking for posts…";
+      sub.textContent = "Posts from this feed will appear here as X loads them. Try “Load More Posts”, or pick a feed above.";
     } else {
       title.textContent = "Looking for videos…";
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
@@ -7878,6 +8601,7 @@
 
   function refreshSaveAffordances() {
     syncCardActions();
+    syncReadActions();
     if (mode === "theater") syncWatchActions();
   }
 
@@ -9405,12 +10129,14 @@
     if (harvesting || !gridShowing()) return;
     harvesting = true;
     const run = ++harvestRun;
-    const before = items.size;
+    const collected = () => viewMode === "read" ? readItems.size : items.size;
+    const noun = viewMode === "read" ? "posts" : "videos";
+    const before = collected();
     const maxSteps = kind === "auto" ? AUTOFILL_MAX_STEPS : MORE_MAX_STEPS;
-    const goalReached = () => kind === "auto" ? items.size >= AUTOFILL_TARGET : items.size - before >= MORE_TARGET;
+    const goalReached = () => kind === "auto" ? collected() >= AUTOFILL_TARGET : collected() - before >= MORE_TARGET;
     const progress = () => kind === "auto"
-      ? `Loading videos... (${Math.min(items.size, AUTOFILL_TARGET)}/${AUTOFILL_TARGET})`
-      : `Loading more... (+${items.size - before})`;
+      ? `Loading ${noun}... (${Math.min(collected(), AUTOFILL_TARGET)}/${AUTOFILL_TARGET})`
+      : `Loading more... (+${collected() - before})`;
 
     showHarvestPill(progress());
     let empty = 0;
@@ -9419,15 +10145,16 @@
 
     while (!goalReached() && steps < maxSteps && empty < MAX_EMPTY_STEPS) {
       if (run !== harvestRun || !gridShowing()) { cancelled = true; break; }
-      const sizeBefore = items.size;
+      const sizeBefore = collected();
       scrollUnderlying(STEP_PX);
       steps++;
       await sleep(STEP_MS);
       if (run !== harvestRun) { cancelled = true; break; }
       if (!gridShowing()) { cancelled = true; break; }
       scan();
-      renderGrid();
-      empty = items.size > sizeBefore ? 0 : empty + 1;
+      if (viewMode === "read") renderReadList();
+      else renderGrid();
+      empty = collected() > sizeBefore ? 0 : empty + 1;
       showHarvestPill(progress());
     }
 
@@ -9438,12 +10165,12 @@
       return;
     }
     harvesting = false;
-    const gained = items.size - before;
+    const gained = collected() - before;
     let msg;
     if (kind === "auto") {
-      msg = goalReached() ? `${items.size} videos loaded.` : `${items.size} videos so far. Use "Load More Videos" for more.`;
+      msg = goalReached() ? `${collected()} ${noun} loaded.` : `${collected()} ${noun} so far. Use "${viewMode === "read" ? "Load More Posts" : "Load More Videos"}" for more.`;
     } else {
-      msg = gained > 0 ? `Added ${gained} new video${gained === 1 ? "" : "s"}.` : "No more videos found right now.";
+      msg = gained > 0 ? `Added ${gained} new ${gained === 1 ? noun.slice(0, -1) : noun}.` : `No more ${noun} found right now.`;
     }
     hideHarvestPill(msg);
   }
@@ -9458,7 +10185,7 @@
       if (!gridShowing() || harvesting) return;
       scan();
       renderGrid();
-      if (items.size < AUTOFILL_TARGET) harvest("auto");
+      if ((viewMode === "read" ? readItems.size : items.size) < AUTOFILL_TARGET) harvest("auto");
     }, delay);
   }
 
@@ -9740,12 +10467,14 @@
           restoreGridIfNeeded();
         }
       }
+      restoreViewMode();
       applyVisibility();
       applyPendingHomeTab();
       updateActiveChips();
       scan();
       scheduleRender();
       refreshChannelMatches();
+      applyViewChrome();
       if (mode === "grid") scheduleAutoFill(2500);
     });
 
