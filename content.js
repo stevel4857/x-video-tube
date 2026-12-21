@@ -2615,6 +2615,20 @@
     return btn;
   }
 
+  // Same label, URL, and new-tab behavior as the menu "Leave a tip" link.
+  const TIP_LABEL = "Leave a tip";
+  function tipHeartButton() {
+    const heart = iconHeart();
+    heart.setAttribute("aria-hidden", "true");
+    const btn = el("a", {
+      class: "xvt-tip-heart",
+      href: TIP_URL, target: "_blank", rel: "noopener noreferrer",
+      title: TIP_LABEL, "aria-label": TIP_LABEL
+    }, [heart]);
+    btn.addEventListener("click", () => closeAppMenu());
+    return btn;
+  }
+
   function menuAction(label, fn) {
     const btn = el("button", { class: "xvt-menu-item", type: "button", role: "menuitem", text: label });
     btn.addEventListener("click", (e) => {
@@ -2636,7 +2650,7 @@
     });
     const tip = el("a", {
       class: "xvt-menu-item xvt-menu-tip", role: "menuitem",
-      href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
+      href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: TIP_LABEL
     });
     tip.addEventListener("click", () => closeAppMenu());
     const feedback = el("a", {
@@ -2854,6 +2868,7 @@
     ]);
 
     gridMenuBtn = menuButton();
+    const gridTipBtn = tipHeartButton();
     updateBannerText = el("span", { class: "xvt-update-text", text: "" });
     const updateStore = el("a", {
       class: "xvt-update-link", href: UPDATE_STORE_URL, target: "_blank", rel: "noopener noreferrer", text: "Chrome Web Store"
@@ -2873,7 +2888,7 @@
     ]);
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
-      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -3115,6 +3130,7 @@
     sleepMenu = buildSleepMenu();
 
     watchMenuBtn = menuButton();
+    const watchTipBtn = tipHeartButton();
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
       homeLogo(true),
       theaterBack,
@@ -3127,6 +3143,7 @@
       sleepBtn,
       theaterFull,
       commentsBtn,
+      watchTipBtn,
       watchMenuBtn
     ]);
 
@@ -5556,7 +5573,7 @@
       ]),
       el("div", { class: "xvt-help-footer" }, [
         el("span", { text: "Built by Steve Luiting · Enjoying X Video Tube?" }),
-        el("a", { class: "xvt-tip-link", href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip" })
+        el("a", { class: "xvt-tip-link", href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: TIP_LABEL })
       ])
     ]);
     dialog.addEventListener("click", (e) => e.stopPropagation());

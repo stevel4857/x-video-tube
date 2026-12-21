@@ -224,6 +224,16 @@ test("the extension UI wires the home logo, like button, saved categories, and b
   assert.match(content, /text: "Saved"/);
   assert.match(content, /class: "xvt-menu-item xvt-menu-tip"/);
   assert.match(fs.readFileSync(path.join(root, "content.css"), "utf8"), /\.xvt-menu-item\.xvt-menu-tip[\s\S]*background:\s*#E0245E/);
+  assert.match(content, /function tipHeartButton\(/);
+  assert.match(content, /class: "xvt-tip-heart"/);
+  assert.match(content, /title: TIP_LABEL, "aria-label": TIP_LABEL/);
+  assert.match(content, /const TIP_LABEL = "Leave a tip"/);
+  assert.match(content, /gridTipBtn, gridMenuBtn/);
+  assert.match(content, /watchTipBtn,\s*watchMenuBtn/);
+  assert.match(css, /\.xvt-tip-heart\s*\{[^}]*background:\s*#E0245E/);
+  assert.match(css, /\.xvt-tip-heart::after\s*\{[^}]*content:\s*"Leave a tip"/);
+  assert.match(css, /\.xvt-tip-heart:hover::after/);
+  assert.match(fs.readFileSync(path.join(root, "android/app/src/main/assets/xvt-mobile.css"), "utf8"), /\.xvt-tip-heart/);
   assert.match(content, /Help \/ Shortcuts/);
   assert.match(content, /text: "Suggestions & bugs"/);
   assert.match(content, /href: "https:\/\/usemorphx.com"/);
