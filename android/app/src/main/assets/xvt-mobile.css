@@ -158,10 +158,14 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-menu-btn,
 .xvt-menu-item,
 .xvt-menu-tip,
+.xvt-tip-heart,
 .xvt-saved-toggle,
 .xvt-normal-x {
   min-height: 44px;
   min-width: 44px;
+}
+.xvt-tip-heart {
+  -webkit-tap-highlight-color: transparent;
 }
 .xvt-float-panel { width: min(280px, calc(100vw - 16px)); }
 
@@ -397,5 +401,12 @@ html.xvt-theater #xvt-toast {
     display: block;
     line-height: 1;
     padding: 0;
+  }
+  .xvt-topbar .xvt-search-row .xvt-tip-heart {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 22px;
   }
 }

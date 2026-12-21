@@ -675,7 +675,7 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /\.xvt-normal-x-label \{ display: none; \}/);
   const mobileCss = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
   assert.match(mobileCss, /\.xvt-topbar \.xvt-search-row \.xvt-normal-x \{[^}]*padding:\s*0/);
-  assert.match(content, /\[searchForm, postBtn, normalBtn, gridMenuBtn\]/);
+  assert.match(content, /\[searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn\]/);
   assert.equal(api.postComposerUrl(), "https://x.com/compose/post");
   assert.equal(api.postComposerStillOpen("https://x.com/compose/post"), true);
   assert.equal(api.postComposerStillOpen("https://twitter.com/compose/post/"), true);
