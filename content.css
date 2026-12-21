@@ -92,6 +92,39 @@
 .xvt-search-row {
   display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
 }
+.xvt-search-row-inner {
+  display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+}
+.xvt-chrome-toggle {
+  display: none;
+  appearance: none;
+  border: 1px solid var(--xvt-border);
+  background: var(--xvt-surface-2);
+  color: var(--xvt-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  cursor: pointer;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.xvt-chrome-toggle:hover { background: var(--xvt-hover); }
+.xvt-chrome-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.xvt-chrome-toggle[hidden] { display: none !important; }
+.xvt-chrome-menus {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.xvt-chrome-menus-inner {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .xvt-search {
   display: flex; flex: 1 1 auto; min-width: 0; max-width: 640px; margin: 0; height: 40px;
 }
@@ -454,6 +487,10 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
     min-width: 0;
     max-width: 100%;
   }
+  .xvt-search-row-inner {
+    width: 100%;
+    min-width: 0;
+  }
   .xvt-search {
     flex: 1 1 auto;
     min-width: 0;
@@ -473,6 +510,7 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { o
 }
 @media (max-width: 599px) {
   .xvt-search-row { gap: 6px; }
+  .xvt-search-row-inner { gap: 6px; }
   .xvt-search-btn { width: 40px; flex: 0 0 40px; }
   .xvt-search-row .xvt-menu-btn { width: 40px; height: 40px; }
   .xvt-search-row .xvt-tip-heart { width: 40px; height: 40px; min-width: 40px; min-height: 40px; border-radius: 20px; }
@@ -2033,7 +2071,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   margin: 0 0 10px;
 }
 .xvt-read-title {
-  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-size: clamp(26px, 4vw, 34px);
   line-height: 1.25;
   font-weight: 700;
@@ -2041,7 +2079,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 }
 .xvt-read-body,
 .xvt-read-quote-text {
-  font-family: Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-size: clamp(18px, 2.4vw, 21px);
   line-height: 1.7;
   white-space: pre-wrap;
@@ -2160,4 +2198,71 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-saved-bar,
   .xvt-bookmarks,
   .xvt-pinned-bar { display: none !important; }
+}
+
+/* Phone: collapse search, filters, and nav so the feed can use the screen.
+   Tablet and desktop keep the bars visible. */
+@media (max-width: 599px),
+       (orientation: landscape) and (max-height: 520px) and (max-width: 959px) {
+  .xvt-chrome-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    order: 2;
+  }
+  .xvt-topbar .xvt-logo { order: 1; }
+  .xvt-mode-switch { order: 2; }
+  .xvt-chrome-toggle { order: 3; }
+  .xvt-search-row {
+    order: 4;
+    display: grid;
+    grid-template-rows: 0fr;
+    gap: 0;
+    overflow: hidden;
+    transition: grid-template-rows 0.28s ease;
+  }
+  .xvt-search-row-inner {
+    min-height: 0;
+    overflow: hidden;
+    width: 100%;
+  }
+  #xvt-overlay.xvt-chrome-open .xvt-search-row {
+    grid-template-rows: 1fr;
+  }
+  #xvt-overlay.xvt-chrome-collapsed .xvt-topbar {
+    row-gap: 0;
+  }
+  #xvt-overlay.xvt-chrome-collapsed .xvt-search-row,
+  #xvt-overlay.xvt-chrome-collapsed .xvt-chrome-menus {
+    pointer-events: none;
+  }
+  .xvt-chrome-menus {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 0.3s ease;
+  }
+  .xvt-chrome-menus-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  #xvt-overlay.xvt-chrome-open .xvt-chrome-menus {
+    grid-template-rows: 1fr;
+  }
+  #xvt-app-menu.xvt-menu-open {
+    animation: xvt-chrome-slide-down 0.22s ease;
+  }
+}
+
+@keyframes xvt-chrome-slide-down {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xvt-search-row,
+  .xvt-chrome-menus,
+  #xvt-app-menu.xvt-menu-open {
+    transition: none;
+    animation: none;
+  }
 }

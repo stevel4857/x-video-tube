@@ -2586,6 +2586,29 @@
     return formatQuietCount(snap.replies) + " replies · " + formatQuietCount(snap.reposts) + " reposts · " + formatQuietCount(snap.likes) + " likes";
   }
   /* READ_MODE_END */
+
+  /* CHROME_MENUS_START */
+  const SS_CHROME_MENUS = "xvt:chromeMenus";
+
+  function chromeMenusPhoneViewport(width, height) {
+    const w = Number(width) || 0;
+    const h = Number(height) || 0;
+    if (w > 0 && w <= 599) return true;
+    if (h > 0 && h <= 520 && w > h && w <= 959) return true;
+    return false;
+  }
+
+  function chromeMenusToggleLabel(open) {
+    return open ? "Hide" : "Menus";
+  }
+
+  function chromeMenusStartOpen(phone, stored) {
+    if (!phone) return true;
+    if (stored === true || stored === 1 || stored === "1") return true;
+    if (stored === false || stored === 0 || stored === "0") return false;
+    return false;
+  }
+  /* CHROME_MENUS_END */
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -2658,6 +2681,8 @@
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
   let readList, modeWatchBtn, modeReadBtn, searchFormEl;
+  let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
+  let chromeMenusOpen = true;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
@@ -2930,15 +2955,25 @@
     appMenuOpen = true;
     appMenuAnchor = anchor;
     if (watchMenuSection) watchMenuSection.hidden = mode !== "theater";
-    if (appMenu) appMenu.hidden = false;
-    placeFloating(appMenu, anchor);
+    if (appMenu) {
+      appMenu.hidden = false;
+      appMenu.classList.remove("xvt-menu-open");
+      placeFloating(appMenu, anchor);
+      if (chromeMenusPhoneNow()) {
+        void appMenu.offsetWidth;
+        appMenu.classList.add("xvt-menu-open");
+      }
+    }
     syncMenuButtons();
   }
 
   function closeAppMenu() {
     appMenuOpen = false;
     appMenuAnchor = null;
-    if (appMenu) appMenu.hidden = true;
+    if (appMenu) {
+      appMenu.classList.remove("xvt-menu-open");
+      appMenu.hidden = true;
+    }
     syncMenuButtons();
   }
 
@@ -3083,12 +3118,28 @@
       class: "xvt-mode-switch", role: "group", "aria-label": "Watch or Read"
     }, [modeWatchBtn, modeReadBtn]);
     searchFormEl = searchForm;
+    chromeToggle = el("button", {
+      class: "xvt-chrome-toggle", type: "button",
+      "aria-expanded": "false", "aria-controls": "xvt-chrome-menus",
+      title: "Show search, filters, and navigation", "aria-label": "Show menus",
+      text: "Menus"
+    });
+    chromeToggle.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setChromeMenusOpen(!chromeMenusOpen);
+    });
 
-    const topbar = el("div", { class: "xvt-topbar" }, [
+    searchRowEl = el("div", { class: "xvt-search-row" }, [
+      el("div", { class: "xvt-search-row-inner" }, [searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn])
+    ]);
+    topbarEl = el("div", { class: "xvt-topbar" }, [
       logo,
       modeSwitch,
-      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn])
+      chromeToggle,
+      searchRowEl
     ]);
+    const topbar = topbarEl;
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
     for (const t of TOPICS) {
@@ -3248,7 +3299,12 @@
     channelLead = el("div", { class: "xvt-channel-lead", hidden: "", "aria-label": "This channel" });
     const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, loadMoreStatus]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection, gridWrap]);
+    chromeMenusInner = el("div", { class: "xvt-chrome-menus-inner" }, [
+      statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection
+    ]);
+    chromeMenus = el("div", { class: "xvt-chrome-menus", id: "xvt-chrome-menus" }, [chromeMenusInner]);
+
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -3480,6 +3536,7 @@
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     window.addEventListener("resize", () => {
+      applyChromeMenus();
       renderPinnedBar();
       if (appMenuOpen && appMenuAnchor) placeFloating(appMenu, appMenuAnchor);
       if (savedOpen && savedToggle) placeFloating(savedPanel, savedToggle);
@@ -3497,6 +3554,7 @@
     markScrollRows();
     requestAnimationFrame(markScrollRows);
     renderSavedBar();
+    restoreChromeMenus();
   }
 
   // Topic chips: one-click video-only searches on X.
@@ -4335,6 +4393,46 @@
   function restoreViewMode() {
     viewMode = normalizeViewMode(ssGet(SS_VIEW_MODE));
     applyViewChrome();
+  }
+
+  function chromeMenusPhoneNow() {
+    return chromeMenusPhoneViewport(window.innerWidth, window.innerHeight);
+  }
+
+  function applyChromeMenus() {
+    if (!overlay) return;
+    const phone = chromeMenusPhoneNow();
+    const open = phone ? !!chromeMenusOpen : true;
+    overlay.classList.toggle("xvt-chrome-phone", phone);
+    overlay.classList.toggle("xvt-chrome-open", open);
+    overlay.classList.toggle("xvt-chrome-collapsed", phone && !open);
+    if (chromeToggle) {
+      chromeToggle.hidden = !phone;
+      chromeToggle.textContent = chromeMenusToggleLabel(open);
+      chromeToggle.setAttribute("aria-expanded", open ? "true" : "false");
+      chromeToggle.setAttribute("aria-label", open ? "Hide menus" : "Show menus");
+      chromeToggle.title = open ? "Hide search, filters, and navigation" : "Show search, filters, and navigation";
+    }
+    if (chromeMenus) {
+      chromeMenus.setAttribute("aria-hidden", phone && !open ? "true" : "false");
+      chromeMenus.inert = phone && !open;
+    }
+    if (searchRowEl) {
+      searchRowEl.setAttribute("aria-hidden", phone && !open ? "true" : "false");
+      searchRowEl.inert = phone && !open;
+    }
+  }
+
+  function setChromeMenusOpen(open, persistSession = true) {
+    chromeMenusOpen = !!open;
+    if (persistSession) ssSet(SS_CHROME_MENUS, chromeMenusOpen);
+    applyChromeMenus();
+  }
+
+  function restoreChromeMenus() {
+    const phone = chromeMenusPhoneNow();
+    chromeMenusOpen = chromeMenusStartOpen(phone, ssGet(SS_CHROME_MENUS));
+    applyChromeMenus();
   }
 
   function detectMyHandle() {
@@ -6270,6 +6368,7 @@
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Your choice is remembered for this session." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "On a phone, Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
@@ -10486,6 +10585,7 @@
         }
       }
       restoreViewMode();
+      restoreChromeMenus();
       applyVisibility();
       applyPendingHomeTab();
       updateActiveChips();
