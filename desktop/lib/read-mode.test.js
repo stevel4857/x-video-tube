@@ -132,6 +132,22 @@ test("the overlay exposes Watch and Read and keeps Back to Normal X", () => {
   assert.match(mobile, /\.xvt-read-list/);
 });
 
+test("Read mode feed text uses the app sans-serif stack", () => {
+  const readCss = css.slice(css.indexOf("Read mode"));
+  const sans = /font-family:\s*"Roboto",\s*"Segoe UI",\s*-apple-system,\s*BlinkMacSystemFont,\s*Arial,\s*sans-serif/;
+  assert.match(css, /\.xvt-read-title\s*\{[^}]*font-family:\s*"Roboto"/);
+  assert.match(css, /\.xvt-read-body,\s*\.xvt-read-quote-text\s*\{[^}]*font-family:\s*"Roboto"/);
+  assert.match(css.match(/\.xvt-read-title\s*\{[^}]+\}/)[0], sans);
+  assert.match(css.match(/\.xvt-read-body,\s*\.xvt-read-quote-text\s*\{[^}]+\}/)[0], sans);
+  assert.match(css.match(/\.xvt-read-name\s*\{[^}]+\}/)[0], sans);
+  assert.match(css.match(/\.xvt-read-meta\s*\{[^}]+\}/)[0], sans);
+  assert.match(css.match(/\.xvt-read-metrics\s*\{[^}]+\}/)[0], sans);
+  assert.doesNotMatch(readCss, /Georgia|Iowan Old Style|Palatino Linotype|Palatino/);
+  assert.doesNotMatch(readCss, /,\s*serif\b/);
+  assert.doesNotMatch(mobile, /Georgia|Iowan Old Style|Palatino/);
+  assert.doesNotMatch(mobile, /,\s*serif\b/);
+});
+
 test("mode names and Read UI strings stay Watch and Read", () => {
   const start = content.indexOf("/* READ_MODE_START */");
   const ui = content.slice(content.indexOf("xvt-mode-switch") - 400, content.indexOf("xvt-mode-switch") + 800);
