@@ -65,6 +65,7 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 - **Saved categories:** Create folders with **+ Category**, save a video into one or more of them from its card or from Watch Stage, and click a folder to filter the grid. **Export** and **Import** keep a JSON backup. The library is stored in `chrome.storage.sync` when it fits, and in `chrome.storage.local` otherwise.
 - **Bookmark on X:** **Bookmark on X** on a card and in Watch Stage presses X's own bookmark control, so X Premium bookmark folders stay in X's bookmark flow.
 - **? Help button (v1.4.3):** A **? Help** button in the top bar opens a help window with clickable search examples (each one runs that video search) and a list of shortcuts and tips.
+- **Tip heart:** A red heart in the top bar opens the same tip page as **Leave a tip** in the **☰** menu. Hover or focus shows **Leave a tip**. The menu item stays in place.
 - **Like and reply from Comments (v1.4.2):** Each comment has a working heart button that likes or unlikes it on X, and a reply button that starts a reply to that person. A reply box at the top of the Comments panel posts your reply through X's own reply box, without leaving Watch Stage.
 - **Comments keep your place (v1.4.1):** If opening Comments has to open the post's own page, the video now resumes at the same spot instead of replaying from the start.
 - **Slide-out Comments panel (v1.4.0):** In Watch Stage, click **Comments** in the top bar to slide out a semi-transparent frosted panel from the right. It floats over the video, so the video stays full size and never shrinks or jumps. It lists the post's replies with avatar, name, @handle (click to open that person's video channel), time, text, and reply/like counts. **Load more** scrolls X's replies to fetch more, **Reply on X** opens the post so you can reply, and `Esc` closes the panel first (press `Esc` again to leave Watch Stage). If you're watching from a feed, Comments opens the post's own page in Watch Stage, because that's where X loads the replies.
@@ -121,7 +122,8 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 | Stop auto-loading | **Stop** on the loading status under the header |
 | Browse a topic | Topic chips under the header |
 | Saved categories | **Saved** in the header |
-| Help, tip, export, import | **☰** menu |
+| Leave a tip | Red heart in the top bar, or **☰** menu → Leave a tip |
+| Help, export, import | **☰** menu |
 | Fullscreen video | **☰** menu → Fullscreen, while a video is open |
 | Search X videos | Search box in the grid's top bar or in the popup |
 

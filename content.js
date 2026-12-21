@@ -2388,15 +2388,15 @@
     return /\/status\/\d+(?:\/|$)/.test(path);
   }
 
-  function postComposerPopupPlan(screen) {
+  function postComposerPopupPlan(win) {
     const width = 700;
     const height = 800;
-    const availW = Number(screen && screen.width) || 1280;
-    const availH = Number(screen && screen.height) || 900;
-    const originX = Number(screen && screen.left) || 0;
-    const originY = Number(screen && screen.top) || 0;
-    const left = Math.max(0, Math.round(originX + (availW - width) / 2));
-    const top = Math.max(0, Math.round(originY + (availH - height) / 2));
+    const outerW = Number(win && (win.outerWidth != null ? win.outerWidth : win.width)) || 1280;
+    const outerH = Number(win && (win.outerHeight != null ? win.outerHeight : win.height)) || 900;
+    const originX = Number(win && (win.screenX != null ? win.screenX : win.left));
+    const originY = Number(win && (win.screenY != null ? win.screenY : win.top));
+    const left = Math.round((Number.isFinite(originX) ? originX : 0) + (outerW - width) / 2);
+    const top = Math.round((Number.isFinite(originY) ? originY : 0) + (outerH - height) / 2);
     return {
       url: postComposerUrl(),
       width: width,
@@ -2793,6 +2793,20 @@
     return btn;
   }
 
+  // Same label, URL, and new-tab behavior as the menu "Leave a tip" link.
+  const TIP_LABEL = "Leave a tip";
+  function tipHeartButton() {
+    const heart = iconHeart();
+    heart.setAttribute("aria-hidden", "true");
+    const btn = el("a", {
+      class: "xvt-tip-heart",
+      href: TIP_URL, target: "_blank", rel: "noopener noreferrer",
+      title: TIP_LABEL, "aria-label": TIP_LABEL
+    }, [heart]);
+    btn.addEventListener("click", () => closeAppMenu());
+    return btn;
+  }
+
   function menuAction(label, fn) {
     const btn = el("button", { class: "xvt-menu-item", type: "button", role: "menuitem", text: label });
     btn.addEventListener("click", (e) => {
@@ -2814,7 +2828,7 @@
     });
     const tip = el("a", {
       class: "xvt-menu-item xvt-menu-tip", role: "menuitem",
-      href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip"
+      href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: TIP_LABEL
     });
     tip.addEventListener("click", () => closeAppMenu());
     const feedback = el("a", {
@@ -3037,6 +3051,7 @@
     ]);
 
     gridMenuBtn = menuButton();
+    const gridTipBtn = tipHeartButton();
     updateBannerText = el("span", { class: "xvt-update-text", text: "" });
     const updateStore = el("a", {
       class: "xvt-update-link", href: UPDATE_STORE_URL, target: "_blank", rel: "noopener noreferrer", text: "Chrome Web Store"
@@ -3072,7 +3087,7 @@
     const topbar = el("div", { class: "xvt-topbar" }, [
       logo,
       modeSwitch,
-      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridMenuBtn])
+      el("div", { class: "xvt-search-row" }, [searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn])
     ]);
     const statusRow = el("div", { class: "xvt-status-row" }, [harvestPill]);
     const topics = el("div", { class: "xvt-topics", "aria-label": "Video topics" });
@@ -3315,18 +3330,22 @@
     sleepMenu = buildSleepMenu();
 
     watchMenuBtn = menuButton();
+    const watchTipBtn = tipHeartButton();
     theaterBar = el("div", { id: "xvt-theater-bar" }, [
-      homeLogo(true),
-      theaterBack,
-      theaterTitleBtn,
-      el("span", { class: "xvt-bar-spacer" }),
-      prevBtn,
-      nextBtn,
-      queuePos,
-      autoplayBtn,
-      sleepBtn,
-      theaterFull,
-      commentsBtn,
+      el("div", { class: "xvt-theater-scroll" }, [
+        homeLogo(true),
+        theaterBack,
+        theaterTitleBtn,
+        el("span", { class: "xvt-bar-spacer" }),
+        prevBtn,
+        nextBtn,
+        queuePos,
+        autoplayBtn,
+        sleepBtn,
+        theaterFull,
+        commentsBtn
+      ]),
+      watchTipBtn,
       watchMenuBtn
     ]);
 
@@ -5143,12 +5162,11 @@
   function openPostComposer() {
     closeAppMenu();
     closeSavedPanel();
-    const screen = window.screen || {};
     const plan = postComposerPopupPlan({
-      width: screen.availWidth,
-      height: screen.availHeight,
-      left: screen.availLeft,
-      top: screen.availTop
+      screenX: window.screenX,
+      screenY: window.screenY,
+      outerWidth: window.outerWidth,
+      outerHeight: window.outerHeight
     });
     const desktop = window.xvtDesktop;
     if (desktop && typeof desktop.openComposer === "function") {
@@ -6276,7 +6294,7 @@
       ]),
       el("div", { class: "xvt-help-footer" }, [
         el("span", { text: "Built by Steve Luiting · Enjoying X Video Tube?" }),
-        el("a", { class: "xvt-tip-link", href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: "Leave a tip" })
+        el("a", { class: "xvt-tip-link", href: TIP_URL, target: "_blank", rel: "noopener noreferrer", text: TIP_LABEL })
       ])
     ]);
     dialog.addEventListener("click", (e) => e.stopPropagation());

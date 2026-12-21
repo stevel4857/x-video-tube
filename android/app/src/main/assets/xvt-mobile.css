@@ -124,10 +124,19 @@ html.xvt-theater #xvt-theater-bar {
   align-items: center;
   gap: 6px;
   padding: 0 8px;
+  overflow: hidden;
+}
+.xvt-theater-scroll {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
 }
+.xvt-theater-scroll::-webkit-scrollbar { display: none; }
 #xvt-theater-bar::-webkit-scrollbar { display: none; }
 #xvt-theater-bar .xvt-btn,
 #xvt-theater-bar .xvt-pin-toggle,
@@ -155,9 +164,12 @@ html.xvt-theater #xvt-theater-bar {
   min-width: 0;
 }
 #xvt-theater-bar .xvt-hint { display: none; }
+#xvt-theater-bar .xvt-tip-heart,
+#xvt-theater-bar .xvt-menu-btn { flex: 0 0 auto; }
 .xvt-menu-btn,
 .xvt-menu-item,
 .xvt-menu-tip,
+.xvt-tip-heart,
 .xvt-saved-toggle,
 .xvt-normal-x,
 .xvt-mode-btn,
@@ -169,6 +181,9 @@ html.xvt-theater #xvt-theater-bar {
 }
 .xvt-read-list { width: min(42rem, 100%); }
 .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
+.xvt-tip-heart {
+  -webkit-tap-highlight-color: transparent;
+}
 .xvt-float-panel { width: min(280px, calc(100vw - 16px)); }
 
 @media (max-width: 1000px) {
@@ -403,5 +418,12 @@ html.xvt-theater #xvt-toast {
     display: block;
     line-height: 1;
     padding: 0;
+  }
+  .xvt-topbar .xvt-search-row .xvt-tip-heart {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 22px;
   }
 }
