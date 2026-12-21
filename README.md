@@ -74,6 +74,7 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 - **My Channel button (v1.3.1):** One-click **My Channel** button in the top bar automatically detects your logged-in X handle and shows all of your own posted videos.
 - **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a YouTube-style video-only channel showing all their X videos.
 
+- **Watch and Read** – a switch in the top bar moves between **Watch** (the video grid) and **Read** (a centered article list of posts, threads, and long-form notes). Photos and video stay tucked behind a Show pill until you tap it. The choice lasts for the session and starts on Watch. **Back to Normal X** still leaves the overlay.
 - **Video Mode toggle** – one click (floating "Video Tube" button, the grid's "Back to Normal X" button, or the toolbar popup) switches between the video grid and normal X. Your choice is saved in `chrome.storage.local`. Video Mode is on by default.
 - **Keyboard shortcut** – `Alt+V` toggles Video Mode on X. `Esc` leaves Theater view.
 - **YouTube-style grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.
