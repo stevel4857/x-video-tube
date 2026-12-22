@@ -21,7 +21,7 @@ function loadChromeMenus() {
 
 const api = loadChromeMenus();
 
-test("phone viewports collapse menus and tablets keep them open", () => {
+test("phone viewports stay distinct from tablet and desktop sizes", () => {
   assert.equal(api.chromeMenusPhoneViewport(390, 844), true);
   assert.equal(api.chromeMenusPhoneViewport(412, 915), true);
   assert.equal(api.chromeMenusPhoneViewport(844, 390), true);
@@ -33,11 +33,13 @@ test("phone viewports collapse menus and tablets keep them open", () => {
   assert.equal(api.chromeMenusPhoneViewport(600, 900), false);
 });
 
-test("phone menus start collapsed and remember the last toggle", () => {
+test("phone menus start collapsed, larger screens start open, and the last toggle is remembered", () => {
   assert.equal(api.chromeMenusStartOpen(true, null), false);
   assert.equal(api.chromeMenusStartOpen(true, true), true);
   assert.equal(api.chromeMenusStartOpen(true, false), false);
-  assert.equal(api.chromeMenusStartOpen(false, false), true);
+  assert.equal(api.chromeMenusStartOpen(false, null), true);
+  assert.equal(api.chromeMenusStartOpen(false, true), true);
+  assert.equal(api.chromeMenusStartOpen(false, false), false);
   assert.equal(api.chromeMenusToggleLabel(false), "Menus");
   assert.equal(api.chromeMenusToggleLabel(true), "Hide");
   assert.equal(api.SS_CHROME_MENUS, "xvt:chromeMenus");
@@ -50,6 +52,7 @@ test("the overlay exposes a Menus toggle and sliding chrome panels", () => {
   assert.match(content, /function setChromeMenusOpen\(/);
   assert.match(content, /function applyChromeMenus\(/);
   assert.match(content, /xvt-search-row-inner/);
+  assert.match(content, /chromeToggle\.hidden = false/);
   assert.match(css, /\.xvt-chrome-toggle/);
   assert.match(css, /grid-template-rows:\s*0fr/);
   assert.match(css, /grid-template-rows:\s*1fr/);
@@ -58,10 +61,13 @@ test("the overlay exposes a Menus toggle and sliding chrome panels", () => {
   assert.match(mobile, /\.xvt-chrome-toggle/);
 });
 
-test("desktop and tablet keep the chrome toggle hidden by default", () => {
-  assert.match(css, /\.xvt-chrome-toggle\s*\{[^}]*display:\s*none/);
-  const phoneBlock = css.slice(css.indexOf("Phone: collapse search"));
+test("the Menus toggle is available on phone, tablet, and desktop", () => {
+  assert.match(css, /\.xvt-chrome-toggle\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /#xvt-overlay\.xvt-chrome-collapsed \.xvt-chrome-menus/);
+  assert.match(css, /max-width:\s*1199px/);
+  assert.match(css, /min-width:\s*1200px/);
+  const phoneBlock = css.slice(css.indexOf("Phone widths start collapsed"));
   assert.match(phoneBlock, /max-width:\s*599px/);
   assert.match(phoneBlock, /max-width:\s*959px/);
-  assert.doesNotMatch(css.slice(0, css.indexOf("Phone: collapse search")), /\.xvt-chrome-toggle\s*\{[^}]*display:\s*inline-flex/);
+  assert.match(css, /#xvt-overlay\.xvt-chrome-collapsed \.xvt-search-row/);
 });
