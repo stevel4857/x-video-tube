@@ -96,7 +96,7 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
             echo
-            echo "Mosaic is a new mode in the top-left Watch | Read | Mosaic switcher. It shows photo posts X has already loaded as a responsive masonry wall. Pin to Mosaic saves images into local collections, and Live and Pinned switch between the feed wall and those collections. The collapsible menu toggle (Hide / Menus) is now available on all screen sizes — phone, tablet, and desktop. Stats view now includes a Comments list with direct links to each comment on X."
+            echo "Mosaic is a new mode in the top-left Watch | Read | Mosaic switcher. Browse photo posts X has already loaded as a responsive masonry wall, save images into local collections with Pin to Mosaic, and switch between Live and Pinned views. The collapsible menu toggle (Hide / Menus) is now available on all screen sizes — phone, tablet, and desktop. Stats view now includes a Comments list with direct links to each comment on X. Creator Studio now auto-detects your signed-in X handle on mobile/Android and includes a Change @handle button (and Auto-detect on the error screen)."
             echo
             echo "Read mode titles, post bodies, and quotes now use a clean sans-serif font stack. Phone screens, including Android, now start with collapsible menus: tap Menus to slide search, filters, and navigation down, and Hide to slide them back up."
             echo
