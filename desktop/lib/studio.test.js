@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle };"
   )();
 }
 
@@ -313,4 +313,88 @@ test("delete builds a DeleteTweet request and updates the list only on success",
   assert.match(content, /gql\(plan\.operation, plan\.variables, plan\.method\)/);
   assert.match(content, /DeleteTweet: \["nxpZCY2K-I6QoFHAHeojFQ"\]/);
   assert.match(content, /"aria-label": "Delete video"/);
+});
+
+test("studio handle change strips @, validates, and reloads with the chosen handle", () => {
+  assert.equal(api.studioHandleNormalize("  @Ada_1  "), "Ada_1");
+  assert.equal(api.studioHandleNormalize("@@bob"), "bob");
+  assert.equal(api.studioHandleValid("Ada_1"), true);
+  assert.equal(api.studioHandleValid("bad handle"), false);
+  assert.equal(api.studioHandleValid("sixteencharsxxxx"), false);
+
+  assert.deepEqual(api.studioHandleChangePlan(null), { action: "cancel", handle: "" });
+  assert.deepEqual(api.studioHandleChangePlan("   "), { action: "clear", handle: "" });
+  assert.deepEqual(api.studioHandleChangePlan("@"), { action: "clear", handle: "" });
+  assert.deepEqual(api.studioHandleChangePlan("not valid!"), { action: "invalid", handle: "not valid!" });
+  assert.deepEqual(api.studioHandleChangePlan("  @grace "), { action: "save", handle: "grace" });
+
+  assert.equal(api.studioHandleForLoad(null, "ada"), "ada");
+  assert.equal(api.studioHandleForLoad("grace", "ada"), "grace");
+  assert.equal(api.studioHandleForLoad("", "ada"), "ada");
+  assert.equal(api.studioHandleForLoad("@bob", "ada"), "bob");
+
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  const mobile = fs.readFileSync(path.join(__dirname, "..", "..", "android", "app", "src", "main", "assets", "xvt-mobile.css"), "utf8");
+  assert.match(content, /text: "Change @handle"/);
+  assert.match(content, /xvt-studio-handle-row/);
+  assert.match(content, /xvt-studio-error-actions/);
+  assert.match(content, /studioChangeHandleButton\(\)/);
+  assert.match(content, /window\.prompt\("Enter your X @handle:", studioHandle \|\| ""\)/);
+  assert.match(content, /async function loadCreatorStudio\(overrideHandle\)/);
+  assert.match(content, /studioHandleForLoad\(studioHandleForced/);
+  assert.match(content, /loadCreatorStudio\(plan\.handle\)/);
+  assert.match(content, /studioHandleOverrideClear\(\)/);
+  assert.match(content, /studioHandleOverrideWrite\(plan\.handle\)/);
+  assert.match(content, /text: "Auto-detect"/);
+  assert.match(css, /\.xvt-studio-handle-row/);
+  assert.match(css, /\.xvt-studio-change-handle/);
+  assert.match(mobile, /\.xvt-studio-change-handle/);
+  const errorAt = content.indexOf('if (studioStatus === "error")');
+  const handleAt = content.indexOf('class: "xvt-studio-handle"');
+  const changeAt = content.indexOf("function studioChangeHandleButton");
+  const errorBlock = content.slice(errorAt, handleAt);
+  assert.match(errorBlock, /text: "Try again"/);
+  assert.match(errorBlock, /studioChangeHandleButton\(\)/);
+  const loadedBlock = content.slice(handleAt, changeAt);
+  assert.match(loadedBlock, /xvt-studio-handle/);
+  assert.match(loadedBlock, /studioChangeHandleButton\(\)/);
+});
+
+test("mobile signed-in handle detection uses twid, account settings, and skips a manual override", () => {
+  assert.equal(api.studioCookieValue('ct0=csrf; twid=u%3D44196397', "twid"), "u=44196397");
+  assert.equal(api.studioTwidUserId("ct0=csrf; auth_token=abc; twid=u%3D44196397"), "44196397");
+  assert.equal(api.studioTwidUserId('twid="u=42"'), "42");
+  assert.equal(api.studioTwidUserId("twid=guest"), "");
+  assert.equal(api.studioTwidUserId("ct0=csrf"), "");
+  assert.equal(api.studioHandleFromAccountBody({ screen_name: "ada" }), "ada");
+  assert.equal(api.studioHandleFromAccountBody({ screen_name: "@Grace_1" }), "Grace_1");
+  assert.equal(api.studioHandleFromAccountBody({ user: { screen_name: "bob" } }), "bob");
+  assert.equal(api.studioHandleFromAccountBody({}), "");
+  assert.equal(api.studioDomHandleFromProfileHref("/ada"), "ada");
+  assert.equal(api.studioDomHandleFromProfileHref("/home"), "");
+  assert.equal(api.studioDomHandleFromProfileHref("/i/bookmarks"), "");
+
+  assert.equal(api.studioResolvedSignedInHandle({
+    overrideActive: true, override: "grace", dom: "ada", settings: "ada", stored: "old"
+  }), "grace");
+  assert.equal(api.studioResolvedSignedInHandle({
+    overrideActive: false, override: "grace", dom: "", settings: "ada", stored: "typedwrong"
+  }), "ada");
+  assert.equal(api.studioResolvedSignedInHandle({
+    dom: "", settings: "", credentials: "", restId: "mobileuser", stored: "typedwrong"
+  }), "mobileuser");
+  assert.equal(api.studioResolvedSignedInHandle({ stored: "typedwrong" }), "typedwrong");
+  assert.equal(api.studioResolvedSignedInHandle({}), "");
+
+  assert.match(content, /\/i\/api\/1\.1\/account\/settings\.json/);
+  assert.match(content, /\/i\/api\/1\.1\/account\/verify_credentials\.json/);
+  assert.match(content, /gql\("UserByRestId"/);
+  assert.match(content, /studioTwidUserId\(document\.cookie\)/);
+  assert.match(content, /x-csrf-token": readCt0\(\)/);
+  assert.match(content, /credentials: "include"/);
+  assert.match(content, /async function resolveMyHandle\(/);
+  assert.match(content, /await resolveMyHandle\(\)/);
+  assert.match(content, /DashButton_ProfileIcon_Link/);
+  assert.match(content, /xvt_my_handle_override/);
+  assert.match(content, /UserByRestId: \[/);
 });

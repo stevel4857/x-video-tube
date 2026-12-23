@@ -387,6 +387,8 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-studio-trash,
 .xvt-studio-comment-link,
 .xvt-studio-comment-filter,
+.xvt-studio-change-handle,
+.xvt-studio-auto-handle,
 .xvt-toast-undo {
   min-height: 44px;
 }
