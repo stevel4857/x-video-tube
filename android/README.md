@@ -6,7 +6,7 @@ The app is MIT licensed, same as the rest of this repository.
 
 ## Install a release APK
 
-1. On your phone, download `X-Video-Tube-1.8.3.apk` from the [v1.8.3 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.3-android). Releases are built from `v*-android` tags.
+1. On your phone, download `X-Video-Tube-1.8.4.apk` from the [v1.8.4 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.4-android). Releases are built from `v*-android` tags.
 2. Open the file. If Android asks, allow your browser or Files app to install unknown apps.
 3. Confirm the install. The launcher name is **X Video Tube**.
 4. Sign in to X in the app. You stay signed in the next time you open it.
@@ -50,7 +50,7 @@ cd android
 The APK is written to:
 
 ```text
-android/app/build/outputs/apk/release/X-Video-Tube-1.8.3.apk
+android/app/build/outputs/apk/release/X-Video-Tube-1.8.4.apk
 ```
 
 `./gradlew test` runs the unit tests (storage, back button order, which links stay in the app, and the injection order). Copy the APK to your phone and open it, the same way as a release download.
