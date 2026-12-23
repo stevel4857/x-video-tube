@@ -753,7 +753,8 @@
     const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
     const legacy = core && core.legacy;
     const nested = core && core.core;
-    const name = (legacy && legacy.screen_name) || (nested && nested.screen_name) || "";
+    const user = tweet && tweet.user;
+    const name = (legacy && legacy.screen_name) || (nested && nested.screen_name) || (user && (user.screen_name || user.screenName)) || "";
     return String(name || "").replace(/^@+/, "");
   }
 
@@ -761,9 +762,10 @@
     const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
     const legacy = user && user.legacy;
     const nested = user && user.core;
+    const v11 = tweet && tweet.user;
     // X moved the display name from legacy.name onto user.core.name.
     // Leaving it unread made the card copy the @handle into the name line.
-    const raw = (nested && nested.name) || (legacy && legacy.name) || "";
+    const raw = (nested && nested.name) || (legacy && legacy.name) || (v11 && v11.name) || "";
     return String(raw).replace(/\s+/g, " ").trim();
   }
 
@@ -809,6 +811,9 @@
 
   function tweetPostedAt(tweet) {
     const legacy = tweet && tweet.legacy;
+    const details = tweet && tweet.details;
+    const createdMs = Number(details && (details.created_at_ms || details.createdAtMs));
+    if (Number.isFinite(createdMs) && createdMs > 0) return createdMs;
     const stamps = [
       legacy && legacy.created_at,
       tweet && tweet.created_at,
@@ -1893,7 +1898,7 @@
   }
 
   function statsCommentFilterPlan(videos, comments, handle) {
-    const options = [{ id: "all", label: "All videos" }];
+    const options = [{ id: "all", label: "All posts" }];
     const seen = new Set(["all"]);
     const mine = studioHandleKey(handle);
     const ownVideos = mine ? studioVideosForHandle(videos, mine) : (Array.isArray(videos) ? videos : []);
@@ -1901,15 +1906,14 @@
       const id = String(video && video.id || "");
       if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
       seen.add(id);
-      options.push({ id, label: statsCommentSnippet(video.text || "Video") || ("Video " + id) });
+      options.push({ id, label: statsCommentSnippet(video.text || "Post") || ("Post " + id) });
     }
     const ownComments = mine ? statsCommentsForStudio(comments, mine, ownVideos) : [];
     for (const row of ownComments) {
       const id = String(row && row.parentId || "");
       if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
-      if (!ownVideos.some((video) => String(video && video.id || "") === id)) continue;
       seen.add(id);
-      options.push({ id, label: "Video " + id });
+      options.push({ id, label: "Post " + id });
     }
     return options;
   }
@@ -1979,8 +1983,22 @@
       rawQuery: "to:" + name,
       count: 20,
       querySource: "typed_query",
-      product: "Latest"
+      product: "Latest",
+      cursor: null,
+      withMediaGridTweet: false,
+      withGrokTranslatedBio: false,
+      withQuickPromoteEligibilityTweetFields: false
     };
+  }
+
+  function statsCommentSearchPlans(handle) {
+    const first = statsCommentSearchPlan(handle);
+    if (!first) return [];
+    const name = studioHandleNormalize(handle);
+    return [
+      first,
+      Object.assign({}, first, { rawQuery: "@" + name + " filter:replies" })
+    ];
   }
 
   function statsCommentConversationPlan(videoId) {
@@ -1990,17 +2008,113 @@
       rawQuery: "conversation_id:" + id,
       count: 20,
       querySource: "typed_query",
-      product: "Latest"
+      product: "Latest",
+      cursor: null,
+      withMediaGridTweet: false,
+      withGrokTranslatedBio: false,
+      withQuickPromoteEligibilityTweetFields: false
     };
+  }
+
+  function statsCommentTweetDetailPlan(tweetId) {
+    const id = String(tweetId || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    return {
+      focalTweetId: id,
+      withFocalTweet: true,
+      cursor: null,
+      rankingMode: "Relevance",
+      referrer: "tweet",
+      withRuxInjections: false,
+      with_rux_injections: false,
+      includePromotedContent: true,
+      withCommunity: true,
+      withQuickPromoteEligibilityTweetFields: true,
+      withBirdwatchNotes: true,
+      withVoice: true
+    };
+  }
+
+  function statsCommentNotificationsPlan() {
+    return { timeline_type: "Mentions", count: 40, cursor: null };
+  }
+
+  function statsCommentMentionsRequest() {
+    return {
+      path: "/i/api/2/notifications/mentions.json",
+      query: "count=40&tweet_mode=extended&skip_status=1&include_entities=true"
+    };
+  }
+
+  function statsCommentIsSignedInHandle(studioHandle, signedInHandle) {
+    return studioHandlesMatch(studioHandle, signedInHandle);
+  }
+
+  function unwrapCommentTweet(result) {
+    let node = result;
+    for (let i = 0; i < 5 && node && typeof node === "object"; i++) {
+      if (node.rest_id || node.id_str) {
+        if (node.tweet && typeof node.tweet === "object" && (node.tweet.rest_id || node.tweet.id_str) && node.__typename === "TweetWithVisibilityResults") {
+          node = node.tweet;
+          continue;
+        }
+        return node;
+      }
+      if (node.result && typeof node.result === "object") {
+        node = node.result;
+        continue;
+      }
+      if (node.tweet && typeof node.tweet === "object") {
+        node = node.tweet;
+        continue;
+      }
+      break;
+    }
+    return node && typeof node === "object" && (node.rest_id || node.id_str) ? node : null;
+  }
+
+  function tweetTextOf(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const details = tweet && tweet.details || {};
+    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
+    return String(
+      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || ""
+    ).replace(/\s+/g, " ").trim();
+  }
+
+  function tweetLikesOf(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const counts = tweet && tweet.counts || {};
+    const value = legacy.favorite_count != null ? legacy.favorite_count
+      : (counts.favorite_count != null ? counts.favorite_count : (tweet && tweet.favorite_count));
+    return value != null && value !== "" ? String(value) : "";
+  }
+
+  function tweetReplyCountOf(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const counts = tweet && tweet.counts || {};
+    const value = legacy.reply_count != null ? legacy.reply_count
+      : (counts.reply_count != null ? counts.reply_count : (tweet && tweet.reply_count));
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
   }
 
   function tweetReplyTarget(tweet) {
     const legacy = tweet && tweet.legacy || {};
+    const replyUser = tweet && tweet.reply_to_user_results && tweet.reply_to_user_results.result;
+    const replyUserCore = replyUser && (replyUser.core || replyUser.legacy) || {};
     const replyToHandle = studioHandleNormalize(
-      legacy.in_reply_to_screen_name || tweet && tweet.in_reply_to_screen_name || ""
+      legacy.in_reply_to_screen_name
+      || tweet && tweet.in_reply_to_screen_name
+      || replyUserCore.screen_name
+      || ""
     );
     const parentId = String(
-      legacy.in_reply_to_status_id_str || tweet && tweet.in_reply_to_status_id_str || tweet && tweet.in_reply_to_status_id || ""
+      legacy.in_reply_to_status_id_str
+      || tweet && tweet.in_reply_to_status_id_str
+      || tweet && tweet.in_reply_to_status_id
+      || tweet && tweet.reply_to_results && (tweet.reply_to_results.rest_id || tweet.reply_to_results.id)
+      || ""
     ).trim();
     return {
       replyToHandle: studioHandleValid(replyToHandle) ? replyToHandle : "",
@@ -2011,7 +2125,7 @@
   function statsCommentFromTweet(tweet, handle, videos) {
     const mine = studioHandleKey(handle);
     if (!mine || !tweet || typeof tweet !== "object") return null;
-    const node = unwrapTweet(tweet) || tweet;
+    const node = unwrapCommentTweet(tweet) || tweet;
     const id = String(node.rest_id || node.id_str || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
     const author = screenNameOf(node);
@@ -2021,9 +2135,8 @@
     if (!target.replyToHandle && !target.parentId) return null;
     if (!directed) return null;
     if (studioHandlesMatch(author, mine) && !target.parentId && !studioHandlesMatch(target.replyToHandle, mine)) return null;
-    const legacy = node.legacy || {};
-    const text = String(legacy.full_text || node.full_text || "").replace(/\s+/g, " ").trim();
-    const likes = legacy.favorite_count != null ? String(legacy.favorite_count) : "";
+    const text = tweetTextOf(node);
+    const likes = tweetLikesOf(node);
     const posted = tweetPostedAt(node);
     const when = studioWhen(posted);
     return leanStatsComment({
@@ -2040,8 +2153,92 @@
     });
   }
 
+  function statsCommentLooksLikeTweet(node) {
+    if (!node || typeof node !== "object") return false;
+    const id = String(node.rest_id || node.id_str || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return false;
+    return !!(node.legacy || node.details || node.full_text || node.text);
+  }
+
   function statsCommentsFromTimeline(body, handle, videos) {
     const comments = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    const takeTweet = (tweet) => {
+      const row = statsCommentFromTweet(tweet, handle, videos);
+      if (row && !seen.has(row.id) && statsCommentBelongsToStudio(row, handle, videos)) {
+        seen.add(row.id);
+        comments.push(row);
+      }
+    };
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (unwrapCommentTweet(packed.result) || packed.result);
+      if (tweet) takeTweet(tweet);
+      else if (statsCommentLooksLikeTweet(node)) takeTweet(node);
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return comments;
+  }
+
+  function statsCommentsFromMentions(body, handle, videos) {
+    const comments = [];
+    const seen = new Set();
+    const add = (row) => {
+      if (!row || seen.has(row.id) || !statsCommentBelongsToStudio(row, handle, videos)) return;
+      seen.add(row.id);
+      comments.push(row);
+    };
+    const users = body && body.globalObjects && body.globalObjects.users || {};
+    const tweets = body && body.globalObjects && body.globalObjects.tweets || {};
+    const list = Array.isArray(tweets) ? tweets : Object.keys(tweets || {}).map((id) => tweets[id]);
+    for (const raw of list) {
+      if (!raw || typeof raw !== "object") continue;
+      const user = raw.user || users[raw.user_id_str] || users[String(raw.user_id || "")] || {};
+      const tweet = Object.assign({}, raw, {
+        rest_id: raw.rest_id || raw.id_str,
+        user,
+        core: raw.core || { user_results: { result: { legacy: user, core: user } } }
+      });
+      add(statsCommentFromTweet(tweet, handle, videos));
+    }
+    for (const row of statsCommentsFromTimeline(body, handle, videos)) add(row);
+    return comments;
+  }
+
+  function studioPostFromTweet(tweet, handle) {
+    const node = unwrapCommentTweet(tweet) || tweet;
+    if (!node || typeof node !== "object") return null;
+    const mine = studioHandleKey(handle);
+    if (!mine) return null;
+    if (studioIsRepost(node)) return null;
+    const author = screenNameOf(node);
+    if (author && !studioHandlesMatch(author, mine)) return null;
+    const id = String(node.rest_id || node.id_str || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    return {
+      id,
+      handle: author ? "@" + author : "@" + mine,
+      text: tweetTextOf(node),
+      replies: tweetReplyCountOf(node)
+    };
+  }
+
+  function studioPostsFromTimeline(body, handle) {
+    const posts = [];
     const seen = new Set();
     const visited = new Set();
     const stack = [body];
@@ -2055,13 +2252,11 @@
         continue;
       }
       const packed = node.tweet_results || node.tweetResult;
-      const tweet = packed && (unwrapTweet(packed.result) || packed.result);
-      if (tweet) {
-        const row = statsCommentFromTweet(tweet, handle, videos);
-        if (row && !seen.has(row.id) && statsCommentBelongsToStudio(row, handle, videos)) {
-          seen.add(row.id);
-          comments.push(row);
-        }
+      const tweet = packed && (unwrapCommentTweet(packed.result) || packed.result);
+      const post = tweet ? studioPostFromTweet(tweet, handle) : (statsCommentLooksLikeTweet(node) ? studioPostFromTweet(node, handle) : null);
+      if (post && !seen.has(post.id)) {
+        seen.add(post.id);
+        posts.push(post);
       }
       const keys = Object.keys(node);
       for (let i = keys.length - 1; i >= 0; i--) {
@@ -2069,7 +2264,34 @@
         stack.push(node[keys[i]]);
       }
     }
-    return comments;
+    return posts;
+  }
+
+  function statsCommentPostsWithReplies(posts, cap) {
+    const limit = Math.max(1, Math.floor(Number(cap) || 8));
+    return (Array.isArray(posts) ? posts : []).filter((post) => post && Number(post.replies) > 0).slice(0, limit);
+  }
+
+  function missingVariableNames(body) {
+    const errors = body && Array.isArray(body.errors) ? body.errors : [];
+    const names = [];
+    for (const err of errors) {
+      const path = err && Array.isArray(err.path) ? err.path : [];
+      if (path[0] === "variable" && path[1] && names.indexOf(path[1]) === -1) names.push(String(path[1]));
+      const msg = String(err && err.message || "");
+      const match = msg.match(/variable(?:s)?[:\s]+"?([A-Za-z0-9_]+)"?/i);
+      if (match && names.indexOf(match[1]) === -1) names.push(match[1]);
+    }
+    return names;
+  }
+
+  function fillMissingGraphqlVariable(name) {
+    const key = String(name || "");
+    if (!key) return false;
+    if (key.indexOf("__relay_internal__pv__") === 0) return false;
+    if (/^with/i.test(key) || key === "includePromotedContent") return true;
+    if (key === "cursor") return null;
+    return false;
   }
 
   function statsCommentsMergeFetched(local, fetched, handle, videos) {
@@ -3794,8 +4016,10 @@
   let studioOpen = false;
   let studioToken = 0;
   let studioVideos = [];
+  let studioOwnPosts = [];
   let studioFollowers = null;
   let studioHandle = "";
+  let studioUserId = "";
   let studioHandleForced = null;
   let studioName = "";
   let studioStatus = "loading";
@@ -6035,16 +6259,24 @@
   async function gqlTimeline(name, variables) {
     let features = channelTimelineFeatures();
     const toggles = { withArticlePlainText: false };
+    const vars = Object.assign({}, variables || {});
     let last = { httpStatus: 0, body: null };
     for (const id of opIds(name)) {
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try { last = await gqlOnce(id, name, variables, "GET", features, toggles); }
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try { last = await gqlOnce(id, name, vars, "GET", features, toggles); }
         catch { last = { httpStatus: 0, body: null }; break; }
         const missing = missingFeatureNames(last.body);
         let added = false;
         for (const flag of missing) {
           if (!Object.prototype.hasOwnProperty.call(features, flag)) {
             features[flag] = false;
+            added = true;
+          }
+        }
+        const missingVars = missingVariableNames(last.body);
+        for (const key of missingVars) {
+          if (!Object.prototype.hasOwnProperty.call(vars, key)) {
+            vars[key] = fillMissingGraphqlVariable(key);
             added = true;
           }
         }
@@ -8352,13 +8584,14 @@
   function renderStudioComments() {
     const studioKey = creatorStudioCommentHandle();
     const ownVideos = studioVideosForHandle(studioVideos, studioKey);
-    const ownComments = statsCommentsForStudio(statsComments, studioKey, ownVideos);
-    const options = statsCommentFilterPlan(ownVideos, ownComments, studioKey);
+    const ownPosts = ownVideos.concat(studioOwnPosts);
+    const ownComments = statsCommentsForStudio(statsComments, studioKey, ownPosts);
+    const options = statsCommentFilterPlan(ownPosts, ownComments, studioKey);
     statsCommentFilter = statsCommentFilterValue(statsCommentFilter, options);
     const visible = statsCommentsForFilter(ownComments, statsCommentFilter);
     const filter = el("select", {
       class: "xvt-studio-sort xvt-studio-comment-filter",
-      "aria-label": "Filter comments by video"
+      "aria-label": "Filter comments by post"
     }, options.map((option) => el("option", { value: option.id, text: option.label })));
     filter.value = statsCommentFilter;
     filter.addEventListener("change", () => {
@@ -8382,7 +8615,7 @@
         text: studioCommentsLoading
           ? "Loading recent replies…"
           : (ownComments.length && statsCommentFilter !== "all"
-            ? "No comments captured for this video yet."
+            ? "No comments captured for this post yet."
             : "No comments captured yet.")
       }));
       return section;
@@ -8784,8 +9017,11 @@
     UserByRestId: ["mxaYWwt52eAb6OAzYHMVzg", "tD8zKvQzwY3kdx5yz6YmOw", "GazOglcBZj37aC2iLjJ5hg", "xf3jd90KKBCUxdlI_tNHZw"],
     UserMedia: ["QWOimofaocjeRda7Tm5pNA", "VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "D6z-FJI2pKuwEeYYxVIGbg", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
-    UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q"],
-    SearchTimeline: ["vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw"],
+    UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q", "xVdXIBtRqlmSdNtJFJv-Ug"],
+    SearchTimeline: ["vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw", "WcMk5GS1l9BTv_pVWxqS8A"],
+    SearchByRawQuery: ["27SEaLg8xbZ1B6h29v_CLA"],
+    TweetDetail: ["JSFuBgYJEe9FMyB4P9XwwA", "HZWNn_49t0wTuTbt_KKd2w", "dQDdKtt882nl-Km98FJGSQ", "lAupyVZsL-_LtGuRfwzAaQ"],
+    NotificationsTimeline: ["RCtPKym4fKYKfBr2M4ULbg", "XANkUc-HLIcCl8q85rGC2A", "Dq3rS49hDF4W-3cNQyTxUg"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
@@ -8820,26 +9056,62 @@
     if (!text) return;
     const bearer = text.match(/AAAA[A-Za-z0-9%]{30,}/);
     if (bearer) xBearer = bearer[0];
-    const named = /queryId:"([A-Za-z0-9_-]{10,})",operationName:"([A-Za-z0-9_]+)"/g;
-    const flipped = /operationName:"([A-Za-z0-9_]+)",queryId:"([A-Za-z0-9_-]{10,})"/g;
-    let match;
-    while ((match = named.exec(text))) {
-      if (X_FOLDER_OPS[match[2]]) xFolderOps[match[2]] = match[1];
-    }
-    while ((match = flipped.exec(text))) {
-      if (X_FOLDER_OPS[match[1]]) xFolderOps[match[1]] = match[2];
+    const patterns = [
+      /queryId:"([A-Za-z0-9_-]{10,})",operationName:"([A-Za-z0-9_]+)"/g,
+      /operationName:"([A-Za-z0-9_]+)",queryId:"([A-Za-z0-9_-]{10,})"/g,
+      /"queryId":"([A-Za-z0-9_-]{10,})","operationName":"([A-Za-z0-9_]+)"/g,
+      /"operationName":"([A-Za-z0-9_]+)","queryId":"([A-Za-z0-9_-]{10,})"/g,
+      /params:\{id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`([A-Za-z0-9_]+)`/g,
+      /id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`([A-Za-z0-9_]+)`/g
+    ];
+    for (let p = 0; p < patterns.length; p++) {
+      const re = patterns[p];
+      const idFirst = p === 0 || p === 2 || p === 4 || p === 5;
+      let match;
+      while ((match = re.exec(text))) {
+        const id = idFirst ? match[1] : match[2];
+        const name = idFirst ? match[2] : match[1];
+        if (X_FOLDER_OPS[name]) xFolderOps[name] = id;
+      }
     }
   }
 
   function discoverXFolderOps() {
-    xFolderOps = {};
-    xBearer = "";
     const scripts = document.querySelectorAll("script");
     for (const node of scripts) {
       if (node.src) continue;
       const text = node.textContent || "";
       if (!text || text.length > 400000) continue;
       absorbXOps(text);
+    }
+  }
+
+  function xBundleUrls() {
+    const urls = [];
+    const add = (value) => {
+      const src = String(value || "");
+      if (!/abs\.twimg\.com\/x-web\/.+\.js(?:$|\?)/i.test(src)) return;
+      if (urls.indexOf(src) === -1) urls.push(src);
+    };
+    try {
+      for (const node of document.querySelectorAll("script[src], link[href]")) add(node.src || node.href);
+    } catch { /* ignore */ }
+    try {
+      for (const entry of performance.getEntriesByType("resource")) add(entry && entry.name);
+    } catch { /* ignore */ }
+    return urls.slice(0, 36);
+  }
+
+  async function discoverXOpsFromBundles() {
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    const urls = xBundleUrls();
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { credentials: "omit" });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (text && text.length < 2500000) absorbXOps(text);
+      } catch { /* next bundle */ }
     }
   }
 
@@ -11716,6 +11988,8 @@
     studioError = "";
     studioDeleteError = "";
     studioVideos = [];
+    studioOwnPosts = [];
+    studioUserId = "";
     renderCreatorStudio();
     if (arguments.length > 0) {
       const next = studioHandleNormalize(overrideHandle);
@@ -11739,6 +12013,7 @@
     }
     studioHandle = handle;
     try { discoverXFolderOps(); } catch { /* ignore */ }
+    try { await discoverXOpsFromBundles(); } catch { /* ignore */ }
     let profileRes = null;
     try {
       profileRes = await gql("UserByScreenName", { screen_name: handle, withSafetyModeUserFields: true }, "GET");
@@ -11752,6 +12027,7 @@
       return;
     }
     studioHandle = profile.handle || handle;
+    studioUserId = profile.userId || "";
     studioName = profile.name || "";
     studioFollowers = profile.followers;
     const videos = [];
@@ -11819,35 +12095,127 @@
     await loadStudioComments(token);
   }
 
+  async function fetchStudioMentionsJson() {
+    const plan = statsCommentMentionsRequest();
+    const urls = [
+      "https://x.com" + plan.path + "?" + plan.query,
+      "https://api.x.com/2/notifications/mentions.json?" + plan.query
+    ];
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          credentials: "include",
+          headers: xAccountHeaders()
+        });
+        if (!res.ok) continue;
+        try { return await res.json(); } catch { return null; }
+      } catch { /* try the other host */ }
+    }
+    return null;
+  }
+
   async function loadStudioComments(token) {
     const handle = studioHandleNormalize(studioHandle);
-    const plan = statsCommentSearchPlan(handle);
-    if (!plan) return;
+    const plans = statsCommentSearchPlans(handle);
+    if (!plans.length) return;
     studioCommentsLoading = true;
     refreshStudioComments();
+    try { await discoverXOpsFromBundles(); } catch { /* keep fallback query ids */ }
     const incoming = [];
-    const take = (body) => {
-      for (const row of statsCommentsFromTimeline(body, handle, studioVideos)) incoming.push(row);
+    const posts = [];
+    const ownParents = () => studioVideos.concat(posts);
+    const takeComments = (body) => {
+      for (const row of statsCommentsFromTimeline(body, handle, ownParents())) incoming.push(row);
     };
-    let search = null;
-    try { search = await gqlTimeline("SearchTimeline", plan); } catch { search = null; }
-    if (token !== studioToken) {
-      studioCommentsLoading = false;
-      return;
-    }
-    if (search && search.httpStatus >= 200 && search.httpStatus < 300) take(search.body);
-    if (!incoming.length) {
-      const replied = studioVideos.filter((video) => video && Number(video.replies) > 0).slice(0, 5);
-      for (const video of replied) {
+    const takeMentions = (body) => {
+      for (const row of statsCommentsFromMentions(body, handle, ownParents())) incoming.push(row);
+    };
+    const takePosts = (body) => {
+      for (const post of studioPostsFromTimeline(body, handle)) posts.push(post);
+    };
+    const userId = String(studioUserId || "").trim();
+    const timelineVars = {
+      count: 20,
+      includePromotedContent: false,
+      withClientEventToken: false,
+      withBirdwatchNotes: false,
+      withVoice: true,
+      withV2Timeline: true
+    };
+    if (/^\d{1,30}$/.test(userId)) {
+      for (const op of ["UserOriginalsTimeline", "UserTweets"]) {
         if (token !== studioToken) {
           studioCommentsLoading = false;
           return;
         }
-        const convPlan = statsCommentConversationPlan(video.id);
+        let timeline = null;
+        try { timeline = await gqlTimeline(op, Object.assign({ userId }, timelineVars)); } catch { timeline = null; }
+        if (timeline && timeline.httpStatus >= 200 && timeline.httpStatus < 300) takePosts(timeline.body);
+      }
+    }
+    if (token !== studioToken) {
+      studioCommentsLoading = false;
+      return;
+    }
+    let originals = null;
+    try {
+      originals = await gqlTimeline("UserOriginalsTimeline", Object.assign({ screenName: handle }, timelineVars));
+    } catch { originals = null; }
+    if (originals && originals.httpStatus >= 200 && originals.httpStatus < 300) takePosts(originals.body);
+    studioOwnPosts = posts.slice();
+    const signedIn = detectMyHandle() || storedMyHandle() || "";
+    if (statsCommentIsSignedInHandle(handle, signedIn)) {
+      const mentions = await fetchStudioMentionsJson();
+      if (token !== studioToken) {
+        studioCommentsLoading = false;
+        return;
+      }
+      if (mentions) takeMentions(mentions);
+      let notices = null;
+      try { notices = await gqlTimeline("NotificationsTimeline", statsCommentNotificationsPlan()); } catch { notices = null; }
+      if (token !== studioToken) {
+        studioCommentsLoading = false;
+        return;
+      }
+      if (notices && notices.httpStatus >= 200 && notices.httpStatus < 300) takeMentions(notices.body);
+    }
+    for (const plan of plans) {
+      if (token !== studioToken) {
+        studioCommentsLoading = false;
+        return;
+      }
+      for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+        let search = null;
+        try { search = await gqlTimeline(op, plan); } catch { search = null; }
+        if (search && search.httpStatus >= 200 && search.httpStatus < 300) takeComments(search.body);
+      }
+    }
+    const replied = statsCommentPostsWithReplies(posts, 8);
+    for (const video of studioVideos) {
+      if (video && Number(video.replies) > 0 && !replied.some((post) => post.id === video.id)) {
+        replied.push({ id: video.id, replies: video.replies });
+      }
+    }
+    for (const post of replied.slice(0, 8)) {
+      if (token !== studioToken) {
+        studioCommentsLoading = false;
+        return;
+      }
+      const detailPlan = statsCommentTweetDetailPlan(post.id);
+      if (detailPlan) {
+        let detail = null;
+        try { detail = await gqlTimeline("TweetDetail", detailPlan); } catch { detail = null; }
+        if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300) takeComments(detail.body);
+      }
+      if (!incoming.length) {
+        const convPlan = statsCommentConversationPlan(post.id);
         if (!convPlan) continue;
-        let conv = null;
-        try { conv = await gqlTimeline("SearchTimeline", convPlan); } catch { conv = null; }
-        if (conv && conv.httpStatus >= 200 && conv.httpStatus < 300) take(conv.body);
+        for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+          let conv = null;
+          try { conv = await gqlTimeline(op, convPlan); } catch { conv = null; }
+          if (conv && conv.httpStatus >= 200 && conv.httpStatus < 300) takeComments(conv.body);
+        }
       }
     }
     if (token !== studioToken) {
@@ -11855,7 +12223,7 @@
       return;
     }
     if (incoming.length) {
-      const merged = statsCommentsMergeFetched(statsComments, incoming, handle, studioVideos);
+      const merged = statsCommentsMergeFetched(statsComments, incoming, handle, ownParents());
       statsComments = mergeStatsComments([], merged);
       statsCommentsSig = statsComments.map((row) => row.id + ":" + (row.likes || "") + ":" + (row.text || "")).join(",");
       persistStatsComments();
