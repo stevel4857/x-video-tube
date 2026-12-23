@@ -15,7 +15,7 @@ function loadReadMode() {
   assert.ok(start !== -1 && end > start, "read mode policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, SS_VIEW_MODE };"
+    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, SS_VIEW_MODE };"
   )();
 }
 
@@ -113,6 +113,87 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.equal(saved.poster, "https://pbs.twimg.com/media/cover.jpg");
   assert.equal(api.readMetricLine(textPost), "3 replies · 1 reposts · 12 likes");
   assert.equal(api.formatQuietCount(1500), "1.5K");
+});
+
+test("Read article clicks open detail unless a child control or selection is involved", () => {
+  assert.equal(api.readArticleClickOpensDetail({}), true);
+  assert.equal(api.readArticleClickOpensDetail({ fromRepliesButton: true, interactive: true }), true);
+  assert.equal(api.readArticleClickOpensDetail({ interactive: true }), false);
+  assert.equal(api.readArticleClickOpensDetail({ selecting: true }), false);
+  const articleUi = content.slice(content.indexOf("function buildReadArticle"), content.indexOf("function renderReadList"));
+  assert.match(articleUi, /text: "View replies"/);
+  assert.match(articleUi, /openReadDetail\(post\)/);
+  assert.match(articleUi, /readClickIsInteractive\(e\.target\)/);
+  assert.match(articleUi, /stopPropagation\(\)/);
+  assert.match(content, /a, button, input, textarea, select, label, \.xvt-text-link, \.xvt-read-media, \.xvt-read-photo/);
+});
+
+test("Read detail loads TweetDetail replies and can page or fall back", () => {
+  const body = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [{
+          entries: [
+            {
+              entryId: "tweet-111",
+              content: { itemContent: { tweet_results: { result: {
+                rest_id: "111",
+                legacy: { full_text: "Focal post", conversation_id_str: "111" },
+                core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+              } } } }
+            },
+            {
+              entryId: "tweet-501",
+              content: { itemContent: { tweet_results: { result: {
+                rest_id: "501",
+                legacy: {
+                  full_text: "Nice photo",
+                  conversation_id_str: "111",
+                  in_reply_to_status_id_str: "111",
+                  favorite_count: 4,
+                  reply_count: 1,
+                  created_at: "Wed Oct 10 20:19:24 +0000 2018"
+                },
+                core: { user_results: { result: { legacy: { screen_name: "fan", name: "Fan" } } } }
+              } } } }
+            },
+            {
+              entryId: "cursor-bottom-1",
+              content: { cursorType: "Bottom", value: "CURSOR1" }
+            }
+          ]
+        }]
+      }
+    }
+  };
+  const parsed = api.readRepliesFromTweetDetail(body, "111");
+  assert.equal(parsed.replies.length, 1);
+  assert.equal(parsed.replies[0].id, "501");
+  assert.equal(parsed.replies[0].handle, "@fan");
+  assert.equal(parsed.replies[0].text, "Nice photo");
+  assert.equal(parsed.cursor, "CURSOR1");
+  assert.equal(api.readRepliesCopy("empty").title, "No replies yet");
+  assert.equal(api.readRepliesCopy("error").title, "Replies couldn't be loaded");
+  assert.match(content, /gqlTimeline\("TweetDetail"/);
+  assert.match(content, /statsCommentTweetDetailPlan/);
+  assert.match(content, /statsCommentConversationPlan/);
+  assert.match(content, /text: "Load more"/);
+});
+
+test("Back to Read restores scroll and Escape steps out of detail", () => {
+  assert.deepEqual(api.readDetailBackState(240), { scrollTop: 240 });
+  assert.equal(api.readDetailBackState(-3).scrollTop, 0);
+  assert.equal(api.readDetailEscapeAction({ detailOpen: true }), "back-to-read");
+  assert.equal(api.readDetailEscapeAction({ detailOpen: true, lightbox: true }), "keep");
+  assert.equal(api.readDetailEscapeAction({ detailOpen: false }), "none");
+  assert.match(content, /function backToReadList\(/);
+  assert.match(content, /text: "Back to Read"/);
+  assert.match(content, /wrap\.scrollTop = saved\.scrollTop/);
+  assert.match(content, /function openReadFromMosaic\(/);
+  assert.match(content, /openReadDetail\(readFocusPost\)/);
+  assert.match(css, /\.xvt-read-detail/);
+  assert.match(css, /\.xvt-read-back-btn/);
+  assert.match(mobile, /\.xvt-read-back-btn/);
 });
 
 test("the overlay exposes Watch and Read and keeps Back to Normal X", () => {

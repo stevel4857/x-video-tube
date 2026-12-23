@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.5**
+Current version: **1.8.6**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -14,15 +14,15 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.5. The menu shows the version. Opening a view no longer flashes the normal X page, and a bookmark folder can be deleted without removing the posts.
+Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.6. The menu shows the version. Opening a view no longer flashes the normal X page, and a bookmark folder can be deleted without removing the posts.
 
-- **Chrome and Edge**: extension version **1.8.5**. Unzip `x-video-tube-chrome-edge-1.8.5.zip` from the [v1.8.5 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.5-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
-- **Firefox**: `x-video-tube-firefox-1.8.5.xpi` on that same desktop release. It is the Firefox package of 1.8.5.
-- **Windows installer**: [X-Video-Tube-Setup-1.8.5.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.5-desktop/X-Video-Tube-Setup-1.8.5.exe) on the [v1.8.5 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.5-desktop).
-- **Windows portable**: [X-Video-Tube-1.8.5-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.5-desktop/X-Video-Tube-1.8.5-portable.exe) on that same release.
-- **macOS**: [X-Video-Tube-1.8.5.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.5-desktop/X-Video-Tube-1.8.5.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
-- **Linux**: [X-Video-Tube-1.8.5.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.5-desktop/X-Video-Tube-1.8.5.AppImage) on that same release.
-- **Android**: [X-Video-Tube-1.8.5.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.5-android/X-Video-Tube-1.8.5.apk) on the [v1.8.5 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.5-android).
+- **Chrome and Edge**: extension version **1.8.6**. Unzip `x-video-tube-chrome-edge-1.8.6.zip` from the [v1.8.6 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.6-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Firefox**: `x-video-tube-firefox-1.8.6.xpi` on that same desktop release. It is the Firefox package of 1.8.6.
+- **Windows installer**: [X-Video-Tube-Setup-1.8.6.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.6-desktop/X-Video-Tube-Setup-1.8.6.exe) on the [v1.8.6 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.6-desktop).
+- **Windows portable**: [X-Video-Tube-1.8.6-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.6-desktop/X-Video-Tube-1.8.6-portable.exe) on that same release.
+- **macOS**: [X-Video-Tube-1.8.6.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.6-desktop/X-Video-Tube-1.8.6.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
+- **Linux**: [X-Video-Tube-1.8.6.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.6-desktop/X-Video-Tube-1.8.6.AppImage) on that same release.
+- **Android**: [X-Video-Tube-1.8.6.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.6-android/X-Video-Tube-1.8.6.apk) on the [v1.8.6 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.6-android).
 
 The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
 
@@ -32,11 +32,11 @@ X Video Tube can run as a native window for Windows, Linux, and macOS. It loads 
 
 ### Download
 
-Installers for 1.8.5 are on the [v1.8.5 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.5-desktop):
+Installers for 1.8.6 are on the [v1.8.6 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.6-desktop):
 
-- Windows: `X-Video-Tube-Setup-1.8.5.exe` and `X-Video-Tube-1.8.5-portable.exe`
-- Linux: `X-Video-Tube-1.8.5.AppImage`
-- macOS: `X-Video-Tube-1.8.5.dmg` (universal)
+- Windows: `X-Video-Tube-Setup-1.8.6.exe` and `X-Video-Tube-1.8.6-portable.exe`
+- Linux: `X-Video-Tube-1.8.6.AppImage`
+- macOS: `X-Video-Tube-1.8.6.dmg` (universal)
 
 These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
 
@@ -75,7 +75,7 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 - **My Channel button (v1.3.1):** One-click **My Channel** button in the top bar automatically detects your logged-in X handle and shows all of your own posted videos.
 - **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a YouTube-style video-only channel showing all their X videos.
 
-- **Watch, Read, and Mosaic** – a switch in the top bar moves between **Watch** (the video grid), **Read** (a centered article list of posts, threads, and long-form notes), and **Mosaic** (a masonry wall of photo posts already loaded by X). Photos and video stay tucked behind a Show pill in Read until you tap it. In Mosaic, click an image to view it larger, open the post on X, or **Pin to Mosaic** to save it in a local collection. Live and Pinned switch between the feed wall and those collections. The choice lasts for the session and starts on Watch. **Back to Normal X** still leaves the overlay.
+- **Watch, Read, and Mosaic** – a switch in the top bar moves between **Watch** (the video grid), **Read** (a centered article list of posts, threads, and long-form notes), and **Mosaic** (a masonry wall of photo posts already loaded by X). Photos and video stay tucked behind a Show pill in Read until you tap it. Click a Read post or **View replies** to open it with comments in the app, then **Back to Read** to return to the list. In Mosaic, click an image to read that post in the app, use the magnifying glass to view it full size, or **Pin to Mosaic** to save it in a local collection. **Back to Mosaic** returns to the same Live or Pinned wall. Live and Pinned switch between the feed wall and those collections. The choice lasts for the session and starts on Watch. **Back to Normal X** still leaves the overlay.
 - **Video Mode toggle** – one click (floating "Video Tube" button, the grid's "Back to Normal X" button, or the toolbar popup) switches between the video grid and normal X. Your choice is saved in `chrome.storage.local`. Video Mode is on by default.
 - **Keyboard shortcut** – `Alt+V` toggles Video Mode on X. `Esc` leaves Theater view.
 - **YouTube-style grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.

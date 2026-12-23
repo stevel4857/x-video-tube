@@ -177,15 +177,28 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-read-media-toggle,
 .xvt-read-action,
 .xvt-read-open,
+.xvt-read-back-btn,
+.xvt-read-replies-btn,
+.xvt-read-replies-more,
 .xvt-mosaic-pane-btn,
 .xvt-mosaic-chip,
 .xvt-mosaic-add,
 .xvt-mosaic-pin,
 .xvt-mosaic-open,
 .xvt-mosaic-lightbox-close,
+.xvt-mosaic-lightbox-read,
+.xvt-mosaic-back-btn,
 .xvt-mosaic-pin-choice {
   min-height: 44px;
   min-width: 44px;
+}
+.xvt-mosaic-zoom {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  top: 6px;
+  right: 6px;
 }
 .xvt-mosaic-wall { column-count: 2; }
 .xvt-view-mosaic .xvt-grid-wrap { padding-left: 10px; padding-right: 10px; }
@@ -199,6 +212,8 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-mosaic-wall { column-count: 5; }
 }
 .xvt-read-list { width: min(42rem, 100%); }
+.xvt-read-detail { width: min(42rem, 100%); }
+.xvt-read-nav { padding-left: 12px; padding-right: 12px; }
 .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
 .xvt-tip-heart {
   -webkit-tap-highlight-color: transparent;
