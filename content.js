@@ -3127,8 +3127,41 @@
     return (expanded ? "Hide " : "Show ") + noun;
   }
 
+  function mediaUrlKey(url) {
+    const raw = String(url || "").trim();
+    if (!/^https?:\/\//i.test(raw)) return "";
+    try {
+      const parsed = new URL(raw);
+      return (parsed.hostname + parsed.pathname).toLowerCase();
+    } catch {
+      return raw.split("#")[0].split("?")[0].toLowerCase();
+    }
+  }
+
+  function isVideoThumbUrl(url) {
+    return /(?:ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb|video_thumb)/i.test(String(url || ""));
+  }
+
+  function readGalleryPhotos(post) {
+    const posterKey = mediaUrlKey(post && post.videoPoster);
+    const photos = [];
+    const seen = new Set();
+    for (const src of Array.isArray(post && post.photos) ? post.photos : []) {
+      const url = String(src || "").trim();
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      photos.push(url);
+    }
+    return photos;
+  }
+
   function mediaCounts(post) {
-    const photos = Array.isArray(post && post.photos) ? post.photos.length : Math.max(0, Number(post && post.photoCount) || 0);
+    const photos = Array.isArray(post && post.photos)
+      ? readGalleryPhotos(post).length
+      : Math.max(0, Number(post && post.photoCount) || 0);
     const videos = post && (post.hasVideo || post.videoPoster || (Array.isArray(post.videos) && post.videos.length))
       ? Math.max(1, Array.isArray(post.videos) ? post.videos.length : 1)
       : Math.max(0, Number(post && post.videoCount) || 0);
@@ -3145,9 +3178,14 @@
     if (!/^\d{1,30}$/.test(id)) return null;
     const photos = [];
     const seenPhoto = new Set();
+    const posterKey = mediaUrlKey(raw.videoPoster);
     for (const src of Array.isArray(raw.photos) ? raw.photos : []) {
       const url = String(src || "").trim().slice(0, 500);
-      if (!/^https?:\/\//i.test(url) || seenPhoto.has(url)) continue;
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seenPhoto.has(key) || seenPhoto.has(url)) continue;
+      seenPhoto.add(key);
       seenPhoto.add(url);
       photos.push(url);
       if (photos.length >= 8) break;
@@ -3278,6 +3316,51 @@
 
   function readDetailBackState(scrollTop) {
     return { scrollTop: Math.max(0, Number(scrollTop) || 0) };
+  }
+
+  function readDetailNavPlan(posts, currentId) {
+    const list = [];
+    const seen = new Set();
+    for (const post of Array.isArray(posts) ? posts : []) {
+      const id = String(post && post.id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    const id = String(currentId || "").trim();
+    const index = id ? list.indexOf(id) : -1;
+    if (index < 0) {
+      return {
+        inList: false,
+        index: -1,
+        total: list.length,
+        prevId: "",
+        nextId: "",
+        canPrev: false,
+        canNext: false,
+        label: ""
+      };
+    }
+    return {
+      inList: true,
+      index: index,
+      total: list.length,
+      prevId: index > 0 ? list[index - 1] : "",
+      nextId: index < list.length - 1 ? list[index + 1] : "",
+      canPrev: index > 0,
+      canNext: index < list.length - 1,
+      label: (index + 1) + " of " + list.length
+    };
+  }
+
+  function readDetailNavKeyAction(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (!next.detailOpen) return "none";
+    if (next.typing || next.modalOpen) return "none";
+    const key = String(next.key || "");
+    if (key === "ArrowLeft") return "prev";
+    if (key === "ArrowRight") return "next";
+    return "none";
   }
 
   function readRepliesCopy(kind) {
@@ -3773,6 +3856,7 @@
 
   /* CHROME_MENUS_START */
   const SS_CHROME_MENUS = "xvt:chromeMenus";
+  const LS_CHROME_MENUS = "xvtChromeMenus";
 
   function chromeMenusPhoneViewport(width, height) {
     const w = Number(width) || 0;
@@ -3786,9 +3870,23 @@
     return open ? "Hide" : "Menus";
   }
 
+  function chromeMenusStoredFlag(value) {
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    return null;
+  }
+
+  function chromeMenusReadStored(localValue, sessionValue, extensionValue) {
+    const local = chromeMenusStoredFlag(localValue);
+    if (local !== null) return local;
+    const session = chromeMenusStoredFlag(sessionValue);
+    if (session !== null) return session;
+    return chromeMenusStoredFlag(extensionValue);
+  }
+
   function chromeMenusStartOpen(phone, stored) {
-    if (stored === true || stored === 1 || stored === "1") return true;
-    if (stored === false || stored === 0 || stored === "0") return false;
+    const flag = chromeMenusStoredFlag(stored);
+    if (flag !== null) return flag;
     return !phone;
   }
   /* CHROME_MENUS_END */
@@ -4164,9 +4262,10 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, readDetail, readBackBar, readNavBar, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
+  let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
+  let chromeMenusExtensionStored = null;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
@@ -4850,7 +4949,29 @@
     readBackBar = el("div", {
       class: "xvt-read-back", id: "xvt-read-back", hidden: "", "aria-label": "Back to Read"
     }, [readBackBtn]);
-    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar]);
+    readPrevBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    readNextBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    readNavPos = el("div", {
+      class: "xvt-read-nav-pos", "aria-live": "polite", text: ""
+    });
+    readPrevBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    readNextBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    readPager = el("div", {
+      class: "xvt-read-pager", id: "xvt-read-pager", hidden: "", "aria-label": "Read article navigation"
+    }, [readPrevBtn, readNavPos, readNextBtn]);
+    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar, readPager]);
     readDetail = el("div", { class: "xvt-read-detail", id: "xvt-read-detail", hidden: "", "aria-label": "Post and replies" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
@@ -5392,8 +5513,9 @@
     for (const img of $$('[data-testid="tweetPhoto"] img, a[data-engagement-action="media"] img, img[src*="pbs.twimg.com/media"]', root)) {
       if (skipQuote && inQuote(img, quoteRoot)) continue;
       if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
+      if (img.closest && img.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]')) continue;
       const src = String(img.currentSrc || img.src || "").trim();
-      if (!/^https?:\/\//i.test(src) || seen.has(src)) continue;
+      if (!/^https?:\/\//i.test(src) || isVideoThumbUrl(src) || seen.has(src)) continue;
       seen.add(src);
       urls.push(src);
     }
@@ -5749,7 +5871,7 @@
       avatar: video.avatar,
       timeText: video.timeText,
       text: video.caption || "",
-      photos: video.poster && !video.duration ? [video.poster] : [],
+      photos: [],
       hasVideo: !!video.duration || !!video.poster,
       videoPoster: video.poster || "",
       duration: video.duration || "",
@@ -5807,7 +5929,7 @@
     wrap.append(toggle);
     if (!open) return wrap;
     const gallery = el("div", { class: "xvt-read-gallery" });
-    for (const src of post.photos || []) {
+    for (const src of readGalleryPhotos(post)) {
       gallery.append(el("img", {
         class: "xvt-read-photo", src: src, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
       }));
@@ -6104,13 +6226,17 @@
       return;
     }
     readDetailPost = snapshotReadPost(post) || post;
+    const nav = currentReadDetailNav();
     const sig = [
       readDetailPost.id,
       Array.from(readMediaOpen).sort().join(","),
       readReplies.map((row) => row.id).join(","),
       readRepliesLoading ? "1" : "0",
       readRepliesError || "",
-      readRepliesCursor || ""
+      readRepliesCursor || "",
+      nav.label,
+      nav.canPrev ? "1" : "0",
+      nav.canNext ? "1" : "0"
     ].join("##");
     if (!force && readDetail.dataset.sig === sig) {
       applyViewChrome();
@@ -6120,9 +6246,93 @@
     readDetail.dataset.sig = sig;
     readDetail.replaceChildren();
     readDetail.append(buildReadArticle(readDetailPost, 0, 1, { detail: true }));
+    const footPager = buildReadDetailPager();
+    if (footPager) readDetail.append(footPager);
     readDetail.append(renderReadReplies());
     applyViewChrome();
     syncReadActions();
+    syncReadDetailNav();
+  }
+
+  function currentReadDetailNav() {
+    return readDetailNavPlan(currentReadPosts(), readDetailId);
+  }
+
+  function readDetailModalOpen() {
+    return !!(
+      mosaicLightbox ||
+      mosaicPinMenu ||
+      helpOpen ||
+      (saveMenu && !saveMenu.hidden) ||
+      (folderMenu && !folderMenu.hidden) ||
+      (folderPicker && !folderPicker.hidden)
+    );
+  }
+
+  function goReadDetailNav(step) {
+    const plan = currentReadDetailNav();
+    const id = Number(step) < 0 ? plan.prevId : plan.nextId;
+    if (!id) return false;
+    const post = currentReadPosts().find((row) => row && String(row.id) === id);
+    if (!post) return false;
+    openReadDetail(post);
+    return true;
+  }
+
+  function syncReadDetailNav() {
+    const plan = currentReadDetailNav();
+    const show = !!(readDetailId && plan.inList);
+    if (readPager) readPager.hidden = !show;
+    if (readPrevBtn) {
+      readPrevBtn.disabled = !plan.canPrev;
+      readPrevBtn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+    }
+    if (readNextBtn) {
+      readNextBtn.disabled = !plan.canNext;
+      readNextBtn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+    }
+    if (readNavPos) readNavPos.textContent = show ? plan.label : "";
+    if (readDetail) {
+      for (const btn of readDetail.querySelectorAll(".xvt-read-prev-btn")) {
+        btn.disabled = !plan.canPrev;
+        btn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+      }
+      for (const btn of readDetail.querySelectorAll(".xvt-read-next-btn")) {
+        btn.disabled = !plan.canNext;
+        btn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+      }
+      for (const pos of readDetail.querySelectorAll(".xvt-read-nav-pos")) {
+        pos.textContent = show ? plan.label : "";
+      }
+    }
+  }
+
+  function buildReadDetailPager() {
+    const plan = currentReadDetailNav();
+    if (!plan.inList) return null;
+    const prev = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    const next = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    prev.disabled = !plan.canPrev;
+    next.disabled = !plan.canNext;
+    prev.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    next.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    return el("div", { class: "xvt-read-detail-pager", "aria-label": "Read article navigation" }, [
+      prev,
+      el("div", { class: "xvt-read-nav-pos", text: plan.label }),
+      next
+    ]);
   }
 
   function mergeReadReplies(existing, incoming) {
@@ -6243,6 +6453,7 @@
       readDetail.replaceChildren();
     }
     if (readBackBar) readBackBar.hidden = true;
+    if (readPager) readPager.hidden = true;
   }
 
   function currentMosaicCards() {
@@ -6683,6 +6894,7 @@
     if (mosaicBackBar) mosaicBackBar.hidden = !(read && mosaicReturn);
     if (readBackBar) readBackBar.hidden = !(read && readDetailId);
     if (readNavBar) readNavBar.hidden = !(read && (mosaicReturn || readDetailId));
+    syncReadDetailNav();
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
@@ -6763,14 +6975,27 @@
     }
   }
 
+  function persistChromeMenusOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_CHROME_MENUS, flag); } catch { /* ignore */ }
+    ssSet(SS_CHROME_MENUS, !!open);
+    try { chrome.storage.local.set({ xvtChromeMenus: !!open }); } catch { /* ignore */ }
+  }
+
+  function readChromeMenusStored() {
+    let localValue = null;
+    try { localValue = localStorage.getItem(LS_CHROME_MENUS); } catch { localValue = null; }
+    return chromeMenusReadStored(localValue, ssGet(SS_CHROME_MENUS), chromeMenusExtensionStored);
+  }
+
   function setChromeMenusOpen(open, persistSession = true) {
     chromeMenusOpen = !!open;
-    if (persistSession) ssSet(SS_CHROME_MENUS, chromeMenusOpen);
+    if (persistSession) persistChromeMenusOpen(chromeMenusOpen);
     applyChromeMenus();
   }
 
   function restoreChromeMenus() {
-    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), ssGet(SS_CHROME_MENUS));
+    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), readChromeMenusStored());
     applyChromeMenus();
   }
 
@@ -13491,9 +13716,11 @@
       xvtUpdateDismissed: "",
       xvtStudioPageSize: 30,
       xvtStudioTab: "content",
-      xvtAutoTranslate: false
+      xvtAutoTranslate: false,
+      xvtChromeMenus: null
     }, (s) => {
       enabled = s.xvtEnabled !== false;
+      if (s.xvtChromeMenus === true || s.xvtChromeMenus === false) chromeMenusExtensionStored = s.xvtChromeMenus;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       setAutoTranslate(s.xvtAutoTranslate === true);
@@ -13686,6 +13913,18 @@
         e.preventDefault();
         e.stopPropagation();
         backToReadList();
+        return;
+      }
+      const readNavAction = readDetailNavKeyAction({
+        key: e.key,
+        typing: isTyping(e.target),
+        modalOpen: readDetailModalOpen(),
+        detailOpen: viewMode === "read" && !!readDetailId
+      });
+      if (readNavAction === "prev" || readNavAction === "next") {
+        e.preventDefault();
+        e.stopPropagation();
+        goReadDetailNav(readNavAction === "prev" ? -1 : 1);
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {
