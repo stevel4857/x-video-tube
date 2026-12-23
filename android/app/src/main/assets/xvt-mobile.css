@@ -390,6 +390,16 @@ html.xvt-theater #xvt-theater-bar {
   }
   .xvt-watch-action-label { display: inline; }
   .xvt-watch-actions { flex-wrap: wrap; overflow: visible; }
+  #xvt-watch-comments-popup,
+  #xvt-watch-comments-popup.xvt-sheet {
+    padding: 0;
+    align-items: stretch;
+  }
+  #xvt-watch-comments-popup .xvt-watch-comments-dialog {
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+  }
 }
 
 /* 1.6.0 controls. content.css hides Watch Stage labels under 720px, which
@@ -424,6 +434,20 @@ html.xvt-theater #xvt-theater-bar {
 }
 html.xvt-theater #xvt-toast {
   bottom: calc(var(--xvt-stage-bottom) + 12px);
+}
+
+#xvt-watch-comments-popup {
+  top: var(--xvt-stage-top);
+  bottom: var(--xvt-stage-bottom);
+}
+.xvt-watch-comments-btn,
+.xvt-watch-comments-close {
+  min-height: 44px;
+  min-width: 44px;
+}
+.xvt-watch-comments-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Phone widths keep the same single scrolling rows as a narrow tablet.
