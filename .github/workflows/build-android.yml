@@ -115,6 +115,8 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. The Android app shows its own app version."
             echo
+            echo "Creator Studio Comments now lists replies to any of the active @handle's posts, including text, photo, quote, and video posts. Search uses SearchByRawQuery as well as SearchTimeline, with to:<handle> and @<handle> filter:replies, an api.x.com fallback, and query IDs discovered from the rebuilt x-web bundles. When those search IDs rotate, the signed-in Mentions feed still returns replies. Replies are also loaded from posts that have replies via TweetDetail. Comments stay scoped to the active handle."
+            echo
             echo "Creator Studio Views over time now plots loaded videos even when a post is missing created_at, uses a compact view count such as 1.2K, or comes from a harvest fallback with no time datetime. Dates come from the status snowflake ID, the chart keeps the newest posts, and the bars stay readable on phone screens. Creator Studio also fetches recent replies to the active @handle on load and merges them with locally captured comments, keeping only replies directed at that handle."
             echo
             echo "Creator Studio comments, stats, and the harvest fallback now stay on the active @handle. Replies are kept only when the open post is by that handle, or when the reply is directed at that handle. Posts by other authors that were only browsed or watched are left out."
