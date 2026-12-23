@@ -367,8 +367,14 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-studio-tab,
 .xvt-studio-page-btn,
 .xvt-studio-trash,
+.xvt-studio-comment-link,
+.xvt-studio-comment-filter,
 .xvt-toast-undo {
   min-height: 44px;
+}
+.xvt-studio-comment-link {
+  display: inline-flex;
+  align-items: center;
 }
 html.xvt-theater #xvt-toast {
   bottom: calc(var(--xvt-stage-bottom) + 12px);
