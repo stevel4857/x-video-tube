@@ -32,6 +32,29 @@ test("load attempts keep content scripts and do not mutate the original manifest
   assert.equal(JSON.stringify(original), snapshot);
 });
 
+function loadNativePost() {
+  const content = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
+  const start = content.indexOf("/* NATIVE_POST_START */");
+  const end = content.indexOf("/* NATIVE_POST_END */");
+  assert.ok(start !== -1 && end > start, "native post policy block missing");
+  const body = content.slice(start + "/* NATIVE_POST_START */".length, end);
+  return new Function(
+    body + "\nreturn { openOnXUrl, statusIdFromHref, nativePostQuery, nativePostRecordFresh, nativePostBypassPlan, nativePostResumePlan, SS_NATIVE_POST, NATIVE_POST_TTL_MS };"
+  )();
+}
+
+function loadMosaicPin() {
+  const content = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
+  const readStart = content.indexOf("/* READ_MODE_START */");
+  const readEnd = content.indexOf("/* READ_MODE_END */");
+  const start = content.indexOf("/* MOSAIC_MODE_START */");
+  const end = content.indexOf("/* MOSAIC_MODE_END */");
+  assert.ok(readStart !== -1 && readEnd > readStart, "read mode policy block missing");
+  assert.ok(start !== -1 && end > start, "mosaic mode policy block missing");
+  const body = content.slice(readStart + "/* READ_MODE_START */".length, readEnd) + content.slice(start + "/* MOSAIC_MODE_START */".length, end);
+  return new Function(body + "\nreturn { snapshotMosaicPin, mosaicStatusUrl };")();
+}
+
 test("the shell copy drops content scripts and leaves the repo manifest alone", () => {
   const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   const snapshot = JSON.stringify(original);
@@ -44,4 +67,106 @@ test("the shell copy drops content scripts and leaves the repo manifest alone", 
   assert.deepEqual(original.content_scripts[0].js, ["app-cover.js"]);
   assert.deepEqual(original.content_scripts[1].js, ["content.js"]);
   assert.equal(JSON.stringify(original), snapshot);
+});
+
+const nativePost = loadNativePost();
+const mosaicPin = loadMosaicPin();
+const contentSource = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
+const coverSource = fs.readFileSync(path.join(__dirname, "..", "..", "app-cover.js"), "utf8");
+
+test("openOnXUrl marks X status links as native and leaves other URLs alone", () => {
+  assert.equal(nativePost.openOnXUrl("https://x.com/ada/status/111"), "https://x.com/ada/status/111?xvt=native");
+  assert.equal(
+    nativePost.openOnXUrl("https://x.com/ada/status/111?s=20"),
+    "https://x.com/ada/status/111?s=20&xvt=native"
+  );
+  assert.equal(
+    nativePost.openOnXUrl("https://twitter.com/ada/status/111?foo=1&xvt=theater#reply"),
+    "https://twitter.com/ada/status/111?foo=1&xvt=native#reply"
+  );
+  assert.equal(
+    nativePost.openOnXUrl("https://x.com/i/status/111#photo"),
+    "https://x.com/i/status/111?xvt=native#photo"
+  );
+  assert.equal(nativePost.openOnXUrl("https://example.com/ada/status/111"), "https://example.com/ada/status/111");
+  assert.equal(nativePost.openOnXUrl("https://github.com/stevel4857/x-video-tube"), "https://github.com/stevel4857/x-video-tube");
+  assert.equal(nativePost.statusIdFromHref("https://x.com/ada/status/111?xvt=native"), "111");
+  assert.equal(nativePost.SS_NATIVE_POST, "xvt:nativePost");
+});
+
+test("snapshotMosaicPin prefers a handle URL over /i/status/ when the handle is known", () => {
+  const image = "https://pbs.twimg.com/media/one.jpg";
+  const missing = mosaicPin.snapshotMosaicPin({ id: "111", image: image, handle: "@ada" });
+  assert.equal(missing.url, "https://x.com/ada/status/111");
+  const intent = mosaicPin.snapshotMosaicPin({
+    id: "222",
+    image: image,
+    handle: "bob",
+    url: "https://x.com/i/status/222"
+  });
+  assert.equal(intent.url, "https://x.com/bob/status/222");
+  const kept = mosaicPin.snapshotMosaicPin({
+    id: "333",
+    image: image,
+    handle: "@cara",
+    url: "https://x.com/cara/status/333"
+  });
+  assert.equal(kept.url, "https://x.com/cara/status/333");
+  const fallback = mosaicPin.snapshotMosaicPin({ id: "444", image: image });
+  assert.equal(fallback.url, "https://x.com/i/status/444");
+});
+
+test("native post bypass follows xvt=native or a short-lived session record", () => {
+  const now = 1_000_000;
+  assert.equal(nativePost.nativePostQuery("?xvt=native"), true);
+  assert.equal(nativePost.nativePostQuery("?s=20&xvt=native"), true);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "?xvt=native",
+    statusId: "111",
+    now: now
+  }), true);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "",
+    statusId: "111",
+    record: { id: "111", at: now - 500 },
+    now: now
+  }), true);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "",
+    statusId: "111",
+    record: { id: "222", at: now - 500 },
+    now: now
+  }), false);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "",
+    statusId: "111",
+    record: { id: "111", at: now - nativePost.NATIVE_POST_TTL_MS - 1 },
+    now: now
+  }), false);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "?xvt=theater",
+    statusId: "111",
+    now: now
+  }), false);
+  assert.equal(nativePost.nativePostRecordFresh({ id: "111", at: now }, "111", now), true);
+});
+
+test("returning from a native post keeps the saved MorphX preference on", () => {
+  const resume = nativePost.nativePostResumePlan(true);
+  assert.equal(resume.clearBypass, true);
+  assert.equal(resume.keepEnabled, true);
+  assert.equal(resume.persistEnabledOff, false);
+  assert.equal(nativePost.nativePostResumePlan(false).keepEnabled, false);
+  assert.match(contentSource, /if \(nativePostBypass\(\)\) return false;/);
+  assert.match(contentSource, /fab\.classList\.toggle\("xvt-visible", bypass \|\| \(!enabled && allowed\)\)/);
+  assert.match(contentSource, /if \(nativePostBypass\(\)\) clearNativePostBypass\(\);/);
+  assert.match(contentSource, /ssSet\(SS_NATIVE_POST, record\)/);
+  assert.doesNotMatch(contentSource, /nativePostBypass[\s\S]{0,200}xvtEnabled:\s*false/);
+  assert.match(contentSource, /bindOpenOnXLink\(open, pin\.url\)/);
+  assert.match(contentSource, /class: "xvt-read-open"/);
+  assert.match(contentSource, /bindOpenOnXLink\(open, post\.url \|\| \("https:\/\/x\.com\/i\/status\/" \+ post\.id\)\)/);
+  assert.match(contentSource, /bindOpenOnXLink\(link, row\.url\)/);
+  assert.match(contentSource, /commentsReplyBtn\.href = href/);
+  assert.match(coverSource, /xvt=native/);
+  assert.match(coverSource, /xvt:nativePost/);
 });

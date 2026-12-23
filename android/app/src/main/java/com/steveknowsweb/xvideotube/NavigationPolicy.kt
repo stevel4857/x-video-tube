@@ -315,6 +315,32 @@ object NavigationPolicy {
         }
     }
 
+    /**
+     * Status permalinks opened from MorphX keep the native X post visible.
+     * [xvt=native] tells content.js to leave the overlay off without turning
+     * the saved Video Mode preference off. Theater permalinks stay unchanged.
+     */
+    fun nativePostUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return url
+        return try {
+            val uri = URI(url)
+            val scheme = uri.scheme?.lowercase()
+            if (scheme != "https" && scheme != "http") return url
+            if (!isXHost(uri.host)) return url
+            val path = uri.path ?: return url
+            if (!Regex("""(?:^|/)status(?:es)?/\d+(?:/|$)""").containsMatchIn(path)) return url
+            val query = uri.query.orEmpty()
+            val params = query.split('&').filter { it.isNotEmpty() }
+            if (params.any { it == "xvt=theater" || it.startsWith("xvt=theater") }) return url
+            if (params.any { it == "xvt=native" }) return url
+            val kept = params.filterNot { it == "xvt" || it.startsWith("xvt=") }
+            val nextQuery = (kept + "xvt=native").joinToString("&")
+            URI(uri.scheme, uri.authority, uri.path, nextQuery, uri.fragment).toString()
+        } catch (_: Exception) {
+            url
+        }
+    }
+
     fun decideWindowOpen(url: String?): WindowOpen {
         if (url != null && url.trim().startsWith("intent:", ignoreCase = true)) {
             val target = navigationTarget(url) ?: return WindowOpen.DENY

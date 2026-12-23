@@ -68,6 +68,28 @@ class NavigationPolicyTest {
         assertEquals(NavigationPolicy.WindowOpen.AUTH_POPUP, NavigationPolicy.decideWindowOpen("https://accounts.google.com/signin"))
         assertEquals(NavigationPolicy.WindowOpen.AUTH_POPUP, NavigationPolicy.decideWindowOpen("https://appleid.apple.com/auth/authorize"))
         assertEquals(NavigationPolicy.WindowOpen.MAIN_WINDOW, NavigationPolicy.decideWindowOpen("https://x.com/ada/status/111"))
+        assertEquals(
+            "https://x.com/ada/status/111?xvt=native",
+            NavigationPolicy.nativePostUrl("https://x.com/ada/status/111")
+        )
+        assertEquals(
+            "https://x.com/i/status/111?s=20&xvt=native",
+            NavigationPolicy.nativePostUrl("https://x.com/i/status/111?s=20")
+        )
+        assertEquals(
+            "https://twitter.com/ada/status/111?xvt=native#top",
+            NavigationPolicy.nativePostUrl("https://twitter.com/ada/status/111#top")
+        )
+        assertEquals(
+            "https://x.com/ada/status/111?xvt=native",
+            NavigationPolicy.nativePostUrl("https://x.com/ada/status/111?xvt=native")
+        )
+        assertEquals(
+            "https://x.com/ada/status/111?xvt=theater",
+            NavigationPolicy.nativePostUrl("https://x.com/ada/status/111?xvt=theater")
+        )
+        assertEquals("https://x.com/home", NavigationPolicy.nativePostUrl("https://x.com/home"))
+        assertEquals("https://example.com/ada/status/111", NavigationPolicy.nativePostUrl("https://example.com/ada/status/111"))
         assertEquals(NavigationPolicy.WindowOpen.MAIN_WINDOW, NavigationPolicy.decideWindowOpen("https://twitter.com/home"))
         assertEquals(NavigationPolicy.WindowOpen.MAIN_WINDOW, NavigationPolicy.decideWindowOpen("https://t.co/xyz"))
     }

@@ -39,6 +39,11 @@ class BackPolicyTest {
             BackPolicy.Step.WEBVIEW_BACK,
             BackPolicy.step(false, false, BackPolicy.PageOverlay(), true)
         )
+        // Native X post view hides MorphX chrome, so Back walks WebView history.
+        assertEquals(
+            BackPolicy.Step.WEBVIEW_BACK,
+            BackPolicy.step(false, false, BackPolicy.PageOverlay(), true)
+        )
         assertEquals(
             BackPolicy.Step.EXIT,
             BackPolicy.step(false, false, BackPolicy.PageOverlay(), false)

@@ -8,6 +8,9 @@ import org.json.JSONTokener
  * sign-in popup, native fullscreen video, then one Escape (Help, then
  * Comments, then Watch Stage — content.js already orders those), then
  * WebView history, then leave the app.
+ *
+ * A native X post opened with Open on X hides the MorphX overlay, so Back
+ * is WebView history and returns to the previous MorphX page.
  */
 object BackPolicy {
     enum class Step {
