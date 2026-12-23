@@ -3937,6 +3937,177 @@
     if (list.some((post) => post && String(post.id) === focus.id)) return list;
     return [focus].concat(list);
   }
+
+  const MOSAIC_FILL_TARGET = 16;
+  const MOSAIC_FILL_MAX_STEPS = 28;
+  const MOSAIC_MORE_TARGET = 8;
+  const MOSAIC_MORE_MAX_STEPS = 18;
+  const MOSAIC_MAX_EMPTY_STEPS = 8;
+  const MOSAIC_STALL_LIMIT = 5;
+  const MOSAIC_STEP_PX = 1400;
+  const MOSAIC_WAIT_MS = 700;
+  const MOSAIC_WAIT_MAX_MS = 1800;
+  const MOSAIC_EAGER_IMAGES = 8;
+
+  function mosaicHarvestLimits(kind) {
+    const more = kind === "more";
+    return {
+      kind: more ? "more" : "auto",
+      target: more ? MOSAIC_MORE_TARGET : MOSAIC_FILL_TARGET,
+      maxSteps: more ? MOSAIC_MORE_MAX_STEPS : MOSAIC_FILL_MAX_STEPS,
+      maxEmpty: MOSAIC_MAX_EMPTY_STEPS,
+      stallLimit: MOSAIC_STALL_LIMIT,
+      stepPx: MOSAIC_STEP_PX,
+      waitMs: MOSAIC_WAIT_MS,
+      waitMaxMs: MOSAIC_WAIT_MAX_MS
+    };
+  }
+
+  function mosaicHarvestWaitMs(emptyStreak, limits) {
+    const plan = limits && typeof limits === "object" ? limits : mosaicHarvestLimits("auto");
+    const base = Math.max(200, Number(plan.waitMs) || MOSAIC_WAIT_MS);
+    const max = Math.max(base, Number(plan.waitMaxMs) || MOSAIC_WAIT_MAX_MS);
+    const streak = Math.max(0, Number(emptyStreak) || 0);
+    return Math.min(max, Math.round(base * Math.pow(1.35, streak)));
+  }
+
+  function mosaicHarvestGoalReached(state, limits) {
+    const plan = limits && typeof limits === "object" ? limits : mosaicHarvestLimits(state && state.kind);
+    const collected = Math.max(0, Number(state && state.collected) || 0);
+    const before = Math.max(0, Number(state && state.before) || 0);
+    if ((state && state.kind) === "more") return collected - before >= plan.target;
+    return collected >= plan.target;
+  }
+
+  function createMosaicHarvestState(kind, collected) {
+    const plan = mosaicHarvestLimits(kind);
+    const n = Math.max(0, Number(collected) || 0);
+    const state = {
+      kind: plan.kind,
+      before: n,
+      collected: n,
+      steps: 0,
+      empty: 0,
+      stalled: 0,
+      done: false,
+      reason: ""
+    };
+    if (mosaicHarvestGoalReached(state, plan)) {
+      state.done = true;
+      state.reason = "goal";
+    }
+    return state;
+  }
+
+  function mosaicHarvestApplyScan(state, collected, limits) {
+    const plan = limits && typeof limits === "object" ? limits : mosaicHarvestLimits(state && state.kind);
+    const next = Object.assign({}, state || createMosaicHarvestState("auto", 0));
+    next.collected = Math.max(0, Number(collected) || 0);
+    if (mosaicHarvestGoalReached(next, plan)) {
+      next.done = true;
+      next.reason = "goal";
+    }
+    return next;
+  }
+
+  function mosaicHarvestApplyPass(state, pass, limits) {
+    const plan = limits && typeof limits === "object" ? limits : mosaicHarvestLimits(state && state.kind);
+    const next = Object.assign({}, state || createMosaicHarvestState("auto", 0));
+    const collected = Math.max(0, Number(pass && pass.collected) || 0);
+    const gained = collected > next.collected;
+    next.collected = collected;
+    next.steps += 1;
+    if (gained) {
+      next.empty = 0;
+      next.stalled = 0;
+    } else {
+      next.empty += 1;
+      if (pass && pass.scrollMoved) next.stalled = 0;
+      else next.stalled += 1;
+    }
+    if (mosaicHarvestGoalReached(next, plan)) {
+      next.done = true;
+      next.reason = "goal";
+    } else if (next.steps >= plan.maxSteps) {
+      next.done = true;
+      next.reason = "max-steps";
+    } else if (next.stalled >= plan.stallLimit) {
+      next.done = true;
+      next.reason = "stalled";
+    } else if (next.empty >= plan.maxEmpty) {
+      next.done = true;
+      next.reason = "empty";
+    }
+    return next;
+  }
+
+  function mosaicPhotoLoading(index) {
+    return (Number(index) || 0) < MOSAIC_EAGER_IMAGES ? "eager" : "lazy";
+  }
+
+  function mosaicWallRenderPlan(prevIds, nextIds, force, prevMeta, nextMeta) {
+    const prev = Array.isArray(prevIds) ? prevIds.map(String) : [];
+    const next = Array.isArray(nextIds) ? nextIds.map(String) : [];
+    if (force || String(prevMeta || "") !== String(nextMeta || "")) {
+      return { rebuild: true, append: next.slice() };
+    }
+    if (prev.length > next.length) return { rebuild: true, append: next.slice() };
+    for (let i = 0; i < prev.length; i++) {
+      if (prev[i] !== next[i]) return { rebuild: true, append: next.slice() };
+    }
+    return { rebuild: false, append: next.slice(prev.length) };
+  }
+
+  function cleanChannelHandle(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    return /^[A-Za-z0-9_]{1,15}$/.test(clean) ? clean : "";
+  }
+
+  function stripChannelSearchFilters(query) {
+    return String(query || "")
+      .replace(/\s*filter:native_video\b/ig, " ")
+      .replace(/\s*filter:images\b/ig, " ")
+      .replace(/\s*filter:media\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function channelHandleFromQuery(query) {
+    const stripped = stripChannelSearchFilters(query);
+    const from = stripped.match(/^from:@?([A-Za-z0-9_]{1,15})$/i);
+    return from ? from[1] : "";
+  }
+
+  function myChannelQuery(handle, mode) {
+    const clean = cleanChannelHandle(handle);
+    if (!clean) return "";
+    const next = normalizeViewMode(mode);
+    if (next === "mosaic") return "from:" + clean + " filter:images";
+    if (next === "read") return "from:" + clean;
+    return "from:" + clean + " filter:native_video";
+  }
+
+  function myChannelUrl(handle, mode) {
+    const query = myChannelQuery(handle, mode);
+    if (!query) return "";
+    return "https://x.com/search?q=" + encodeURIComponent(query) + "&f=live";
+  }
+
+  function modeSwitchChannelUrl(href, mode) {
+    try {
+      const url = new URL(String(href || ""), "https://x.com");
+      if (!/^\/search\/?$/.test(url.pathname)) return "";
+      const current = String(url.searchParams.get("q") || "").replace(/\s+/g, " ").trim();
+      const handle = channelHandleFromQuery(current);
+      if (!handle) return "";
+      const nextQuery = myChannelQuery(handle, mode);
+      const feed = url.searchParams.get("f") || "";
+      if (current.toLowerCase() === nextQuery.toLowerCase() && feed === "live") return "";
+      return myChannelUrl(handle, mode);
+    } catch {
+      return "";
+    }
+  }
   /* MOSAIC_MODE_END */
 
   /* LIBRARY_MODE_START */
@@ -6326,7 +6497,11 @@
       if (skipQuote && inQuote(img, quoteRoot)) continue;
       if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
       if (img.closest && img.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]')) continue;
-      const src = String(img.currentSrc || img.src || "").trim();
+      let src = String(img.currentSrc || img.src || img.getAttribute("src") || "").trim();
+      if (!/^https?:\/\//i.test(src)) {
+        const srcset = String(img.getAttribute("srcset") || "").split(",")[0] || "";
+        src = srcset.trim().split(/\s+/)[0] || "";
+      }
       if (!/^https?:\/\//i.test(src) || isVideoThumbUrl(src) || seen.has(src)) continue;
       seen.add(src);
       urls.push(src);
@@ -6485,7 +6660,7 @@
         for (const k of ["avatar", "text", "title", "datetime", "videoPoster", "duration", "lang"]) {
           if (!prevRead[k] && read[k]) { prevRead[k] = read[k]; changed = true; }
         }
-        if ((!prevRead.photos || !prevRead.photos.length) && read.photos && read.photos.length) {
+        if (read.photos && read.photos.length > ((prevRead.photos && prevRead.photos.length) || 0)) {
           prevRead.photos = read.photos;
           changed = true;
         }
@@ -6543,7 +6718,12 @@
     mosaicRendered = new Set();
     if (grid) grid.replaceChildren();
     if (readList) readList.replaceChildren();
-    if (mosaicList) mosaicList.replaceChildren();
+    if (mosaicList) {
+      mosaicList.replaceChildren();
+      mosaicList.dataset.sig = "";
+      mosaicList.dataset.ids = "";
+      mosaicList.dataset.meta = "";
+    }
     if (featured) { featured.replaceChildren(); featured.hidden = true; }
     featuredKey = "";
     featuredDirty = true;
@@ -7592,7 +7772,8 @@
       class: "xvt-mosaic-photo",
       src: pin.image,
       alt: pin.caption || "",
-      loading: "lazy",
+      loading: mosaicPhotoLoading(mosaicRendered.size),
+      decoding: "async",
       referrerpolicy: "no-referrer"
     });
     img.addEventListener("click", (e) => {
@@ -7650,20 +7831,35 @@
     if (mosaicBar) mosaicBar.hidden = false;
     mosaicList.style.columnCount = String(mosaicColumnCount(window.innerWidth));
     const cards = currentMosaicCards();
-    const ids = cards.map((c) => c.id).join(",");
+    const ids = cards.map((c) => c.id);
     const pinKey = Object.keys(mosaicLibrary.items).sort().join(",");
-    const sig = ids + "##" + mosaicPane + "##" + mosaicCollection + "##" + pinKey + "##" + mosaicColumnCount(window.innerWidth);
-    if (!force && mosaicList.dataset.sig === sig && mosaicRendered.size === cards.length) {
+    const meta = mosaicPane + "##" + mosaicCollection + "##" + pinKey + "##" + mosaicColumnCount(window.innerWidth);
+    const prevIds = String(mosaicList.dataset.ids || "").split(",").filter(Boolean);
+    const plan = mosaicWallRenderPlan(prevIds, ids, !!force, mosaicList.dataset.meta || "", meta);
+    const sig = ids.join(",") + "##" + meta;
+    if (!plan.rebuild && !plan.append.length && mosaicList.dataset.sig === sig && mosaicRendered.size === cards.length) {
       updateCount();
       applyViewChrome();
       return;
     }
     mosaicList.dataset.sig = sig;
-    mosaicList.replaceChildren();
-    mosaicRendered = new Set();
-    for (const card of cards) {
-      mosaicList.append(buildMosaicCard(card));
-      mosaicRendered.add(card.id);
+    mosaicList.dataset.ids = ids.join(",");
+    mosaicList.dataset.meta = meta;
+    if (plan.rebuild) {
+      mosaicList.replaceChildren();
+      mosaicRendered = new Set();
+      for (const card of cards) {
+        mosaicList.append(buildMosaicCard(card));
+        mosaicRendered.add(card.id);
+      }
+    } else {
+      const byId = new Map(cards.map((card) => [card.id, card]));
+      for (const id of plan.append) {
+        const card = byId.get(id);
+        if (!card || mosaicRendered.has(id)) continue;
+        mosaicList.append(buildMosaicCard(card));
+        mosaicRendered.add(id);
+      }
     }
     updateCount();
     applyViewChrome();
@@ -7777,10 +7973,15 @@
     stopHarvest();
     closeMosaicLightbox();
     closeMosaicPinMenu();
-    applyViewChrome();
+    const channelUrl = modeSwitchChannelUrl(location.href, viewMode);
+    if (channelUrl) {
+      navigateApp(channelUrl);
+      return;
+    }
     scan();
+    applyViewChrome();
     if (viewMode === "read") renderReadList(true);
-    else if (viewMode === "mosaic") renderMosaic(true);
+    else if (viewMode === "mosaic") renderMosaic();
     else {
       if (readList) readList.hidden = true;
       if (readDetail) readDetail.hidden = true;
@@ -7792,7 +7993,7 @@
       renderGrid();
     }
     updateCount();
-    if (mode === "grid") scheduleAutoFill(400);
+    if (mode === "grid") scheduleAutoFill(viewMode === "mosaic" ? 200 : 400);
   }
 
   function restoreViewMode() {
@@ -7975,12 +8176,23 @@
   async function openMyChannel() {
     let handle = detectMyHandleFromDom() || await fetchSignedInHandle() || storedMyHandle();
     if (!handle) {
-      const entered = window.prompt("Enter your X @handle to view your video channel:", "");
+      const promptText = viewMode === "mosaic"
+        ? "Enter your X @handle to view your image channel:"
+        : viewMode === "read"
+          ? "Enter your X @handle to view your posts:"
+          : "Enter your X @handle to view your video channel:";
+      const entered = window.prompt(promptText, "");
       if (!entered) return;
       handle = entered.replace(/^@+/, "").trim();
       if (handle) { try { localStorage.setItem("xvt_my_handle", handle); } catch {} }
     }
-    if (handle) openCreatorChannel(handle);
+    if (!handle) return;
+    if (viewMode === "watch") {
+      openCreatorChannel(handle);
+      return;
+    }
+    const url = myChannelUrl(handle, viewMode);
+    if (url) navigateApp(url);
   }
 
   function currentChannelHandle() {
@@ -15104,13 +15316,85 @@
     hideHarvestPill(finalText);
   }
 
+  function mosaicHarvestProgressText(kind, state, limits) {
+    const plan = limits || mosaicHarvestLimits(kind);
+    if (kind === "more") return `Loading more... (+${Math.max(0, state.collected - state.before)})`;
+    return `Loading images... (${Math.min(state.collected, plan.target)}/${plan.target})`;
+  }
+
+  function mosaicHarvestDoneText(kind, state) {
+    if (kind === "auto") {
+      return state.reason === "goal"
+        ? `${state.collected} images loaded.`
+        : `${state.collected} images so far. Use "Load More Images" for more.`;
+    }
+    const gained = Math.max(0, state.collected - state.before);
+    return gained > 0 ? `Added ${gained} new ${gained === 1 ? "image" : "images"}.` : "No more images found right now.";
+  }
+
+  async function harvestMosaic(kind) {
+    harvesting = true;
+    const run = ++harvestRun;
+    const limits = mosaicHarvestLimits(kind);
+    const collected = () => mosaicItems.size;
+    let cancelled = false;
+
+    scan();
+    renderMosaic();
+    let state = createMosaicHarvestState(kind, collected());
+    showHarvestPill(mosaicHarvestProgressText(kind, state, limits));
+
+    if (!state.done) {
+      await sleep(limits.waitMs);
+      if (run !== harvestRun) return;
+      if (!gridShowing()) {
+        harvesting = false;
+        hideHarvestPill();
+        return;
+      }
+      scan();
+      renderMosaic();
+      state = mosaicHarvestApplyScan(state, collected(), limits);
+      showHarvestPill(mosaicHarvestProgressText(kind, state, limits));
+    }
+
+    while (!state.done) {
+      if (run !== harvestRun || !gridShowing()) { cancelled = true; break; }
+      const moved = scrollUnderlying(limits.stepPx);
+      await sleep(mosaicHarvestWaitMs(state.empty, limits));
+      if (run !== harvestRun) { cancelled = true; break; }
+      if (!gridShowing()) { cancelled = true; break; }
+      scan();
+      renderMosaic();
+      if (collected() <= state.collected) {
+        await sleep(mosaicHarvestWaitMs(state.empty + 1, limits));
+        if (run !== harvestRun) { cancelled = true; break; }
+        if (!gridShowing()) { cancelled = true; break; }
+        scan();
+        renderMosaic();
+      }
+      state = mosaicHarvestApplyPass(state, { collected: collected(), scrollMoved: moved }, limits);
+      showHarvestPill(mosaicHarvestProgressText(kind, state, limits));
+    }
+
+    if (run !== harvestRun) return;
+    if (cancelled) {
+      harvesting = false;
+      hideHarvestPill();
+      return;
+    }
+    harvesting = false;
+    hideHarvestPill(mosaicHarvestDoneText(kind, state));
+  }
+
   // kind: "auto" (fill up to 16 total) or "more" (add 8 new)
   async function harvest(kind) {
     if (harvesting || !gridShowing()) return;
+    if (viewMode === "mosaic") return harvestMosaic(kind);
     harvesting = true;
     const run = ++harvestRun;
-    const collected = () => viewMode === "read" ? readItems.size : viewMode === "mosaic" ? mosaicItems.size : items.size;
-    const noun = viewMode === "read" ? "posts" : viewMode === "mosaic" ? "images" : "videos";
+    const collected = () => viewMode === "read" ? readItems.size : items.size;
+    const noun = viewMode === "read" ? "posts" : "videos";
     const before = collected();
     const maxSteps = kind === "auto" ? AUTOFILL_MAX_STEPS : MORE_MAX_STEPS;
     const goalReached = () => kind === "auto" ? collected() >= AUTOFILL_TARGET : collected() - before >= MORE_TARGET;
@@ -15133,7 +15417,6 @@
       if (!gridShowing()) { cancelled = true; break; }
       scan();
       if (viewMode === "read") renderReadList();
-      else if (viewMode === "mosaic") renderMosaic();
       else renderGrid();
       empty = collected() > sizeBefore ? 0 : empty + 1;
       showHarvestPill(progress());
@@ -15149,7 +15432,7 @@
     const gained = collected() - before;
     let msg;
     if (kind === "auto") {
-      msg = goalReached() ? `${collected()} ${noun} loaded.` : `${collected()} ${noun} so far. Use "${viewMode === "read" ? "Load More Posts" : viewMode === "mosaic" ? "Load More Images" : "Load More Videos"}" for more.`;
+      msg = goalReached() ? `${collected()} ${noun} loaded.` : `${collected()} ${noun} so far. Use "${viewMode === "read" ? "Load More Posts" : "Load More Videos"}" for more.`;
     } else {
       msg = gained > 0 ? `Added ${gained} new ${gained === 1 ? noun.slice(0, -1) : noun}.` : `No more ${noun} found right now.`;
     }
@@ -15176,14 +15459,16 @@
   // Scrolls X's page underneath the overlay. Uses the window first; if the page
   // itself doesn't move, falls back to the largest scrollable container.
   function scrollUnderlying(px) {
-    const before = window.scrollY;
-    window.scrollBy({ top: px, behavior: "auto" });
+    const beforeWindow = window.scrollY;
     const se = document.scrollingElement;
-    if (se && Math.abs(window.scrollY - before) < 1 && se.scrollHeight > se.clientHeight + 1) {
+    const beforeSe = se ? se.scrollTop : 0;
+    window.scrollBy({ top: px, behavior: "auto" });
+    if (se && Math.abs(window.scrollY - beforeWindow) < 1 && se.scrollHeight > se.clientHeight + 1) {
       se.scrollTop += px;
     }
-    if (Math.abs(window.scrollY - before) < 1) {
-      let best = null;
+    let best = null;
+    let beforeBest = 0;
+    if (Math.abs(window.scrollY - beforeWindow) < 1) {
       for (const n of $$("div, main, section")) {
         if (n.closest("#xvt-overlay")) continue;
         const st = getComputedStyle(n);
@@ -15191,8 +15476,15 @@
           if (!best || n.clientHeight > best.clientHeight) best = n;
         }
       }
-      if (best) best.scrollTop += px;
+      if (best) {
+        beforeBest = best.scrollTop;
+        best.scrollTop += px;
+      }
     }
+    const afterBest = best ? best.scrollTop : 0;
+    return Math.abs(window.scrollY - beforeWindow) >= 1
+      || !!(se && Math.abs(se.scrollTop - beforeSe) >= 1)
+      || Math.abs(afterBest - beforeBest) >= 1;
   }
 
   // Auto-harvest a little when the user reaches the bottom of the grid.

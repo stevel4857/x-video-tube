@@ -2511,6 +2511,8 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   column-count: 5;
   column-gap: 12px;
   width: 100%;
+  min-height: 42vh;
+  background: var(--xvt-bg);
 }
 .xvt-mosaic-card {
   break-inside: avoid;
@@ -2526,6 +2528,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   display: block;
   width: 100%;
   height: auto;
+  min-height: 120px;
   cursor: pointer;
   background: #1a1a1a;
 }
@@ -2670,8 +2673,9 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-mosaic-wall { column-count: 3; }
 }
 @media (max-width: 599px) {
-  .xvt-mosaic-wall { column-count: 2; column-gap: 8px; }
+  .xvt-mosaic-wall { column-count: 2; column-gap: 8px; min-height: 36vh; }
   .xvt-mosaic-card { margin-bottom: 8px; }
+  .xvt-mosaic-photo { min-height: 96px; }
   .xvt-view-mosaic .xvt-grid-wrap { padding-left: 10px; padding-right: 10px; }
   .xvt-logo-text { display: none; }
 }
