@@ -15,7 +15,7 @@ function loadStatsComments() {
   assert.ok(start !== -1 && end > start, "feature policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { statsCommentSnippet, statsCommentLink, leanStatsComment, mergeStatsComments, statsCommentsForFilter, statsCommentIsReply, statsCommentFilterPlan, statsCommentFilterValue, statsCommentBelongsToStudio, statsCommentsForStudio, statsCommentShouldCapture, studioVideosForHandle, studioVideoMatchesHandle, STATS_COMMENT_CAP, STATS_COMMENT_SNIPPET };"
+    body + "\nreturn { statsCommentSnippet, statsCommentLink, leanStatsComment, mergeStatsComments, statsCommentsForFilter, statsCommentIsReply, statsCommentFilterPlan, statsCommentFilterValue, statsCommentBelongsToStudio, statsCommentsForStudio, statsCommentShouldCapture, statsCommentSearchPlan, statsCommentConversationPlan, statsCommentFromTweet, statsCommentsFromTimeline, statsCommentsMergeFetched, studioVideosForHandle, studioVideoMatchesHandle, STATS_COMMENT_CAP, STATS_COMMENT_SNIPPET };"
   )();
 }
 
@@ -92,6 +92,7 @@ test("only replies already on the page are collected, and Stats keeps the existi
   assert.match(content, /"aria-label": "Stats"/);
   assert.match(content, /xvt-studio-comments/);
   assert.match(content, /No comments captured yet/);
+  assert.match(content, /Recent replies to this account/);
   assert.match(content, /Open on X/);
   assert.match(content, /Filter comments by video/);
   assert.match(content, /xvt:statsComments/);
@@ -156,6 +157,100 @@ test("Creator Studio comments keep replies to the active handle and drop posts t
   assert.match(scanBlock, /statsCommentShouldCapture/);
   assert.match(scanBlock, /creatorStudioCommentHandle/);
   assert.match(content, /statsCommentsForStudio\(statsComments, studioKey, ownVideos\)/);
-  assert.match(content, /Open one of your videos so X can load its replies/);
   assert.match(content, /bindOpenOnXLink\(link, row\.url\)/);
+});
+
+function replyTweet(id, extra) {
+  const author = (extra && extra.author) || "fan";
+  const replyTo = extra && extra.replyTo !== undefined ? extra.replyTo : "ada";
+  const parentId = extra && extra.parentId !== undefined ? extra.parentId : "111";
+  return {
+    rest_id: id,
+    legacy: {
+      full_text: (extra && extra.text) || ("reply " + id),
+      created_at: "Wed Oct 10 20:19:24 +0000 2018",
+      favorite_count: extra && extra.likes != null ? extra.likes : 2,
+      in_reply_to_screen_name: replyTo,
+      in_reply_to_status_id_str: parentId
+    },
+    core: { user_results: { result: { legacy: { screen_name: author, name: author } } } }
+  };
+}
+
+test("Creator Studio fetches recent replies to the active handle and dedupes them", () => {
+  assert.deepEqual(api.statsCommentSearchPlan("@Ada"), {
+    rawQuery: "to:Ada",
+    count: 20,
+    querySource: "typed_query",
+    product: "Latest"
+  });
+  assert.equal(api.statsCommentSearchPlan("bad handle"), null);
+  assert.equal(api.statsCommentConversationPlan("111").rawQuery, "conversation_id:111");
+  assert.equal(api.statsCommentConversationPlan("nope"), null);
+
+  const ownVideos = [{ id: "111", handle: "@ada", text: "My clip", replies: 2 }];
+  const directed = api.statsCommentFromTweet(replyTweet("501"), "ada", ownVideos);
+  assert.equal(directed.id, "501");
+  assert.equal(directed.handle, "@fan");
+  assert.equal(directed.parentId, "111");
+  assert.equal(directed.replyToHandle, "@ada");
+  assert.equal(directed.url, "https://x.com/fan/status/501");
+  assert.ok(directed.text);
+
+  assert.equal(api.statsCommentFromTweet(replyTweet("502", { replyTo: "bob", parentId: "900" }), "ada", ownVideos), null);
+  assert.equal(api.statsCommentFromTweet({
+    rest_id: "503",
+    legacy: { full_text: "my original post", created_at: "Wed Oct 10 20:19:24 +0000 2018" },
+    core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+  }, "ada", ownVideos), null);
+  const selfReply = api.statsCommentFromTweet(replyTweet("504", { author: "ada", text: "thanks" }), "ada", ownVideos);
+  assert.equal(selfReply.id, "504");
+
+  const searchBody = {
+    data: {
+      search_by_raw_query: {
+        search_timeline: {
+          timeline: {
+            instructions: [{
+              entries: [
+                { content: { itemContent: { tweet_results: { result: replyTweet("501") } } } },
+                { content: { itemContent: { tweet_results: { result: replyTweet("502", { replyTo: "bob", parentId: "900" }) } } } },
+                { content: { itemContent: { tweet_results: { result: {
+                  rest_id: "505",
+                  legacy: { full_text: "another original", created_at: "Wed Oct 10 20:19:24 +0000 2018" },
+                  core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada" } } } }
+                } } } } }
+              ]
+            }]
+          }
+        }
+      }
+    }
+  };
+  const fetched = api.statsCommentsFromTimeline(searchBody, "ada", ownVideos);
+  assert.deepEqual(fetched.map((row) => row.id), ["501"]);
+
+  const local = [
+    { id: "501", handle: "fan", name: "Fan", text: "reply 501", parentId: "111", parentHandle: "@ada", replyToHandle: "@ada", likes: "9", seenAt: 10 },
+    { id: "777", handle: "gia", text: "old local reply", parentId: "111", parentHandle: "@ada", seenAt: 8 },
+    { id: "888", handle: "hank", text: "watched someone else", parentId: "900", parentHandle: "@bob", seenAt: 12 }
+  ];
+  const merged = api.statsCommentsMergeFetched(local, fetched.concat([
+    api.statsCommentFromTweet(replyTweet("506", { author: "ivy", text: "new reply" }), "ada", ownVideos)
+  ]), "ada", ownVideos);
+  assert.deepEqual(merged.map((row) => row.id).sort(), ["501", "506", "777"]);
+  assert.equal(merged.find((row) => row.id === "501").likes, "9");
+  assert.equal(merged.some((row) => row.id === "888"), false);
+
+  const loadAt = content.indexOf("async function loadCreatorStudio(overrideHandle)");
+  const loadBlock = content.slice(loadAt, content.indexOf("function openCreatorStudio()", loadAt));
+  assert.match(loadBlock, /loadStudioComments\(token\)/);
+  assert.match(content, /async function loadStudioComments\(token\)/);
+  assert.match(content, /gqlTimeline\("SearchTimeline", plan\)/);
+  assert.match(content, /statsCommentSearchPlan\(handle\)/);
+  assert.match(content, /statsCommentConversationPlan\(video\.id\)/);
+  assert.match(content, /statsCommentsMergeFetched\(statsComments, incoming, handle, studioVideos\)/);
+  assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /bindOpenOnXLink\(link, row\.url\)/);
+  assert.match(content, /openOnXUrl/);
 });

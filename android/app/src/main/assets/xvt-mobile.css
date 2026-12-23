@@ -396,6 +396,17 @@ html.xvt-theater #xvt-theater-bar {
   display: inline-flex;
   align-items: center;
 }
+.xvt-studio-chart {
+  height: 160px;
+  min-height: 160px;
+}
+.xvt-studio-bar-col {
+  flex-basis: 22px;
+  min-width: 22px;
+}
+.xvt-studio-bar-track {
+  min-height: 84px;
+}
 html.xvt-theater #xvt-toast {
   bottom: calc(var(--xvt-stage-bottom) + 12px);
 }

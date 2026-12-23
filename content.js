@@ -809,9 +809,16 @@
 
   function tweetPostedAt(tweet) {
     const legacy = tweet && tweet.legacy;
-    const parsed = Date.parse(String((legacy && legacy.created_at) || ""));
-    if (Number.isFinite(parsed)) return parsed;
-    return snowflakeMs(tweet && tweet.rest_id);
+    const stamps = [
+      legacy && legacy.created_at,
+      tweet && tweet.created_at,
+      tweet && tweet.createdAt
+    ];
+    for (let i = 0; i < stamps.length; i++) {
+      const parsed = Date.parse(String(stamps[i] || ""));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    return snowflakeMs(tweet && (tweet.rest_id || tweet.id_str || tweet.id));
   }
 
   function languagePrimary(tag) {
@@ -1298,9 +1305,16 @@
     if (value == null || value === "") return null;
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.round(value);
     const text = String(value).replace(/,/g, "").trim();
-    if (!/^\d+$/.test(text)) return null;
-    const n = Number(text);
-    return Number.isSafeInteger(n) ? n : null;
+    if (/^\d+$/.test(text)) {
+      const n = Number(text);
+      return Number.isSafeInteger(n) ? n : null;
+    }
+    const compact = text.match(/^(\d+(?:\.\d+)?)\s*([KMB])(?:\s+views?)?$/i)
+      || text.match(/^(\d+(?:\.\d+)?)\s+views?$/i);
+    if (!compact) return null;
+    const mult = { k: 1e3, m: 1e6, b: 1e9 }[(compact[2] || "").toLowerCase()] || 1;
+    const n = Math.round(parseFloat(compact[1]) * mult);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
   }
 
   function formatStudioCount(value) {
@@ -1316,8 +1330,13 @@
   }
 
   function studioWhen(created) {
-    const time = Date.parse(String(created || ""));
-    if (!Number.isFinite(time)) return { time: 0, label: "" };
+    let time = 0;
+    if (typeof created === "number" && Number.isFinite(created) && created > 0) time = created;
+    else {
+      const parsed = Date.parse(String(created || ""));
+      if (Number.isFinite(parsed) && parsed > 0) time = parsed;
+    }
+    if (!(time > 0)) return { time: 0, label: "" };
     const date = new Date(time);
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     return {
@@ -1344,11 +1363,38 @@
   }
 
   function studioViews(tweet) {
-    const views = tweet && tweet.views;
-    if (views && typeof views === "object" && views.count != null) return studioCount(views.count);
-    if (tweet && tweet.view_count != null) return studioCount(tweet.view_count);
-    const legacy = tweet && tweet.legacy;
-    if (legacy && legacy.view_count != null) return studioCount(legacy.view_count);
+    if (!tweet || typeof tweet !== "object") return null;
+    const views = tweet.views;
+    if (typeof views === "number" || typeof views === "string") {
+      const counted = studioCount(views);
+      if (counted != null) return counted;
+    }
+    if (views && typeof views === "object") {
+      const counted = studioCount(views.count != null ? views.count : views.view_count);
+      if (counted != null) return counted;
+    }
+    const ext = tweet.ext_views;
+    if (ext && typeof ext === "object" && ext.count != null) {
+      const counted = studioCount(ext.count);
+      if (counted != null) return counted;
+    } else if (ext != null && typeof ext !== "object") {
+      const counted = studioCount(ext);
+      if (counted != null) return counted;
+    }
+    if (tweet.view_count != null) {
+      const counted = studioCount(tweet.view_count);
+      if (counted != null) return counted;
+    }
+    const legacy = tweet.legacy;
+    if (legacy && legacy.view_count != null) {
+      const counted = studioCount(legacy.view_count);
+      if (counted != null) return counted;
+    }
+    if (legacy && legacy.ext_views != null) {
+      const nested = legacy.ext_views;
+      const counted = studioCount(nested && typeof nested === "object" ? nested.count : nested);
+      if (counted != null) return counted;
+    }
     return null;
   }
 
@@ -1504,7 +1550,7 @@
     const base = videoFromTweet(tweet);
     if (!base) return null;
     const legacy = tweet.legacy || {};
-    const when = studioWhen(legacy.created_at);
+    const when = studioWhen(tweetPostedAt(tweet));
     const row = {
       id: base.id,
       url: base.url,
@@ -1650,8 +1696,54 @@
     };
   }
 
+  function studioVideoStamp(video) {
+    if (video && typeof video.time === "number" && video.time > 0) return video.time;
+    const parsed = Date.parse(String((video && (video.datetime || video.created_at || video.date)) || ""));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    return snowflakeMs(video && video.id);
+  }
+
+  function studioVideoViews(video) {
+    if (!video) return null;
+    if (typeof video.views === "number" && Number.isFinite(video.views) && video.views >= 0) return Math.round(video.views);
+    return studioCount(video.views);
+  }
+
   function studioTimeline(videos) {
-    return studioSort((videos || []).filter((video) => video && typeof video.views === "number" && video.time > 0), "date").slice().reverse();
+    const rows = [];
+    for (const video of videos || []) {
+      if (!video) continue;
+      const views = studioVideoViews(video);
+      if (typeof views !== "number") continue;
+      const time = studioVideoStamp(video);
+      if (!(time > 0)) continue;
+      const when = studioWhen(time);
+      rows.push(Object.assign({}, video, {
+        views,
+        time,
+        date: video.date && /\d{4}/.test(String(video.date)) ? video.date : (when.label || video.date || "")
+      }));
+    }
+    return studioSort(rows, "date").slice().reverse();
+  }
+
+  function studioChartPlan(videos, limit) {
+    const timeline = studioTimeline(videos);
+    const cap = typeof limit === "number" && limit > 0 ? Math.floor(limit) : 24;
+    const windowed = timeline.length > cap ? timeline.slice(timeline.length - cap) : timeline.slice();
+    const max = Math.max.apply(null, windowed.map((video) => video.views).concat([1]));
+    return {
+      empty: windowed.length === 0,
+      max,
+      bars: windowed.map((video) => ({
+        id: video.id,
+        date: video.date || "",
+        label: video.date ? String(video.date).split(",")[0] : "",
+        views: video.views,
+        height: Math.max(4, Math.round((video.views / max) * 100)),
+        title: (video.date || "Post") + ", " + formatStudioCount(video.views) + " views"
+      }))
+    };
   }
 
   function studioTopVideos(videos, limit) {
@@ -1878,6 +1970,113 @@
     if (!mine) return false;
     if (state && state.afterFocal && studioHandlesMatch(state.focalHandle, mine)) return true;
     return studioHandlesMatch(state && state.replyToHandle, mine);
+  }
+
+  function statsCommentSearchPlan(handle) {
+    const name = studioHandleNormalize(handle);
+    if (!studioHandleValid(name)) return null;
+    return {
+      rawQuery: "to:" + name,
+      count: 20,
+      querySource: "typed_query",
+      product: "Latest"
+    };
+  }
+
+  function statsCommentConversationPlan(videoId) {
+    const id = String(videoId || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    return {
+      rawQuery: "conversation_id:" + id,
+      count: 20,
+      querySource: "typed_query",
+      product: "Latest"
+    };
+  }
+
+  function tweetReplyTarget(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const replyToHandle = studioHandleNormalize(
+      legacy.in_reply_to_screen_name || tweet && tweet.in_reply_to_screen_name || ""
+    );
+    const parentId = String(
+      legacy.in_reply_to_status_id_str || tweet && tweet.in_reply_to_status_id_str || tweet && tweet.in_reply_to_status_id || ""
+    ).trim();
+    return {
+      replyToHandle: studioHandleValid(replyToHandle) ? replyToHandle : "",
+      parentId: /^\d{1,30}$/.test(parentId) ? parentId : ""
+    };
+  }
+
+  function statsCommentFromTweet(tweet, handle, videos) {
+    const mine = studioHandleKey(handle);
+    if (!mine || !tweet || typeof tweet !== "object") return null;
+    const node = unwrapTweet(tweet) || tweet;
+    const id = String(node.rest_id || node.id_str || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const author = screenNameOf(node);
+    const target = tweetReplyTarget(node);
+    const ownIds = new Set(studioVideosForHandle(videos, mine).map((video) => String(video && video.id || "")));
+    const directed = studioHandlesMatch(target.replyToHandle, mine) || (target.parentId && ownIds.has(target.parentId));
+    if (!target.replyToHandle && !target.parentId) return null;
+    if (!directed) return null;
+    if (studioHandlesMatch(author, mine) && !target.parentId && !studioHandlesMatch(target.replyToHandle, mine)) return null;
+    const legacy = node.legacy || {};
+    const text = String(legacy.full_text || node.full_text || "").replace(/\s+/g, " ").trim();
+    const likes = legacy.favorite_count != null ? String(legacy.favorite_count) : "";
+    const posted = tweetPostedAt(node);
+    const when = studioWhen(posted);
+    return leanStatsComment({
+      id,
+      handle: author,
+      name: displayNameOf(node) || author,
+      text: text || (tweetMedia(node).length ? "(media reply)" : ""),
+      timeText: when.label,
+      likes,
+      parentId: target.parentId,
+      parentHandle: target.replyToHandle || (target.parentId && ownIds.has(target.parentId) ? mine : ""),
+      replyToHandle: target.replyToHandle,
+      seenAt: posted || Date.now()
+    });
+  }
+
+  function statsCommentsFromTimeline(body, handle, videos) {
+    const comments = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (unwrapTweet(packed.result) || packed.result);
+      if (tweet) {
+        const row = statsCommentFromTweet(tweet, handle, videos);
+        if (row && !seen.has(row.id) && statsCommentBelongsToStudio(row, handle, videos)) {
+          seen.add(row.id);
+          comments.push(row);
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return comments;
+  }
+
+  function statsCommentsMergeFetched(local, fetched, handle, videos) {
+    const mine = studioHandleKey(handle);
+    const keptLocal = statsCommentsForStudio(local, mine, videos);
+    const keptFetched = statsCommentsForStudio(fetched, mine, videos);
+    return mergeStatsComments(keptFetched, keptLocal);
   }
 
   function studioCanDelete(video, handle) {
@@ -3161,8 +3360,40 @@
       if (parsed && parsed.handle && parsed.handle !== "i") got = String(parsed.handle).toLowerCase();
     }
     if (!got || got !== want) return null;
-    const views = item.views == null || item.views === "" ? null : Number(item.views);
-    const likes = item.likes == null || item.likes === "" ? null : Number(item.likes);
+    const parseCount = (value) => {
+      if (value == null || value === "") return null;
+      if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.round(value);
+      const text = String(value).replace(/,/g, "").trim();
+      if (/^\d+$/.test(text)) {
+        const n = Number(text);
+        return Number.isSafeInteger(n) ? n : null;
+      }
+      const compact = text.match(/(\d+(?:\.\d+)?)\s*([KMB])?\b/i);
+      if (!compact) return null;
+      const mult = { k: 1e3, m: 1e6, b: 1e9 }[(compact[2] || "").toLowerCase()] || 1;
+      const n = Math.round(parseFloat(compact[1]) * mult);
+      return Number.isSafeInteger(n) && n >= 0 ? n : null;
+    };
+    const views = parseCount(item.views != null ? item.views : (item.viewCount != null ? item.viewCount : item.view_count));
+    const likes = parseCount(item.likes);
+    let time = 0;
+    const stamps = [item.datetime, item.created_at, item.createdAt];
+    for (let i = 0; i < stamps.length; i++) {
+      const parsed = Date.parse(String(stamps[i] || ""));
+      if (Number.isFinite(parsed) && parsed > 0) { time = parsed; break; }
+    }
+    if (!(time > 0)) {
+      try {
+        const n = BigInt(id);
+        if (n > 0n) time = Number((n >> 22n) + 1288834974657n);
+      } catch { time = 0; }
+    }
+    let date = item.timeText || "";
+    if (time > 0) {
+      const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const stamped = new Date(time);
+      date = months[stamped.getUTCMonth()] + " " + stamped.getUTCDate() + ", " + stamped.getUTCFullYear();
+    }
     return {
       id: id,
       url: item.url || ("https://x.com/" + (got || "i") + "/status/" + id),
@@ -3172,10 +3403,10 @@
       poster: item.poster || "",
       avatar: item.avatar || "",
       duration: item.duration || "",
-      date: item.timeText || "",
-      time: Date.parse(item.datetime || "") || 0,
-      views: Number.isFinite(views) ? views : null,
-      likes: Number.isFinite(likes) ? likes : null,
+      date: date,
+      time: time,
+      views: views,
+      likes: likes,
       reposts: null,
       replies: null,
       quotes: null,
@@ -3578,6 +3809,7 @@
   let statsCommentFilter = "all";
   let statsCommentsScanQueued = false;
   let statsCommentsSig = "";
+  let studioCommentsLoading = false;
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
@@ -4498,7 +4730,15 @@
       retweet: '[data-testid="retweet"], [data-testid="unretweet"]',
       views: 'a[href*="/analytics"]'
     };
-    return $(legacy[kind] || "", article) || $('[data-engagement-action="' + (kind === "views" ? "generic" : kind) + '"]', article);
+    const found = $(legacy[kind] || "", article) || $('[data-engagement-action="' + (kind === "views" ? "generic" : kind) + '"]', article);
+    if (found) return found;
+    if (kind !== "views" || !article) return null;
+    const labeled = $$("[aria-label]", article).find((node) => /\bviews?\b/i.test(node.getAttribute("aria-label") || ""));
+    if (labeled) return labeled;
+    return $$("a, span, div", article).find((node) => {
+      if (node.childElementCount > 3) return false;
+      return /\b\d[\d,.]*\s*[KMB]?\s+views?\b/i.test(String(node.textContent || "").replace(/\s+/g, " ").trim());
+    }) || null;
   }
 
   function permalinkOf(article) {
@@ -4536,7 +4776,7 @@
     let timeText = "", datetime = "";
     if (link.timeEl) {
       timeText = link.timeEl.textContent.trim();
-      datetime = link.timeEl.getAttribute("datetime") || "";
+      datetime = link.timeEl.getAttribute("datetime") || link.timeEl.getAttribute("title") || "";
     }
 
     // Caption: this post's own text; fall back to a quoted post's text.
@@ -8134,14 +8374,16 @@
       "aria-label": "Comments"
     }, [
       head,
-      el("p", { class: "xvt-studio-note", text: "Replies X already loaded, with a direct link to each comment." })
+      el("p", { class: "xvt-studio-note", text: "Recent replies to this account, with a direct link to each comment." })
     ]);
     if (!visible.length) {
       section.append(el("p", {
         class: "xvt-studio-note xvt-studio-comments-empty",
-        text: ownComments.length && statsCommentFilter !== "all"
-          ? "No comments captured for this video yet."
-          : "No comments captured yet. Open one of your videos so X can load its replies."
+        text: studioCommentsLoading
+          ? "Loading recent replies…"
+          : (ownComments.length && statsCommentFilter !== "all"
+            ? "No comments captured for this video yet."
+            : "No comments captured yet.")
       }));
       return section;
     }
@@ -11386,18 +11628,17 @@
       studioMetric("Engagement rate", formatStudioRate(summary.engagementRate)),
       studioMetric("Followers", formatStudioCount(summary.followers))
     ]);
-    const timeline = studioTimeline(studioVideos);
+    const chartPlan = studioChartPlan(studioVideos, 24);
     let chart;
-    if (!timeline.length) {
+    if (chartPlan.empty) {
       chart = el("p", { class: "xvt-studio-note", text: "Not available" });
     } else {
-      const max = Math.max.apply(null, timeline.map((video) => video.views).concat([1]));
-      chart = el("div", { class: "xvt-studio-chart", "aria-label": "Views over time by post date" }, timeline.slice(0, 24).map((video) => {
-        const bar = el("div", { class: "xvt-studio-bar", title: (video.date || "Post") + ", " + formatStudioCount(video.views) + " views" });
-        bar.style.height = Math.max(4, Math.round((video.views / max) * 100)) + "%";
+      chart = el("div", { class: "xvt-studio-chart", "aria-label": "Views over time by post date" }, chartPlan.bars.map((barPlan) => {
+        const bar = el("div", { class: "xvt-studio-bar", title: barPlan.title });
+        bar.style.height = barPlan.height + "%";
         return el("div", { class: "xvt-studio-bar-col" }, [
-          bar,
-          el("span", { class: "xvt-studio-bar-label", text: video.date ? video.date.split(",")[0] : "" })
+          el("div", { class: "xvt-studio-bar-track" }, [bar]),
+          el("span", { class: "xvt-studio-bar-label", text: barPlan.label })
         ]);
       }));
     }
@@ -11575,6 +11816,52 @@
       studioError = "Could not load posts from X.";
     } else studioStatus = "empty";
     renderCreatorStudio();
+    await loadStudioComments(token);
+  }
+
+  async function loadStudioComments(token) {
+    const handle = studioHandleNormalize(studioHandle);
+    const plan = statsCommentSearchPlan(handle);
+    if (!plan) return;
+    studioCommentsLoading = true;
+    refreshStudioComments();
+    const incoming = [];
+    const take = (body) => {
+      for (const row of statsCommentsFromTimeline(body, handle, studioVideos)) incoming.push(row);
+    };
+    let search = null;
+    try { search = await gqlTimeline("SearchTimeline", plan); } catch { search = null; }
+    if (token !== studioToken) {
+      studioCommentsLoading = false;
+      return;
+    }
+    if (search && search.httpStatus >= 200 && search.httpStatus < 300) take(search.body);
+    if (!incoming.length) {
+      const replied = studioVideos.filter((video) => video && Number(video.replies) > 0).slice(0, 5);
+      for (const video of replied) {
+        if (token !== studioToken) {
+          studioCommentsLoading = false;
+          return;
+        }
+        const convPlan = statsCommentConversationPlan(video.id);
+        if (!convPlan) continue;
+        let conv = null;
+        try { conv = await gqlTimeline("SearchTimeline", convPlan); } catch { conv = null; }
+        if (conv && conv.httpStatus >= 200 && conv.httpStatus < 300) take(conv.body);
+      }
+    }
+    if (token !== studioToken) {
+      studioCommentsLoading = false;
+      return;
+    }
+    if (incoming.length) {
+      const merged = statsCommentsMergeFetched(statsComments, incoming, handle, studioVideos);
+      statsComments = mergeStatsComments([], merged);
+      statsCommentsSig = statsComments.map((row) => row.id + ":" + (row.likes || "") + ":" + (row.text || "")).join(",");
+      persistStatsComments();
+    }
+    studioCommentsLoading = false;
+    refreshStudioComments();
   }
 
   function openCreatorStudio() {
