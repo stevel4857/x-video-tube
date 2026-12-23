@@ -115,6 +115,8 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. The Android app shows its own app version."
             echo
+            echo "Creator Studio now loads videos on the rebuilt X web app, retrying GraphQL feature flags and falling back through UserTweets, UserOriginalsTimeline, and SearchTimeline. Watch, Read, and Mosaic scan both classic tweet articles and the new X markup, including m.x.com permalinks, and GraphQL calls fall back to api.x.com when the legacy host fails."
+            echo
             echo "Mosaic is a new mode in the top-left Watch | Read | Mosaic switcher. Browse photo posts X has already loaded as a responsive masonry wall, save images into local collections with Pin to Mosaic, and switch between Live and Pinned views. The collapsible menu toggle (Hide / Menus) is now available on all screen sizes — phone, tablet, and desktop. Stats view now includes a Comments list with direct links to each comment on X. Creator Studio now auto-detects your signed-in X handle on mobile/Android and includes a Change @handle button (and Auto-detect on the error screen)."
             echo
             echo "Read mode titles, post bodies, and quotes now use a clean sans-serif font stack. Phone screens, including Android, now start with collapsible menus: tap Menus to slide search, filters, and navigation down, and Hide to slide them back up."
