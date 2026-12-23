@@ -3260,6 +3260,226 @@
     const snap = snapshotReadPost(post) || { replies: 0, reposts: 0, likes: 0 };
     return formatQuietCount(snap.replies) + " replies · " + formatQuietCount(snap.reposts) + " reposts · " + formatQuietCount(snap.likes) + " likes";
   }
+
+  function readArticleClickOpensDetail(info) {
+    const state = info && typeof info === "object" ? info : {};
+    if (state.fromRepliesButton) return true;
+    if (state.selecting) return false;
+    if (state.interactive) return false;
+    return true;
+  }
+
+  function readDetailEscapeAction(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (next.lightbox || next.pinMenu || next.saveMenu || next.helpOpen || next.folderMenu) return "keep";
+    if (next.detailOpen) return "back-to-read";
+    return "none";
+  }
+
+  function readDetailBackState(scrollTop) {
+    return { scrollTop: Math.max(0, Number(scrollTop) || 0) };
+  }
+
+  function readRepliesCopy(kind) {
+    if (kind === "loading") return { title: "Loading replies…", sub: "Fetching comments for this post." };
+    if (kind === "empty") return { title: "No replies yet", sub: "When people reply to this post, they will show up here." };
+    if (kind === "error") return { title: "Replies couldn't be loaded", sub: "Open on X to see the conversation." };
+    return { title: "Replies", sub: "" };
+  }
+
+  function snapshotReadReply(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const handle = clipRead(raw.handle, 40);
+    const cleanHandle = String(handle || "").replace(/^@+/, "");
+    return {
+      id: id,
+      url: clipRead(raw.url, 300) || (cleanHandle ? "https://x.com/" + cleanHandle + "/status/" + id : "https://x.com/i/status/" + id),
+      handle: handle ? (handle.charAt(0) === "@" ? handle : "@" + handle) : "",
+      name: clipRead(raw.name, 80),
+      avatar: String(raw.avatar || "").trim().slice(0, 500),
+      timeText: clipRead(raw.timeText, 40),
+      text: preservePostText(raw.text).slice(0, 4000),
+      likes: Math.max(0, Number(raw.likes) || 0),
+      replies: Math.max(0, Number(raw.replies) || 0)
+    };
+  }
+
+  function readTweetNode(result) {
+    let node = result;
+    for (let i = 0; i < 5 && node && typeof node === "object"; i++) {
+      if (node.rest_id || node.id_str) {
+        if (node.tweet && typeof node.tweet === "object" && (node.tweet.rest_id || node.tweet.id_str) && node.__typename === "TweetWithVisibilityResults") {
+          node = node.tweet;
+          continue;
+        }
+        return node;
+      }
+      if (node.result && typeof node.result === "object") {
+        node = node.result;
+        continue;
+      }
+      if (node.tweet && typeof node.tweet === "object") {
+        node = node.tweet;
+        continue;
+      }
+      break;
+    }
+    return node && typeof node === "object" && (node.rest_id || node.id_str) ? node : null;
+  }
+
+  function readTweetText(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const details = tweet && tweet.details || {};
+    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
+    return preservePostText(
+      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || ""
+    );
+  }
+
+  function readTweetHandle(tweet) {
+    const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = core && core.legacy;
+    const nested = core && core.core;
+    const user = tweet && tweet.user;
+    return String((legacy && legacy.screen_name) || (nested && nested.screen_name) || (user && (user.screen_name || user.screenName)) || "").replace(/^@+/, "");
+  }
+
+  function readTweetName(tweet) {
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = user && user.legacy;
+    const nested = user && user.core;
+    const v11 = tweet && tweet.user;
+    return clipRead((nested && nested.name) || (legacy && legacy.name) || (v11 && v11.name) || "", 80);
+  }
+
+  function readTweetAvatar(tweet) {
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = user && user.legacy;
+    const nested = user && user.avatar;
+    const v11 = tweet && tweet.user;
+    return String(
+      (legacy && (legacy.profile_image_url_https || legacy.profile_image_url))
+      || (nested && nested.image_url)
+      || (v11 && (v11.profile_image_url_https || v11.profile_image_url))
+      || ""
+    ).trim().slice(0, 500);
+  }
+
+  function readTweetParentId(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    return String(
+      legacy.in_reply_to_status_id_str
+      || tweet && tweet.in_reply_to_status_id_str
+      || tweet && tweet.in_reply_to_status_id
+      || ""
+    ).trim();
+  }
+
+  function readTweetConversationId(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    return String(legacy.conversation_id_str || tweet && tweet.conversation_id_str || "").trim();
+  }
+
+  function readReplyTimeText(raw) {
+    const text = clipRead(raw, 40);
+    const ms = Date.parse(raw);
+    if (!Number.isFinite(ms)) return text;
+    const delta = Date.now() - ms;
+    if (delta < 60000) return "now";
+    if (delta < 3600000) return Math.floor(delta / 60000) + "m";
+    if (delta < 86400000) return Math.floor(delta / 3600000) + "h";
+    if (delta < 86400000 * 7) return Math.floor(delta / 86400000) + "d";
+    try { return new Date(ms).toLocaleDateString(); } catch { return text; }
+  }
+
+  function snapshotReadReplyFromTweet(tweet) {
+    const node = readTweetNode(tweet) || tweet;
+    if (!node || typeof node !== "object") return null;
+    const id = String(node.rest_id || node.id_str || "").trim();
+    const handle = readTweetHandle(node);
+    const legacy = node.legacy || {};
+    const likes = legacy.favorite_count != null ? legacy.favorite_count : (node.favorite_count || 0);
+    const replies = legacy.reply_count != null ? legacy.reply_count : (node.reply_count || 0);
+    return snapshotReadReply({
+      id: id,
+      handle: handle,
+      name: readTweetName(node) || handle,
+      avatar: readTweetAvatar(node),
+      timeText: readReplyTimeText(legacy.created_at || node.created_at || ""),
+      text: readTweetText(node),
+      likes: likes,
+      replies: replies
+    });
+  }
+
+  function readDetailCursor(body) {
+    const found = [];
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const kind = String(node.cursorType || node.cursor_type || "").replace(/[_-]+/g, "").toLowerCase();
+      const entry = String(node.entryId || "").toLowerCase();
+      const value = typeof node.value === "string" ? node.value : (typeof node.cursorValue === "string" ? node.cursorValue : "");
+      if (value && (kind === "bottom" || kind === "showmore" || entry.indexOf("cursor-bottom") === 0 || entry.indexOf("cursor-showmore") === 0)) {
+        found.push({ kind: kind || (entry.indexOf("cursor-bottom") === 0 ? "bottom" : "showmore"), value: value });
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push(node[keys[i]]);
+    }
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === "bottom") return found[i].value;
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].value) return found[i].value;
+    return "";
+  }
+
+  function readRepliesFromTweetDetail(body, focalId) {
+    const focal = String(focalId || "").trim();
+    const replies = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    const takeTweet = (tweet) => {
+      const node = readTweetNode(tweet) || tweet;
+      if (!node || typeof node !== "object") return;
+      const id = String(node.rest_id || node.id_str || "").trim();
+      if (!/^\d{1,30}$/.test(id) || id === focal || seen.has(id)) return;
+      const parentId = readTweetParentId(node);
+      const conversationId = readTweetConversationId(node);
+      if (focal && parentId !== focal && conversationId !== focal) return;
+      const snap = snapshotReadReplyFromTweet(node);
+      if (!snap) return;
+      seen.add(id);
+      replies.push(snap);
+    };
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (readTweetNode(packed.result) || packed.result);
+      if (tweet) takeTweet(tweet);
+      else if ((node.rest_id || node.id_str) && (node.legacy || node.full_text || node.text)) takeTweet(node);
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return { replies: replies, cursor: readDetailCursor(body) };
+  }
   /* READ_MODE_END */
 
   /* MOSAIC_MODE_START */
@@ -3944,7 +4164,7 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
+  let readList, readDetail, readBackBar, readNavBar, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
   let readItems = new Map();
@@ -3961,6 +4181,15 @@
   let readFocusId = "";
   let readFocusPost = null;
   let readFocusScroll = false;
+  let readDetailId = "";
+  let readDetailPost = null;
+  let readListScroll = 0;
+  let readListScrollSaved = false;
+  let readReplies = [];
+  let readRepliesCursor = "";
+  let readRepliesLoading = false;
+  let readRepliesError = "";
+  let readRepliesToken = 0;
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
@@ -4610,6 +4839,19 @@
     mosaicBackBar = el("div", {
       class: "xvt-mosaic-back", id: "xvt-mosaic-back", hidden: "", "aria-label": "Back to Mosaic"
     }, [mosaicBackBtn]);
+    const readBackBtn = el("button", {
+      class: "xvt-read-back-btn", type: "button", text: "Back to Read",
+      title: "Back to Read", "aria-label": "Back to Read"
+    });
+    readBackBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      backToReadList();
+    });
+    readBackBar = el("div", {
+      class: "xvt-read-back", id: "xvt-read-back", hidden: "", "aria-label": "Back to Read"
+    }, [readBackBtn]);
+    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar]);
+    readDetail = el("div", { class: "xvt-read-detail", id: "xvt-read-detail", hidden: "", "aria-label": "Post and replies" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
       el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
@@ -4618,14 +4860,14 @@
 
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     channelLead = el("div", { class: "xvt-channel-lead", hidden: "", "aria-label": "This channel" });
-    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, mosaicBar, mosaicList, loadMoreStatus]);
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, readDetail, mosaicBar, mosaicList, loadMoreStatus]);
 
     chromeMenusInner = el("div", { class: "xvt-chrome-menus-inner" }, [
       statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection
     ]);
     chromeMenus = el("div", { class: "xvt-chrome-menus", id: "xvt-chrome-menus" }, [chromeMenusInner]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, mosaicBackBar, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, readNavBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -5613,9 +5855,24 @@
     return card;
   }
 
-  function buildReadArticle(post, threadIndex, threadSize) {
+  function readClickIsInteractive(target) {
+    if (!target || !target.closest) return false;
+    return !!target.closest("a, button, input, textarea, select, label, .xvt-text-link, .xvt-read-media, .xvt-read-photo, .xvt-read-open, .xvt-read-action");
+  }
+
+  function readHasTextSelection() {
+    try {
+      const sel = window.getSelection && window.getSelection();
+      return !!(sel && String(sel).trim());
+    } catch {
+      return false;
+    }
+  }
+
+  function buildReadArticle(post, threadIndex, threadSize, opts) {
+    const detail = !!(opts && opts.detail);
     const article = el("article", {
-      class: "xvt-read-article" + (threadSize > 1 ? " xvt-read-thread-item" : "") + (readFocusId && post.id === readFocusId ? " xvt-read-focus" : ""),
+      class: "xvt-read-article" + (threadSize > 1 ? " xvt-read-thread-item" : "") + (readFocusId && post.id === readFocusId ? " xvt-read-focus" : "") + (detail ? " xvt-read-detail-post" : " xvt-read-clickable"),
       "data-xvt-read-id": post.id
     });
     const avatar = el("img", { class: "xvt-read-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -5665,16 +5922,54 @@
       e.preventDefault();
       if (saveItem) bookmarkItem(saveItem, markBtn);
     });
-    const foot = el("footer", { class: "xvt-read-foot" }, [metrics, open, saveBtn, markBtn]);
+    const repliesBtn = el("button", {
+      class: "xvt-read-action xvt-read-replies-btn", type: "button",
+      text: "View replies", title: "View replies", "aria-label": "View replies"
+    });
+    repliesBtn.addEventListener("pointerdown", () => {
+      const wrap = mosaicGridWrap();
+      if (!readDetailId && wrap) {
+        readListScroll = wrap.scrollTop;
+        readListScrollSaved = true;
+      }
+    });
+    repliesBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (readArticleClickOpensDetail({ fromRepliesButton: true })) openReadDetail(post);
+    });
+    const footKids = detail ? [metrics, open, saveBtn, markBtn] : [metrics, repliesBtn, open, saveBtn, markBtn];
+    const foot = el("footer", { class: "xvt-read-foot" }, footKids);
     article.append(foot);
+    if (!detail) {
+      article.addEventListener("pointerdown", () => {
+        const wrap = mosaicGridWrap();
+        if (!readDetailId && wrap) {
+          readListScroll = wrap.scrollTop;
+          readListScrollSaved = true;
+        }
+      });
+      article.addEventListener("click", (e) => {
+        if (!readArticleClickOpensDetail({
+          selecting: readHasTextSelection(),
+          interactive: readClickIsInteractive(e.target)
+        })) return;
+        openReadDetail(post);
+      });
+    }
     return article;
   }
 
   function renderReadList(force) {
     if (!readList) return;
+    if (readDetailId) {
+      renderReadDetail(force);
+      return;
+    }
     if (grid) grid.hidden = true;
     if (mosaicList) mosaicList.hidden = true;
     if (mosaicBar) mosaicBar.hidden = true;
+    if (readDetail) readDetail.hidden = true;
     if (featured) featured.hidden = true;
     if (channelLead) channelLead.hidden = true;
     readList.hidden = false;
@@ -5706,6 +6001,248 @@
     applyViewChrome();
     syncReadActions();
     applyReadFocus();
+  }
+
+  function currentReadDetailPost() {
+    if (readDetailPost && readDetailPost.id === readDetailId) return readDetailPost;
+    const live = readItems.get(readDetailId);
+    if (live) return snapshotReadPost(live) || live;
+    if (readFocusPost && readFocusPost.id === readDetailId) return readFocusPost;
+    return currentReadPosts().find((post) => post && post.id === readDetailId) || null;
+  }
+
+  function buildReadReply(reply) {
+    const row = snapshotReadReply(reply);
+    if (!row) return null;
+    const item = el("article", { class: "xvt-read-reply", "data-xvt-reply-id": row.id });
+    const avatar = el("img", { class: "xvt-read-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    if (row.avatar) avatar.src = row.avatar;
+    else avatar.hidden = true;
+    const name = el("div", { class: "xvt-read-name", text: row.name || row.handle || "Reply" });
+    const meta = el("div", { class: "xvt-read-meta", text: [row.handle, row.timeText].filter(Boolean).join(" · ") });
+    item.append(el("header", { class: "xvt-read-head" }, [avatar, el("div", { class: "xvt-read-who" }, [name, meta])]));
+    if (row.text) item.append(el("div", { class: "xvt-read-reply-text", text: row.text }));
+    const bits = [];
+    if (row.replies) bits.push(formatQuietCount(row.replies) + " replies");
+    if (row.likes) bits.push(formatQuietCount(row.likes) + " likes");
+    const open = el("a", {
+      class: "xvt-read-open", href: row.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    bindOpenOnXLink(open, row.url);
+    item.append(el("footer", { class: "xvt-read-foot" }, [
+      bits.length ? el("div", { class: "xvt-read-metrics", text: bits.join(" · ") }) : null,
+      open
+    ]));
+    return item;
+  }
+
+  function renderReadReplies() {
+    const wrap = el("section", { class: "xvt-read-replies", "aria-label": "Replies" });
+    const count = readReplies.length;
+    wrap.append(el("h3", { class: "xvt-read-replies-title", text: count ? "Replies (" + count + ")" : "Replies" }));
+    if (readRepliesLoading && !count) {
+      const copy = readRepliesCopy("loading");
+      wrap.append(el("div", { class: "xvt-read-replies-status", text: copy.title }));
+      wrap.append(el("div", { class: "xvt-read-replies-sub", text: copy.sub }));
+      return wrap;
+    }
+    if (readRepliesError && !count) {
+      const copy = readRepliesCopy("error");
+      wrap.append(el("div", { class: "xvt-read-replies-status", text: copy.title }));
+      wrap.append(el("div", { class: "xvt-read-replies-sub", text: copy.sub }));
+      const post = currentReadDetailPost();
+      const url = post && (post.url || ("https://x.com/i/status/" + post.id));
+      if (url) {
+        const open = el("a", {
+          class: "xvt-read-open", href: url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+        });
+        bindOpenOnXLink(open, url);
+        wrap.append(open);
+      }
+      return wrap;
+    }
+    if (!count) {
+      const copy = readRepliesCopy("empty");
+      wrap.append(el("div", { class: "xvt-read-replies-status", text: copy.title }));
+      wrap.append(el("div", { class: "xvt-read-replies-sub", text: copy.sub }));
+      return wrap;
+    }
+    for (const reply of readReplies) {
+      const node = buildReadReply(reply);
+      if (node) wrap.append(node);
+    }
+    if (readRepliesCursor) {
+      const more = el("button", {
+        class: "xvt-btn xvt-read-replies-more", type: "button",
+        text: readRepliesLoading ? "Loading replies…" : "Load more",
+        title: "Load more replies"
+      });
+      more.disabled = !!readRepliesLoading;
+      more.addEventListener("click", (e) => {
+        e.preventDefault();
+        loadReadReplies(false);
+      });
+      wrap.append(more);
+    }
+    return wrap;
+  }
+
+  function renderReadDetail(force) {
+    if (!readDetail) return;
+    if (grid) grid.hidden = true;
+    if (readList) readList.hidden = true;
+    if (mosaicList) mosaicList.hidden = true;
+    if (mosaicBar) mosaicBar.hidden = true;
+    if (featured) featured.hidden = true;
+    if (channelLead) channelLead.hidden = true;
+    if (emptyMsg) emptyMsg.hidden = true;
+    readDetail.hidden = false;
+    const post = currentReadDetailPost();
+    if (!post) {
+      readDetail.replaceChildren(el("div", { class: "xvt-read-replies-status", text: "This post isn't available in Read right now." }));
+      applyViewChrome();
+      return;
+    }
+    readDetailPost = snapshotReadPost(post) || post;
+    const sig = [
+      readDetailPost.id,
+      Array.from(readMediaOpen).sort().join(","),
+      readReplies.map((row) => row.id).join(","),
+      readRepliesLoading ? "1" : "0",
+      readRepliesError || "",
+      readRepliesCursor || ""
+    ].join("##");
+    if (!force && readDetail.dataset.sig === sig) {
+      applyViewChrome();
+      syncReadActions();
+      return;
+    }
+    readDetail.dataset.sig = sig;
+    readDetail.replaceChildren();
+    readDetail.append(buildReadArticle(readDetailPost, 0, 1, { detail: true }));
+    readDetail.append(renderReadReplies());
+    applyViewChrome();
+    syncReadActions();
+  }
+
+  function mergeReadReplies(existing, incoming) {
+    const out = [];
+    const seen = new Set();
+    for (const row of [].concat(existing || [], incoming || [])) {
+      const snap = snapshotReadReply(row);
+      if (!snap || seen.has(snap.id)) continue;
+      seen.add(snap.id);
+      out.push(snap);
+    }
+    return out;
+  }
+
+  async function loadReadReplies(reset) {
+    const id = readDetailId;
+    if (!id) return;
+    const token = ++readRepliesToken;
+    if (reset) {
+      readReplies = [];
+      readRepliesCursor = "";
+      readRepliesError = "";
+    }
+    readRepliesLoading = true;
+    renderReadDetail(true);
+    const plan = statsCommentTweetDetailPlan(id);
+    if (plan && readRepliesCursor) plan.cursor = readRepliesCursor;
+    let parsed = { replies: [], cursor: "" };
+    let failed = false;
+    if (plan) {
+      let detail = null;
+      try { detail = await gqlTimeline("TweetDetail", plan); } catch { detail = null; }
+      if (token !== readRepliesToken) return;
+      if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300) {
+        parsed = readRepliesFromTweetDetail(detail.body, id);
+      } else {
+        failed = true;
+      }
+    } else {
+      failed = true;
+    }
+    if (!parsed.replies.length && !readRepliesCursor) {
+      const conv = statsCommentConversationPlan(id);
+      if (conv) {
+        for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+          let search = null;
+          try { search = await gqlTimeline(op, conv); } catch { search = null; }
+          if (token !== readRepliesToken) return;
+          if (search && search.httpStatus >= 200 && search.httpStatus < 300) {
+            const next = readRepliesFromTweetDetail(search.body, id);
+            if (next.replies.length) {
+              parsed = next;
+              failed = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (token !== readRepliesToken) return;
+    readReplies = mergeReadReplies(reset ? [] : readReplies, parsed.replies);
+    readRepliesCursor = parsed.cursor && parsed.cursor !== readRepliesCursor ? parsed.cursor : "";
+    readRepliesError = failed && !readReplies.length ? "error" : "";
+    readRepliesLoading = false;
+    renderReadDetail(true);
+  }
+
+  function openReadDetail(post) {
+    const snap = snapshotReadPost(post) || post;
+    if (!snap || !snap.id) return;
+    const wrap = mosaicGridWrap();
+    if (!readDetailId && wrap && !readListScrollSaved) {
+      readListScroll = wrap.scrollTop;
+      readListScrollSaved = true;
+    }
+    readDetailId = snap.id;
+    readDetailPost = snap;
+    readFocusId = snap.id;
+    if (viewMode !== "read") setViewMode("read", true, { keepReturn: !!mosaicReturn });
+    else renderReadDetail(true);
+    if (wrap) wrap.scrollTop = 0;
+    loadReadReplies(true);
+  }
+
+  function backToReadList() {
+    const saved = readDetailBackState(readListScroll);
+    readDetailId = "";
+    readDetailPost = null;
+    readReplies = [];
+    readRepliesCursor = "";
+    readRepliesLoading = false;
+    readRepliesError = "";
+    readRepliesToken++;
+    if (readDetail) {
+      readDetail.hidden = true;
+      readDetail.replaceChildren();
+      readDetail.dataset.sig = "";
+    }
+    readListScrollSaved = false;
+    renderReadList(true);
+    const wrap = mosaicGridWrap();
+    if (wrap) {
+      wrap.scrollTop = saved.scrollTop;
+      requestAnimationFrame(() => { wrap.scrollTop = saved.scrollTop; });
+    }
+  }
+
+  function clearReadDetail() {
+    readDetailId = "";
+    readDetailPost = null;
+    readReplies = [];
+    readRepliesCursor = "";
+    readRepliesLoading = false;
+    readRepliesError = "";
+    readRepliesToken++;
+    if (readDetail) {
+      readDetail.hidden = true;
+      readDetail.replaceChildren();
+    }
+    if (readBackBar) readBackBar.hidden = true;
   }
 
   function currentMosaicCards() {
@@ -5830,6 +6367,7 @@
     wrap.scrollTop = y;
     requestAnimationFrame(() => { wrap.scrollTop = y; });
     setTimeout(() => { wrap.scrollTop = y; }, 60);
+    setTimeout(() => { wrap.scrollTop = y; }, 180);
   }
 
   function applyReadFocus() {
@@ -5864,10 +6402,12 @@
     if (readFocusId) readMediaOpen.add(readFocusId);
     setViewMode("read", true, { keepReturn: true });
     applyReadFocus();
+    if (readFocusPost) openReadDetail(readFocusPost);
   }
 
   function backToMosaic() {
     const saved = mosaicReturn ? mosaicReturnState(mosaicReturn.pane, mosaicReturn.collection, mosaicReturn.scrollTop) : mosaicReturnState(mosaicPane, mosaicCollection, 0);
+    clearReadDetail();
     clearMosaicReadReturn();
     mosaicPane = saved.pane;
     mosaicCollection = saved.collection;
@@ -6052,7 +6592,9 @@
     if (!mosaicList) return;
     if (grid) grid.hidden = true;
     if (readList) readList.hidden = true;
+    if (readDetail) readDetail.hidden = true;
     if (mosaicBackBar) mosaicBackBar.hidden = true;
+    if (readBackBar) readBackBar.hidden = true;
     if (featured) featured.hidden = true;
     if (channelLead) channelLead.hidden = true;
     mosaicList.hidden = false;
@@ -6079,9 +6621,14 @@
   }
 
   function syncReadActions() {
-    if (!readList) return;
+    if (!readList && !readDetail) return;
     const map = articleByIdMap();
-    for (const article of readList.querySelectorAll(".xvt-read-article")) {
+    const roots = [readList, readDetail].filter(Boolean);
+    const articles = [];
+    for (const root of roots) {
+      for (const article of root.querySelectorAll(".xvt-read-article")) articles.push(article);
+    }
+    for (const article of articles) {
       const id = article.getAttribute("data-xvt-read-id");
       const saveBtn = article.querySelector(".xvt-card-save");
       if (saveBtn) {
@@ -6129,10 +6676,13 @@
         : read ? "Scrolls X's feed underneath to collect more posts" : "Scrolls X's feed underneath to collect more videos";
     }
     if (grid) grid.hidden = posts;
-    if (readList) readList.hidden = !read;
+    if (readList) readList.hidden = !read || !!readDetailId;
+    if (readDetail) readDetail.hidden = !(read && readDetailId);
     if (mosaicList) mosaicList.hidden = !mosaic;
     if (mosaicBar) mosaicBar.hidden = !mosaic;
     if (mosaicBackBar) mosaicBackBar.hidden = !(read && mosaicReturn);
+    if (readBackBar) readBackBar.hidden = !(read && readDetailId);
+    if (readNavBar) readNavBar.hidden = !(read && (mosaicReturn || readDetailId));
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
@@ -6148,7 +6698,10 @@
   function setViewMode(next, persistSession = true, opts) {
     const modeName = normalizeViewMode(next);
     const keepReturn = !!(opts && opts.keepReturn);
-    if (!keepReturn) clearMosaicReadReturn();
+    if (!keepReturn) {
+      clearMosaicReadReturn();
+      clearReadDetail();
+    }
     if (viewMode === modeName) {
       applyViewChrome();
       if (viewMode === "read") renderReadList(true);
@@ -6165,9 +6718,11 @@
     else if (viewMode === "mosaic") renderMosaic(true);
     else {
       if (readList) readList.hidden = true;
+      if (readDetail) readDetail.hidden = true;
       if (mosaicList) mosaicList.hidden = true;
       if (mosaicBar) mosaicBar.hidden = true;
       if (mosaicBackBar) mosaicBackBar.hidden = true;
+      if (readBackBar) readBackBar.hidden = true;
       if (grid) grid.hidden = false;
       renderGrid();
     }
@@ -8264,7 +8819,7 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Mosaic is a photo wall: click an image to read the post, or use the magnifying glass for a full-size view. Pin to Mosaic saves collections. Your choice is remembered for this session." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Click a post or View replies to open it with comments in the app. Mosaic is a photo wall: click an image to read the post and its replies, or use the magnifying glass for a full-size view. Pin to Mosaic saves collections. Your choice is remembered for this session." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room. On a phone, menus start hidden." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
@@ -12715,6 +13270,10 @@
   // Auto-harvest a little when the user reaches the bottom of the grid.
   function onGridScroll(e) {
     const w = e.target;
+    if (w && viewMode === "read" && !readDetailId) {
+      readListScroll = w.scrollTop;
+      readListScrollSaved = true;
+    }
     if (!w || harvesting || !enabled || mode !== "grid") return;
     if (xFolderView) {
       if (bookmarkCursor && w.scrollTop + w.clientHeight >= w.scrollHeight - 240) continueBookmarkPages();
@@ -13114,6 +13673,19 @@
         e.preventDefault();
         e.stopPropagation();
         closeHelp();
+        return;
+      }
+      if (e.key === "Escape" && readDetailEscapeAction({
+        lightbox: !!mosaicLightbox,
+        pinMenu: !!mosaicPinMenu,
+        saveMenu: !!(saveMenu && !saveMenu.hidden),
+        helpOpen: !!helpOpen,
+        folderMenu: !!(folderMenu && !folderMenu.hidden),
+        detailOpen: !!readDetailId
+      }) === "back-to-read") {
+        e.preventDefault();
+        e.stopPropagation();
+        backToReadList();
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {

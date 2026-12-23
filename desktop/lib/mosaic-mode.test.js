@@ -164,7 +164,9 @@ test("Back to Mosaic restores Live or Pinned pane, collection, and scroll", () =
   assert.match(content, /restoreMosaicScroll\(saved\.scrollTop\)/);
   assert.match(content, /mosaicPane = saved\.pane/);
   assert.match(content, /mosaicCollection = saved\.collection/);
-  assert.match(content, /if \(!keepReturn\) clearMosaicReadReturn\(\)/);
+  assert.match(content, /clearMosaicReadReturn\(\)/);
+  assert.match(content, /openReadDetail\(readFocusPost\)/);
+  assert.match(content, /text: "Back to Read"/);
   assert.match(css, /\.xvt-mosaic-back-btn/);
   assert.match(css, /\.xvt-read-focus/);
 });

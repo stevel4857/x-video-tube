@@ -2114,6 +2114,8 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   box-sizing: border-box;
 }
 .xvt-read-list[hidden],
+.xvt-read-detail[hidden],
+.xvt-read-back[hidden],
 .xvt-mosaic-wall[hidden],
 .xvt-mosaic-bar[hidden],
 .xvt-mosaic-back[hidden],
@@ -2133,12 +2135,73 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   border-radius: 8px;
   background: rgba(138, 180, 248, 0.08);
 }
-.xvt-mosaic-back {
+.xvt-read-article.xvt-read-clickable { cursor: pointer; }
+.xvt-read-detail {
+  width: min(42rem, 100%);
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 8px 0 48px;
+  box-sizing: border-box;
+}
+.xvt-read-back-btn,
+.xvt-read-replies-more {
+  appearance: none;
+  border: 0;
+  cursor: pointer;
+  background: #f1f1f1;
+  color: #0f0f0f;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+}
+.xvt-read-replies {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.xvt-read-replies-title {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
+.xvt-read-replies-status {
+  font-size: 15px;
+  font-weight: 700;
+}
+.xvt-read-replies-sub {
+  color: var(--xvt-muted);
+  font-size: 13px;
+  margin: 4px 0 12px;
+}
+.xvt-read-reply {
+  padding: 16px 0;
+  border-top: 1px solid var(--xvt-border);
+}
+.xvt-read-reply-text {
+  font-size: 16px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+.xvt-read-replies-more { margin-top: 12px; }
+.xvt-read-nav {
   flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   width: 100%;
   padding: 8px max(16px, calc((100% - 42rem) / 2)) 4px;
   background: var(--xvt-bg);
   box-sizing: border-box;
+}
+.xvt-read-nav[hidden] { display: none !important; }
+.xvt-mosaic-back,
+.xvt-read-back {
+  flex: 0 0 auto;
+  padding: 0;
+  background: transparent;
 }
 .xvt-mosaic-back .xvt-mosaic-back-btn {
   display: inline-flex;
@@ -2544,7 +2607,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-read-article { padding: 22px 0 18px; }
   .xvt-read-body, .xvt-read-quote-text { font-size: 18px; }
   .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
-  .xvt-mosaic-back { padding-left: 12px; padding-right: 12px; }
+  .xvt-read-nav { padding-left: 12px; padding-right: 12px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .xvt-topbar { padding-top: 4px; padding-bottom: 4px; min-height: 0; }
