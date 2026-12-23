@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle, statusFromHref, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem, studioVideoMatchesHandle, studioVideosForHandle };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioChartPlan, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle, statusFromHref, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem, studioVideoMatchesHandle, studioVideosForHandle, studioCount, studioViews, tweetPostedAt, snowflakeMs };"
   )();
 }
 
@@ -186,6 +186,8 @@ test("studio video loading retries timeline features and falls back across opera
   }, "ada");
   assert.equal(harvested.id, "501");
   assert.equal(harvested.likes, 4);
+  assert.equal(harvested.views, 20);
+  assert.ok(harvested.time > 0);
   assert.equal(api.studioVideoFromHarvestItem({ id: "502", handle: "@bob" }, "ada"), null);
   assert.equal(api.studioVideoFromHarvestItem({ id: "503", handle: "@Ada" }, "@ada").id, "503");
   assert.equal(api.studioVideoFromHarvestItem({ id: "504", handle: "" }, "ada"), null);
@@ -501,4 +503,111 @@ test("mobile signed-in handle detection uses twid, account settings, and skips a
   assert.match(content, /DashButton_ProfileIcon_Link/);
   assert.match(content, /xvt_my_handle_override/);
   assert.match(content, /UserByRestId: \[/);
+});
+
+test("Views over time keeps posts when created_at or compact view counts are missing", () => {
+  const snowflakeId = "1050118621198921728";
+  const snowflakeTime = Number((BigInt(snowflakeId) >> 22n) + 1288834974657n);
+  assert.equal(api.snowflakeMs(snowflakeId), snowflakeTime);
+
+  const missingCreated = ownVideo(snowflakeId, { views: { count: "1.2K" } });
+  delete missingCreated.legacy.created_at;
+  const fromSnowflake = api.studioVideoFromTweet(missingCreated, "ada");
+  assert.equal(fromSnowflake.views, 1200);
+  assert.equal(fromSnowflake.time, snowflakeTime);
+  assert.ok(fromSnowflake.date);
+
+  const rootCreated = ownVideo("1050118621198921729", {
+    created_at: "2026-06-03T20:00:00.000Z",
+    views: "2.5K",
+    legacy: Object.assign({}, ownVideo("1050118621198921729").legacy, { created_at: "" })
+  });
+  const fromRoot = api.studioVideoFromTweet(rootCreated, "ada");
+  assert.equal(fromRoot.views, 2500);
+  assert.equal(fromRoot.time, Date.parse("2026-06-03T20:00:00.000Z"));
+
+  const extViews = ownVideo("1050118621198921730", { views: undefined, ext_views: { count: "3,401" } });
+  delete extViews.views;
+  assert.equal(api.studioVideoFromTweet(extViews, "ada").views, 3401);
+
+  const scalarViews = ownVideo("1050118621198921731", { views: 88 });
+  assert.equal(api.studioViews(scalarViews), 88);
+  assert.equal(api.studioCount("12.5K views"), 12500);
+  assert.equal(api.studioCount("1,234"), 1234);
+
+  const rebuilt = {
+    data: {
+      user: {
+        result: {
+          timeline: {
+            instructions: [{ entries: [
+              { content: { itemContent: { tweet_results: { result: missingCreated } } } }
+            ] }]
+          }
+        }
+      }
+    }
+  };
+  const rebuiltVideos = api.studioVideosFromTimeline(rebuilt, "ada");
+  assert.equal(rebuiltVideos.length, 1);
+  const rebuiltChart = api.studioChartPlan(rebuiltVideos);
+  assert.equal(rebuiltChart.empty, false);
+  assert.equal(rebuiltChart.bars.length, 1);
+  assert.equal(rebuiltChart.bars[0].views, 1200);
+  assert.ok(rebuiltChart.bars[0].height >= 4);
+
+  const harvested = api.studioVideoFromHarvestItem({
+    id: snowflakeId,
+    handle: "@ada",
+    caption: "phone clip",
+    views: "1.2K views",
+    timeText: "2h"
+  }, "ada");
+  assert.equal(harvested.views, 1200);
+  assert.equal(harvested.time, snowflakeTime);
+  const harvestChart = api.studioChartPlan([harvested]);
+  assert.equal(harvestChart.empty, false);
+  assert.equal(harvestChart.bars[0].label, harvested.date.split(",")[0]);
+
+  const fresh = [
+    api.studioVideoFromTweet(ownVideo("1050118621198921801", {
+      views: { count: 40 },
+      legacy: Object.assign({}, ownVideo("1050118621198921801").legacy, { created_at: "Mon Jun 01 12:00:00 +0000 2026" })
+    }), "ada"),
+    api.studioVideoFromTweet(ownVideo("1050118621198921802", {
+      views: { count: 90 },
+      legacy: Object.assign({}, ownVideo("1050118621198921802").legacy, { created_at: "Tue Jun 02 12:00:00 +0000 2026" })
+    }), "ada")
+  ];
+  const firstRun = api.studioChartPlan(fresh);
+  assert.equal(firstRun.empty, false);
+  assert.deepEqual(firstRun.bars.map((bar) => bar.views), [40, 90]);
+  assert.equal(api.studioChartPlan([]).empty, true);
+
+  const many = [];
+  for (let i = 0; i < 30; i++) {
+    many.push({
+      id: String(1050118621198921900 + i),
+      views: i + 1,
+      time: Date.parse("2026-01-01T00:00:00Z") + i * 86400000,
+      date: "Jan " + (i + 1) + ", 2026"
+    });
+  }
+  const windowed = api.studioChartPlan(many, 24);
+  assert.equal(windowed.bars.length, 24);
+  assert.equal(windowed.bars[0].views, 7);
+  assert.equal(windowed.bars[23].views, 30);
+
+  const undated = api.studioTimeline([{ id: snowflakeId, views: "900", date: "2h" }]);
+  assert.equal(undated.length, 1);
+  assert.equal(undated[0].time, snowflakeTime);
+  assert.equal(undated[0].views, 900);
+
+  const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
+  assert.match(content, /studioChartPlan\(studioVideos, 24\)/);
+  assert.match(content, /xvt-studio-bar-track/);
+  assert.match(content, /tweetPostedAt\(tweet\)/);
+  assert.match(css, /\.xvt-studio-bar-col \{[\s\S]*flex-direction: column/);
+  assert.match(css, /\.xvt-studio-bar-track/);
+  assert.match(css, /@media \(max-width: 720px\) \{[\s\S]*\.xvt-studio-chart/);
 });

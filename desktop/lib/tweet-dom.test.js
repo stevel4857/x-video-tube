@@ -16,6 +16,9 @@ function loadTweetDom() {
   return new Function(
     body + "\nreturn { statusFromHref, xStatusHost, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem };"
   )();
+}
+
+const api = loadTweetDom();
 
 test("Creator Studio harvest fallback keeps only the active handle", () => {
   assert.equal(api.studioVideoFromHarvestItem({ id: "501", handle: "@Ada" }, "ada").id, "501");
@@ -23,10 +26,17 @@ test("Creator Studio harvest fallback keeps only the active handle", () => {
   assert.equal(api.studioVideoFromHarvestItem({ id: "503" }, "ada"), null);
   assert.equal(api.studioVideoFromHarvestItem({ id: "504", url: "https://x.com/carol/status/504" }, "@ada"), null);
   assert.equal(api.studioVideoFromHarvestItem({ id: "505", url: "https://x.com/ada/status/505" }, "@Ada").handle, "@ada");
+  const rebuilt = api.studioVideoFromHarvestItem({
+    id: "2134762710034509841",
+    url: "https://m.x.com/ada/status/2134762710034509841",
+    views: "1.2K views",
+    timeText: "3h"
+  }, "ada");
+  assert.equal(rebuilt.views, 1200);
+  assert.equal(rebuilt.time, Number((BigInt("2134762710034509841") >> 22n) + 1288834974657n));
+  assert.match(content, /aria-label/);
+  assert.match(content, /\bviews\?\\b/);
 });
-}
-
-const api = loadTweetDom();
 
 test("statusFromHref reads classic, mobile, and absolute X permalinks", () => {
   assert.deepEqual(api.statusFromHref("/ada/status/111"), {
