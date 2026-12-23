@@ -2818,6 +2818,16 @@
     return id + ":" + image;
   }
 
+  function mosaicStatusUrl(rawUrl, postId, handle) {
+    const clipped = mosaicClip(rawUrl, 300);
+    const cleanHandle = String(handle || "").trim().replace(/^@+/, "");
+    const handleOk = /^[A-Za-z0-9_]{1,15}$/.test(cleanHandle);
+    const missingOrIntent = !clipped || /\/i\/status\//i.test(clipped);
+    if (missingOrIntent && handleOk) return "https://x.com/" + cleanHandle + "/status/" + postId;
+    if (clipped) return clipped;
+    return "https://x.com/i/status/" + postId;
+  }
+
   function snapshotMosaicPin(raw) {
     if (!raw || typeof raw !== "object") return null;
     const postId = String(raw.postId || raw.id || "").trim();
@@ -2828,7 +2838,7 @@
       id: pinId,
       postId: postId,
       image: image,
-      url: mosaicClip(raw.url, 300) || ("https://x.com/i/status/" + postId),
+      url: mosaicStatusUrl(raw.url, postId, raw.handle),
       handle: mosaicClip(raw.handle, 40),
       name: mosaicClip(raw.name, 80),
       avatar: mosaicImageUrl(raw.avatar),
@@ -3082,14 +3092,6 @@
     return t === "INPUT" || t === "TEXTAREA" || t === "SELECT" || target.isContentEditable;
   }
 
-  // Pages where an overlay would get in the way (DMs, settings, compose, login).
-  function pageAllowed() {
-    const p = location.pathname;
-    if (/^\/(messages|settings|i\/chat|i\/premium|compose|login|logout|signup|account|i\/flow|jobs|tos|privacy)/.test(p)) return false;
-    if ($('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]')) return false;
-    return true;
-  }
-
   const STATUS_RE = /^\/([^/?#]+)\/status\/(\d+)/;
   function currentStatusId() {
     // Match /<handle>/status/<id> anywhere sensible: ignore query/hash, trailing
@@ -3099,6 +3101,157 @@
     const m = path.match(/(?:^|\/)status(?:es)?\/(\d+)(?:\/|$)/) || path.match(STATUS_RE);
     if (!m) return null;
     return m[1] && /^\d+$/.test(m[1]) ? m[1] : m[2];
+  }
+
+  /* NATIVE_POST_START */
+  const SS_NATIVE_POST = "xvt:nativePost";
+  const NATIVE_POST_TTL_MS = 2 * 60 * 1000;
+
+  function isOpenOnXHost(hostname) {
+    const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
+    return host === "x.com" || host.endsWith(".x.com") || host === "twitter.com" || host.endsWith(".twitter.com");
+  }
+
+  function statusIdFromHref(url) {
+    try {
+      const parsed = new URL(String(url || ""), "https://x.com");
+      const path = parsed.pathname || "";
+      const match = path.match(/(?:^|\/)status(?:es)?\/(\d+)(?:\/|$)/);
+      return match ? match[1] : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function openOnXUrl(url) {
+    const raw = String(url == null ? "" : url).trim();
+    if (!raw) return "";
+    try {
+      const parsed = new URL(raw, "https://x.com");
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return raw;
+      if (!isOpenOnXHost(parsed.hostname)) return raw;
+      parsed.searchParams.set("xvt", "native");
+      return parsed.toString();
+    } catch {
+      return raw;
+    }
+  }
+
+  function nativePostQuery(search) {
+    try {
+      return new URLSearchParams(String(search || "").replace(/^\?/, "")).get("xvt") === "native";
+    } catch {
+      return false;
+    }
+  }
+
+  function nativePostTheaterQuery(search) {
+    try {
+      return new URLSearchParams(String(search || "").replace(/^\?/, "")).get("xvt") === "theater";
+    } catch {
+      return false;
+    }
+  }
+
+  function nativePostRecordFresh(record, statusId, now) {
+    if (!record || typeof record !== "object") return false;
+    const id = String(statusId || "");
+    if (!/^\d{1,30}$/.test(id) || String(record.id || "") !== id) return false;
+    const at = Number(record.at);
+    const t = Number(now);
+    if (!Number.isFinite(at) || at <= 0 || !Number.isFinite(t)) return false;
+    const age = t - at;
+    return age >= 0 && age <= NATIVE_POST_TTL_MS;
+  }
+
+  function nativePostBypassPlan(input) {
+    const src = input && typeof input === "object" ? input : {};
+    if (src.pendingTheater || nativePostTheaterQuery(src.search)) return false;
+    const statusId = String(src.statusId || "");
+    if (!/^\d{1,30}$/.test(statusId)) return false;
+    if (nativePostQuery(src.search)) return true;
+    return nativePostRecordFresh(src.record, statusId, src.now);
+  }
+
+  function nativePostResumePlan(enabledPreference) {
+    return {
+      clearBypass: true,
+      keepEnabled: enabledPreference !== false,
+      persistEnabledOff: false
+    };
+  }
+  /* NATIVE_POST_END */
+
+  function readNativePostRecord() {
+    const session = ssGet(SS_NATIVE_POST);
+    if (session) return session;
+    try {
+      const raw = localStorage.getItem(SS_NATIVE_POST);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberNativePost(postId) {
+    const id = String(postId || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return;
+    const record = { id: id, at: Date.now() };
+    ssSet(SS_NATIVE_POST, record);
+    try { localStorage.setItem(SS_NATIVE_POST, JSON.stringify(record)); } catch { /* ignore */ }
+  }
+
+  function clearNativePostBypass() {
+    ssDel(SS_NATIVE_POST);
+    try { localStorage.removeItem(SS_NATIVE_POST); } catch { /* ignore */ }
+    try {
+      const params = new URLSearchParams(location.search);
+      if (params.get("xvt") === "native") {
+        params.delete("xvt");
+        const query = params.toString();
+        const next = location.pathname + (query ? "?" + query : "") + location.hash;
+        history.replaceState(history.state, "", next);
+        lastPath = location.pathname + location.search;
+      }
+    } catch { /* ignore */ }
+  }
+
+  function nativePostBypass() {
+    const statusId = currentStatusId();
+    let pendingTheater = false;
+    try {
+      const pending = ssGet(SS_PENDING);
+      pendingTheater = !!(pending && statusId && String(pending.id) === String(statusId));
+    } catch { /* ignore */ }
+    return nativePostBypassPlan({
+      search: location.search,
+      statusId: statusId,
+      record: readNativePostRecord(),
+      now: Date.now(),
+      pendingTheater: pendingTheater
+    });
+  }
+
+  function bindOpenOnXLink(anchor, url) {
+    if (!anchor) return "";
+    const href = openOnXUrl(url || "");
+    if (href) anchor.setAttribute("href", href);
+    if (!anchor.__xvtNativeBound) {
+      anchor.__xvtNativeBound = true;
+      anchor.addEventListener("click", () => {
+        rememberNativePost(statusIdFromHref(anchor.getAttribute("href") || href));
+      });
+    }
+    return href;
+  }
+
+  // Pages where an overlay would get in the way (DMs, settings, compose, login).
+  function pageAllowed() {
+    const p = location.pathname;
+    if (/^\/(messages|settings|i\/chat|i\/premium|compose|login|logout|signup|account|i\/flow|jobs|tos|privacy)/.test(p)) return false;
+    if ($('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]')) return false;
+    if (nativePostBypass()) return false;
+    return true;
   }
 
   // ---------------------------------------------------------------- DOM refs
@@ -3773,7 +3926,10 @@
       id: "xvt-fab", type: "button",
       title: "Back to Video Tube", "aria-label": "Back to Video Tube"
     }, [logoMark()]);
-    fab.addEventListener("click", () => setEnabled(true));
+    fab.addEventListener("click", () => {
+      if (nativePostBypass()) clearNativePostBypass();
+      setEnabled(true);
+    });
 
     // Theater bar
     const theaterBack = el("button", {
@@ -3785,6 +3941,7 @@
       class: "xvt-menu-item", role: "menuitem", target: "_blank", rel: "noopener",
       text: "Open post on X"
     });
+    bindOpenOnXLink(theaterOpenLink, "");
     const theaterFull = el("button", {
       class: "xvt-btn xvt-full-btn", type: "button", text: "Fullscreen",
       "aria-label": "Fullscreen", title: "Play the video fullscreen"
@@ -3941,7 +4098,10 @@
     const commentsReplyBtn = el("a", { class: "xvt-comments-openx", href: "#", target: "_blank", rel: "noopener", text: "Open on X", title: "Open this post on X" });
     commentsReplyBtn.addEventListener("click", (e) => {
       const url = currentPostUrl();
-      if (url) commentsReplyBtn.href = url; else e.preventDefault();
+      if (!url) { e.preventDefault(); return; }
+      const href = openOnXUrl(url);
+      commentsReplyBtn.href = href;
+      rememberNativePost(statusIdFromHref(href) || currentStatusId());
     });
     const commentsCloseBtn = el("button", { class: "xvt-comments-close", type: "button", text: "×", title: "Close comments", "aria-label": "Close comments" });
     commentsCloseBtn.addEventListener("click", () => closeComments());
@@ -4755,6 +4915,7 @@
       class: "xvt-read-open", href: post.url || ("https://x.com/i/status/" + post.id),
       target: "_blank", rel: "noopener noreferrer", text: "Open on X"
     });
+    bindOpenOnXLink(open, post.url || ("https://x.com/i/status/" + post.id));
     const saveItem = readSaveSnapshot(post);
     const saveBtn = el("button", {
       class: "xvt-read-action xvt-card-save", type: "button", text: "Save",
@@ -4924,6 +5085,7 @@
     const open = el("a", {
       class: "xvt-mosaic-open", href: pin.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
     });
+    bindOpenOnXLink(open, pin.url);
     const close = el("button", {
       class: "xvt-mosaic-lightbox-close", type: "button", text: "Close", "aria-label": "Close image"
     });
@@ -5038,6 +5200,7 @@
     const open = el("a", {
       class: "xvt-mosaic-open", href: pin.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
     });
+    bindOpenOnXLink(open, pin.url);
     const pinned = collectionIdsForPin(mosaicLibrary, pin.id).length > 0;
     const pinBtn = el("button", {
       class: "xvt-mosaic-pin" + (pinned ? " xvt-on" : ""),
@@ -6062,10 +6225,11 @@
   // ---------------------------------------------------------------- modes
   function applyVisibility() {
     if (!overlay) return;
+    const bypass = nativePostBypass();
     const allowed = pageAllowed();
     const showOverlay = enabled && allowed && mode === "grid";
     overlay.classList.toggle("xvt-visible", showOverlay);
-    fab.classList.toggle("xvt-visible", !enabled && allowed);
+    fab.classList.toggle("xvt-visible", bypass || (!enabled && allowed));
     theaterBar.classList.toggle("xvt-visible", mode === "theater");
     watchBackdrop.classList.toggle("xvt-visible", mode === "theater");
     watchMeta.classList.toggle("xvt-visible", mode === "theater");
@@ -6832,7 +6996,7 @@
       return;
     }
     markTheaterTarget(live);
-    if (theaterOpenLink) theaterOpenLink.href = entry.url;
+    if (theaterOpenLink) bindOpenOnXLink(theaterOpenLink, entry.url);
     updateNavButtons();
     soundPillWanted = false;
     playWithSound(live, true);
@@ -7748,6 +7912,7 @@
         rel: "noopener noreferrer",
         text: "Open on X"
       });
+      bindOpenOnXLink(link, row.url);
       const item = el("li", { class: "xvt-studio-comment" }, [
         el("div", { class: "xvt-studio-comment-main" }, [
           el("div", { class: "xvt-studio-comment-author", text: row.name || row.handle || "Comment" }),
@@ -7800,6 +7965,7 @@
     ]);
     likeBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleCommentLike(r, likeBtn); });
     const open = el("a", { class: "xvt-comment-open", href: r.url, target: "_blank", rel: "noopener", text: "Open on X" });
+    bindOpenOnXLink(open, r.url);
     const foot = el("div", { class: "xvt-comment-foot" }, [replyBtn, likeBtn, open]);
     const node = el("div", { class: "xvt-comment", "data-xvt-comment": r.key }, [
       av,
@@ -11178,7 +11344,7 @@
     applyVisibility();
     markTheaterTarget(live);
     const item = items.get(theaterId);
-    if (theaterOpenLink) theaterOpenLink.href = item ? item.url : location.href;
+    if (theaterOpenLink) bindOpenOnXLink(theaterOpenLink, item ? item.url : location.href);
     // Sound is started synchronously by openTheater (user gesture).
     return live;
   }
@@ -11196,7 +11362,7 @@
     theaterFrom = gridReturnUrl(pending.from);
     mode = "theater";
     lastPosterClick = 0;
-    if (theaterOpenLink) theaterOpenLink.href = pending.url || location.href;
+    if (theaterOpenLink) bindOpenOnXLink(theaterOpenLink, pending.url || location.href);
     applyVisibility();
     let tries = 0;
     const timer = setInterval(() => {
@@ -11488,6 +11654,12 @@
     if (mode === "theater") {
       // Left theater by navigating elsewhere inside X.
       if (currentStatusId() !== theaterId) { leaveTheaterUI(); theaterFrom = null; }
+    }
+
+    const nativeRecord = readNativePostRecord();
+    const statusNow = currentStatusId();
+    if (nativeRecord && (!statusNow || String(nativeRecord.id) !== String(statusNow)) && !nativePostQuery(location.search)) {
+      clearNativePostBypass();
     }
 
     if (!currentStatusId()) {

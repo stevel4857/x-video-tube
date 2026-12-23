@@ -101,6 +101,24 @@ test("the desktop session flag covers Home before localStorage is written", () =
   assert.equal(mount({ desktopCover: true, path: "/login" }).classList.has("xvt-app-cover"), false);
 });
 
+test("a native X post stays uncovered so Open on X can show the real page", () => {
+  assert.equal(mount({ local: { xvtCover: "1" }, path: "/ada/status/111", search: "?xvt=native" }).classList.has("xvt-app-cover"), false);
+  const redirected = mount({
+    local: { xvtCover: "1" },
+    path: "/ada/status/111",
+    session: { "xvt:nativePost": JSON.stringify({ id: "111", at: Date.now() }) }
+  });
+  assert.equal(redirected.classList.has("xvt-app-cover"), false);
+  const other = mount({
+    local: { xvtCover: "1" },
+    path: "/ada/status/222",
+    session: { "xvt:nativePost": JSON.stringify({ id: "111", at: Date.now() }) }
+  });
+  assert.equal(other.classList.has("xvt-app-cover"), true);
+  const theater = mount({ local: { xvtCover: "1" }, path: "/ada/status/111", search: "?xvt=theater" });
+  assert.equal(theater.classList.has("xvt-app-cover"), true);
+});
+
 test("a watch permalink is covered from the pending flag or xvt=theater", () => {
   const pending = mount({
     path: "/ada/status/111",

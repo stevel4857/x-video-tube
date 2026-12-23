@@ -56,6 +56,7 @@ test("photo posts become one Mosaic card per https image", () => {
   assert.equal(cards[1].caption, "A photo from the lab");
   assert.equal(api.mosaicCardsFromPost({ id: "222", photos: [] }).length, 0);
   assert.equal(api.snapshotMosaicPin({ id: "nope", image: "https://pbs.twimg.com/media/x.jpg" }), null);
+  assert.equal(api.snapshotMosaicPin({ id: "111", image: "https://pbs.twimg.com/media/one.jpg", handle: "@ada" }).url, "https://x.com/ada/status/111");
 });
 
 test("column counts follow phone, tablet, and desktop widths", () => {

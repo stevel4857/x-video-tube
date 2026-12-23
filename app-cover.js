@@ -45,8 +45,29 @@
     try { return area.getItem(key); } catch (e) { return null; }
   }
 
+  function nativePostFresh(record, id) {
+    if (!record || !id || String(record.id) !== String(id)) return false;
+    var at = Number(record.at);
+    if (!isFinite(at) || at <= 0) return false;
+    var age = Date.now() - at;
+    return age >= 0 && age <= 120000;
+  }
+
+  function nativePostBypass() {
+    var search = "";
+    try { search = location.search || ""; } catch (e) { search = ""; }
+    if (/(?:^|[?&])xvt=theater(?:&|$)/.test(search)) return false;
+    var id = statusId(location.pathname);
+    if (!id) return false;
+    if (/(?:^|[?&])xvt=native(?:&|$)/.test(search)) return true;
+    var raw = storageGet(sessionStorage, "xvt:nativePost") || storageGet(localStorage, "xvt:nativePost");
+    if (!raw) return false;
+    try { return nativePostFresh(JSON.parse(raw), id); } catch (e2) { return false; }
+  }
+
   function wantCover() {
     if (!hostOk() || skipPath(location.pathname)) return false;
+    if (nativePostBypass()) return false;
     if (storageGet(localStorage, "xvtEnabled") === "0") return false;
     if (storageGet(sessionStorage, "xvt:coverNext") === "1") return true;
     if (storageGet(localStorage, "xvtCover") === "1") return true;

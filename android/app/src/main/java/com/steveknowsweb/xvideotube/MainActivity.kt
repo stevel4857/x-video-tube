@@ -553,7 +553,7 @@ class MainActivity : ComponentActivity() {
             NavigationPolicy.WindowOpen.MAIN_WINDOW -> {
                 persistCookies()
                 popup.dialog.dismiss()
-                webView.loadUrl(url)
+                webView.loadUrl(NavigationPolicy.nativePostUrl(url) ?: url)
                 true
             }
             NavigationPolicy.WindowOpen.EXTERNAL -> {
