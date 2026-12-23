@@ -3502,6 +3502,53 @@
   function mosaicSearchPlan(raw) {
     return readSearchPlan(raw);
   }
+
+  function mosaicImageClickAction() {
+    return "read";
+  }
+
+  function mosaicZoomClickAction() {
+    return "lightbox";
+  }
+
+  function mosaicLightboxActions() {
+    return ["mosaic", "read", "open-on-x"];
+  }
+
+  function mosaicReturnState(pane, collection, scrollTop) {
+    const nextPane = pane === "pinned" ? "pinned" : "live";
+    const rawCollection = String(collection == null ? "*" : collection).trim() || "*";
+    return {
+      pane: nextPane,
+      collection: nextPane === "pinned" ? rawCollection : "*",
+      scrollTop: Math.max(0, Number(scrollTop) || 0)
+    };
+  }
+
+  function readPostFromMosaicCard(card, livePost) {
+    const pin = snapshotMosaicPin(card);
+    if (!pin) return null;
+    const live = snapshotReadPost(livePost);
+    if (live && live.id === pin.postId) return live;
+    return snapshotReadPost({
+      id: pin.postId,
+      url: pin.url,
+      handle: pin.handle,
+      name: pin.name,
+      avatar: pin.avatar,
+      timeText: pin.timeText,
+      text: pin.caption,
+      photos: [pin.image]
+    });
+  }
+
+  function mosaicReadPosts(posts, focusPost) {
+    const list = Array.isArray(posts) ? posts.slice() : [];
+    const focus = snapshotReadPost(focusPost);
+    if (!focus) return list;
+    if (list.some((post) => post && String(post.id) === focus.id)) return list;
+    return [focus].concat(list);
+  }
   /* MOSAIC_MODE_END */
 
   /* CHROME_MENUS_START */
@@ -3897,7 +3944,7 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, mosaicList, mosaicBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
+  let readList, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
   let readItems = new Map();
@@ -3910,6 +3957,10 @@
   let mosaicCollection = "*";
   let mosaicPinMenu = null;
   let mosaicLightbox = null;
+  let mosaicReturn = null;
+  let readFocusId = "";
+  let readFocusPost = null;
+  let readFocusScroll = false;
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
@@ -4548,6 +4599,17 @@
       mosaicAdd
     ]);
     mosaicList = el("div", { class: "xvt-mosaic-wall", id: "xvt-mosaic-wall", hidden: "", "aria-label": "Mosaic" });
+    const mosaicBackBtn = el("button", {
+      class: "xvt-mosaic-back-btn", type: "button", text: "Back to Mosaic",
+      title: "Back to Mosaic", "aria-label": "Back to Mosaic"
+    });
+    mosaicBackBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      backToMosaic();
+    });
+    mosaicBackBar = el("div", {
+      class: "xvt-mosaic-back", id: "xvt-mosaic-back", hidden: "", "aria-label": "Back to Mosaic"
+    }, [mosaicBackBtn]);
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
       el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
@@ -4563,7 +4625,7 @@
     ]);
     chromeMenus = el("div", { class: "xvt-chrome-menus", id: "xvt-chrome-menus" }, [chromeMenusInner]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, gridWrap]);
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, mosaicBackBar, gridWrap]);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -5341,7 +5403,7 @@
       return;
     }
     if (viewMode === "read") {
-      const n = readItems.size;
+      const n = currentReadPosts().length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 post" : n + " posts";
       if (emptyMsg) emptyMsg.hidden = n > 0;
       setEmptyCopy("read");
@@ -5454,9 +5516,9 @@
   }
 
   function currentReadPosts() {
-    if (xFolderView) return (xFolderVideos || []).map(videoToReadPost).filter(Boolean);
-    if (savedFilter) return videosForFilter(library, savedFilter).map(videoToReadPost).filter(Boolean);
-    return Array.from(readItems.values());
+    if (xFolderView) return mosaicReadPosts((xFolderVideos || []).map(videoToReadPost).filter(Boolean), readFocusPost);
+    if (savedFilter) return mosaicReadPosts(videosForFilter(library, savedFilter).map(videoToReadPost).filter(Boolean), readFocusPost);
+    return mosaicReadPosts(Array.from(readItems.values()), readFocusPost);
   }
 
   function fillReadText(container, post, parts) {
@@ -5553,7 +5615,7 @@
 
   function buildReadArticle(post, threadIndex, threadSize) {
     const article = el("article", {
-      class: "xvt-read-article" + (threadSize > 1 ? " xvt-read-thread-item" : ""),
+      class: "xvt-read-article" + (threadSize > 1 ? " xvt-read-thread-item" : "") + (readFocusId && post.id === readFocusId ? " xvt-read-focus" : ""),
       "data-xvt-read-id": post.id
     });
     const avatar = el("img", { class: "xvt-read-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -5620,10 +5682,11 @@
     const groups = groupReadThreads(posts);
     const ids = posts.map((p) => p.id).join(",");
     const openKey = Array.from(readMediaOpen).sort().join(",");
-    const sig = ids + "##" + openKey + "##" + (savedFilter || "") + "##" + (xFolderView || "");
+    const sig = ids + "##" + openKey + "##" + (savedFilter || "") + "##" + (xFolderView || "") + "##" + (readFocusId || "");
     if (!force && readList.dataset.sig === sig && readRendered.size === posts.length) {
       updateCount();
       applyViewChrome();
+      applyReadFocus();
       return;
     }
     readList.dataset.sig = sig;
@@ -5642,6 +5705,7 @@
     updateCount();
     applyViewChrome();
     syncReadActions();
+    applyReadFocus();
   }
 
   function currentMosaicCards() {
@@ -5742,6 +5806,77 @@
     }
   }
 
+  function mosaicGridWrap() {
+    return overlay ? overlay.querySelector(".xvt-grid-wrap") : null;
+  }
+
+  function captureMosaicReturn() {
+    const wrap = mosaicGridWrap();
+    mosaicReturn = mosaicReturnState(mosaicPane, mosaicCollection, wrap ? wrap.scrollTop : 0);
+  }
+
+  function clearMosaicReadReturn() {
+    mosaicReturn = null;
+    readFocusId = "";
+    readFocusPost = null;
+    readFocusScroll = false;
+    if (mosaicBackBar) mosaicBackBar.hidden = true;
+  }
+
+  function restoreMosaicScroll(top) {
+    const wrap = mosaicGridWrap();
+    if (!wrap) return;
+    const y = Math.max(0, Number(top) || 0);
+    wrap.scrollTop = y;
+    requestAnimationFrame(() => { wrap.scrollTop = y; });
+    setTimeout(() => { wrap.scrollTop = y; }, 60);
+  }
+
+  function applyReadFocus() {
+    if (!readList || !readFocusId) return;
+    const article = readList.querySelector('[data-xvt-read-id="' + readFocusId + '"]');
+    if (!article) return;
+    article.classList.add("xvt-read-focus");
+    article.setAttribute("tabindex", "-1");
+    if (!readFocusScroll) return;
+    readFocusScroll = false;
+    const wrap = mosaicGridWrap();
+    if (wrap) {
+      const wrapBox = wrap.getBoundingClientRect();
+      const articleBox = article.getBoundingClientRect();
+      wrap.scrollTop += articleBox.top - wrapBox.top - 12;
+    } else {
+      try { article.scrollIntoView({ block: "start" }); } catch { article.scrollIntoView(); }
+    }
+    try { article.focus({ preventScroll: true }); } catch { try { article.focus(); } catch { /* ignore */ } }
+  }
+
+  function openReadFromMosaic(card) {
+    const pin = snapshotMosaicPin(card);
+    if (!pin) return;
+    if (viewMode === "mosaic" || mosaicLightbox) captureMosaicReturn();
+    closeMosaicLightbox();
+    closeMosaicPinMenu();
+    const live = readItems.get(pin.postId) || null;
+    readFocusPost = readPostFromMosaicCard(pin, live);
+    readFocusId = readFocusPost ? readFocusPost.id : pin.postId;
+    readFocusScroll = true;
+    if (readFocusId) readMediaOpen.add(readFocusId);
+    setViewMode("read", true, { keepReturn: true });
+    applyReadFocus();
+  }
+
+  function backToMosaic() {
+    const saved = mosaicReturn ? mosaicReturnState(mosaicReturn.pane, mosaicReturn.collection, mosaicReturn.scrollTop) : mosaicReturnState(mosaicPane, mosaicCollection, 0);
+    clearMosaicReadReturn();
+    mosaicPane = saved.pane;
+    mosaicCollection = saved.collection;
+    mosaicRendered = new Set();
+    if (mosaicList) mosaicList.dataset.sig = "";
+    setViewMode("mosaic");
+    restoreMosaicScroll(saved.scrollTop);
+  }
+
   function openMosaicLightbox(card) {
     closeMosaicLightbox();
     const pin = snapshotMosaicPin(card);
@@ -5752,22 +5887,32 @@
       alt: pin.caption || pin.name || "Image",
       referrerpolicy: "no-referrer"
     });
+    const mosaicBtn = el("button", {
+      class: "xvt-mosaic-lightbox-close", type: "button", text: "Mosaic",
+      title: "Back to Mosaic", "aria-label": "Back to Mosaic"
+    });
+    mosaicBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      closeMosaicLightbox();
+    });
+    const readBtn = el("button", {
+      class: "xvt-mosaic-lightbox-read", type: "button", text: "Read",
+      title: "Read this post", "aria-label": "Read this post"
+    });
+    readBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      openReadFromMosaic(pin);
+    });
     const open = el("a", {
       class: "xvt-mosaic-open", href: pin.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
     });
     bindOpenOnXLink(open, pin.url);
-    const close = el("button", {
-      class: "xvt-mosaic-lightbox-close", type: "button", text: "Close", "aria-label": "Close image"
-    });
-    close.addEventListener("click", (e) => {
-      e.preventDefault();
-      closeMosaicLightbox();
-    });
     const meta = el("div", { class: "xvt-mosaic-lightbox-meta" }, [
       el("div", { class: "xvt-mosaic-name", text: pin.name || pin.handle || "Post" }),
       el("div", { class: "xvt-mosaic-handle", text: [pin.handle, pin.timeText].filter(Boolean).join(" · ") }),
-      open,
-      close
+      mosaicBtn,
+      readBtn,
+      open
     ]);
     mosaicLightbox = el("div", {
       id: "xvt-mosaic-lightbox", class: "xvt-mosaic-lightbox", role: "dialog", "aria-modal": "true", "aria-label": "Full image"
@@ -5863,8 +6008,18 @@
     });
     img.addEventListener("click", (e) => {
       e.preventDefault();
-      openMosaicLightbox(pin);
+      if (mosaicImageClickAction() === "read") openReadFromMosaic(pin);
     });
+    const zoom = el("button", {
+      class: "xvt-mosaic-zoom", type: "button",
+      title: "View full-size image", "aria-label": "View full-size image"
+    }, [iconSearch()]);
+    zoom.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (mosaicZoomClickAction() === "lightbox") openMosaicLightbox(pin);
+    });
+    const media = el("div", { class: "xvt-mosaic-media" }, [img, zoom]);
     const name = el("div", { class: "xvt-mosaic-name", text: pin.name || pin.handle || "Post" });
     const handle = el("div", { class: "xvt-mosaic-handle", text: pin.handle || "" });
     const open = el("a", {
@@ -5889,7 +6044,7 @@
       openMosaicPinMenu(pinBtn, pin);
     });
     const meta = el("div", { class: "xvt-mosaic-meta" }, [name, handle, el("div", { class: "xvt-mosaic-actions" }, [open, pinBtn])]);
-    node.append(img, meta);
+    node.append(media, meta);
     return node;
   }
 
@@ -5897,6 +6052,7 @@
     if (!mosaicList) return;
     if (grid) grid.hidden = true;
     if (readList) readList.hidden = true;
+    if (mosaicBackBar) mosaicBackBar.hidden = true;
     if (featured) featured.hidden = true;
     if (channelLead) channelLead.hidden = true;
     mosaicList.hidden = false;
@@ -5976,6 +6132,7 @@
     if (readList) readList.hidden = !read;
     if (mosaicList) mosaicList.hidden = !mosaic;
     if (mosaicBar) mosaicBar.hidden = !mosaic;
+    if (mosaicBackBar) mosaicBackBar.hidden = !(read && mosaicReturn);
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
@@ -5988,10 +6145,13 @@
     syncMosaicBar();
   }
 
-  function setViewMode(next, persistSession = true) {
+  function setViewMode(next, persistSession = true, opts) {
     const modeName = normalizeViewMode(next);
+    const keepReturn = !!(opts && opts.keepReturn);
+    if (!keepReturn) clearMosaicReadReturn();
     if (viewMode === modeName) {
       applyViewChrome();
+      if (viewMode === "read") renderReadList(true);
       return;
     }
     viewMode = modeName;
@@ -6007,6 +6167,7 @@
       if (readList) readList.hidden = true;
       if (mosaicList) mosaicList.hidden = true;
       if (mosaicBar) mosaicBar.hidden = true;
+      if (mosaicBackBar) mosaicBackBar.hidden = true;
       if (grid) grid.hidden = false;
       renderGrid();
     }
@@ -8103,7 +8264,7 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Mosaic is a photo wall with Pin to Mosaic collections. Your choice is remembered for this session." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Mosaic is a photo wall: click an image to read the post, or use the magnifying glass for a full-size view. Pin to Mosaic saves collections. Your choice is remembered for this session." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room. On a phone, menus start hidden." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),

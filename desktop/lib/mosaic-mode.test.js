@@ -18,7 +18,7 @@ function loadMosaicMode() {
   assert.ok(start !== -1 && end > start, "mosaic mode policy block missing");
   const body = content.slice(readStart + "/* READ_MODE_START */".length, readEnd) + content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, mosaicCardsFromPost, mosaicColumnCount, mosaicFullImageUrl, snapshotMosaicPin, emptyMosaicLibrary, normalizeMosaicLibrary, createMosaicCollection, ensureDefaultMosaicCollection, pinMosaicItem, unpinMosaicItem, mosaicPinsForFilter, collectionIdsForPin, mosaicEmptyCopy, mosaicSearchPlan, MOSAIC_STORE, MOSAIC_DEFAULT_COLLECTION };"
+    body + "\nreturn { normalizeViewMode, viewModeLabel, mosaicCardsFromPost, mosaicColumnCount, mosaicFullImageUrl, snapshotMosaicPin, emptyMosaicLibrary, normalizeMosaicLibrary, createMosaicCollection, ensureDefaultMosaicCollection, pinMosaicItem, unpinMosaicItem, mosaicPinsForFilter, collectionIdsForPin, mosaicEmptyCopy, mosaicSearchPlan, mosaicImageClickAction, mosaicZoomClickAction, mosaicLightboxActions, mosaicReturnState, readPostFromMosaicCard, mosaicReadPosts, MOSAIC_STORE, MOSAIC_DEFAULT_COLLECTION };"
   )();
 }
 
@@ -102,6 +102,71 @@ test("the overlay exposes Mosaic, Pin to Mosaic, and a masonry wall", () => {
   assert.match(css, /\.xvt-mosaic-pin/);
   assert.match(mobile, /\.xvt-mosaic-wall/);
   assert.match(mobile, /\.xvt-mosaic-pin/);
+});
+
+test("Mosaic image click opens Read and the magnifying glass opens the lightbox", () => {
+  assert.equal(api.mosaicImageClickAction(), "read");
+  assert.equal(api.mosaicZoomClickAction(), "lightbox");
+  const cardUi = content.slice(content.indexOf("function buildMosaicCard"), content.indexOf("function renderMosaic"));
+  assert.match(cardUi, /openReadFromMosaic\(pin\)/);
+  assert.match(cardUi, /xvt-mosaic-zoom/);
+  assert.match(cardUi, /stopPropagation\(\)/);
+  assert.match(cardUi, /openMosaicLightbox\(pin\)/);
+  assert.match(css, /\.xvt-mosaic-zoom/);
+  assert.match(mobile, /\.xvt-mosaic-zoom/);
+});
+
+test("lightbox returns to Mosaic or opens Read, with Open on X kept secondary", () => {
+  assert.deepEqual(api.mosaicLightboxActions(), ["mosaic", "read", "open-on-x"]);
+  const lightboxUi = content.slice(content.indexOf("function openMosaicLightbox"), content.indexOf("function pinCardToCollection"));
+  assert.match(lightboxUi, /text: "Mosaic"/);
+  assert.match(lightboxUi, /text: "Read"/);
+  assert.match(lightboxUi, /text: "Open on X"/);
+  assert.match(lightboxUi, /closeMosaicLightbox\(\)/);
+  assert.match(lightboxUi, /openReadFromMosaic\(pin\)/);
+  assert.match(css, /\.xvt-mosaic-lightbox-read/);
+});
+
+test("Read from Mosaic can rebuild a pinned post that left the live timeline", () => {
+  const pin = api.mosaicCardsFromPost(photoPost)[0];
+  const fromPin = api.readPostFromMosaicCard(pin, null);
+  assert.equal(fromPin.id, "111");
+  assert.equal(fromPin.text, "A photo from the lab");
+  assert.equal(fromPin.photos[0], pin.image);
+  const live = api.readPostFromMosaicCard(pin, {
+    id: "111",
+    url: "https://x.com/ada/status/111",
+    handle: "@ada",
+    name: "Ada Lovelace",
+    text: "Full live caption with more detail",
+    photos: photoPost.photos
+  });
+  assert.equal(live.text, "Full live caption with more detail");
+  const injected = api.mosaicReadPosts([{ id: "222", text: "Other" }], fromPin);
+  assert.equal(injected[0].id, "111");
+  assert.equal(api.mosaicReadPosts([{ id: "111", text: "Already here" }], fromPin)[0].text, "Already here");
+});
+
+test("Back to Mosaic restores Live or Pinned pane, collection, and scroll", () => {
+  assert.deepEqual(api.mosaicReturnState("pinned", "studio", 420), {
+    pane: "pinned",
+    collection: "studio",
+    scrollTop: 420
+  });
+  assert.deepEqual(api.mosaicReturnState("live", "studio", 18.5), {
+    pane: "live",
+    collection: "*",
+    scrollTop: 18.5
+  });
+  assert.equal(api.mosaicReturnState("pinned", "", -4).scrollTop, 0);
+  assert.match(content, /function backToMosaic\(/);
+  assert.match(content, /text: "Back to Mosaic"/);
+  assert.match(content, /restoreMosaicScroll\(saved\.scrollTop\)/);
+  assert.match(content, /mosaicPane = saved\.pane/);
+  assert.match(content, /mosaicCollection = saved\.collection/);
+  assert.match(content, /if \(!keepReturn\) clearMosaicReadReturn\(\)/);
+  assert.match(css, /\.xvt-mosaic-back-btn/);
+  assert.match(css, /\.xvt-read-focus/);
 });
 
 test("mode names and Mosaic UI strings stay Watch, Read, and Mosaic", () => {
