@@ -40,7 +40,7 @@ for (const rel of copies) {
   if (sha(packed) !== sha(source)) fail("Bundle drift for " + rel);
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(extension, "manifest.json"), "utf8"));
-if (manifest.manifest_version !== 3 || manifest.version !== "1.8.6") fail("Packed manifest is not MV3 1.8.6");
+if (manifest.manifest_version !== 3 || manifest.version !== "1.8.7") fail("Packed manifest is not MV3 1.8.7");
 if (!fs.existsSync(path.join(resources, "icon.png"))) fail("Bundle missing resources/icon.png");
 
 const asarPath = path.join(resources, "app.asar");

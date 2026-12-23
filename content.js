@@ -3939,6 +3939,649 @@
   }
   /* MOSAIC_MODE_END */
 
+  /* LIBRARY_MODE_START */
+  const LIBRARY_TAGS_STORE = "xvtLibraryTags";
+  const LIBRARY_SOURCES_STORE = "xvtLibrarySources";
+  const LIBRARY_MAX_TAGS = 12;
+  const LIBRARY_MAX_TAG_LEN = 24;
+  const LIBRARY_FILTERS = ["all", "videos", "posts", "pinned", "bookmarks"];
+
+  function libraryClip(value, max) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+  }
+
+  function normalizeLibraryTag(name) {
+    return libraryClip(name, LIBRARY_MAX_TAG_LEN);
+  }
+
+  function libraryItemKey(kind, id) {
+    const cleanKind = kind === "pin" || kind === "pinned" ? "p" : "v";
+    const cleanId = String(id || "").trim();
+    if (!cleanId) return "";
+    return cleanKind + ":" + cleanId;
+  }
+
+  function emptyLibraryTags() {
+    return { items: {}, updatedAt: 0 };
+  }
+
+  function normalizeLibraryTags(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const items = {};
+    const srcItems = src.items && typeof src.items === "object" && !Array.isArray(src.items) ? src.items : {};
+    for (const key of Object.keys(srcItems).slice(0, 800)) {
+      if (!/^[vp]:.+$/.test(key)) continue;
+      const list = [];
+      const seen = new Set();
+      for (const tag of Array.isArray(srcItems[key]) ? srcItems[key] : []) {
+        const clean = normalizeLibraryTag(tag);
+        const fold = clean.toLowerCase();
+        if (!clean || seen.has(fold)) continue;
+        seen.add(fold);
+        list.push(clean);
+        if (list.length >= LIBRARY_MAX_TAGS) break;
+      }
+      if (list.length) items[key] = list;
+    }
+    return { items: items, updatedAt: Number(src.updatedAt) || 0 };
+  }
+
+  function tagsForLibraryItem(tags, key) {
+    const base = normalizeLibraryTags(tags);
+    const list = base.items[String(key || "")];
+    return list ? list.slice() : [];
+  }
+
+  function addLibraryTag(tags, key, name, now) {
+    const base = normalizeLibraryTags(tags);
+    const itemKey = String(key || "");
+    const clean = normalizeLibraryTag(name);
+    if (!/^[vp]:.+$/.test(itemKey)) return { tags: base, added: false, error: "That item can't be tagged." };
+    if (!clean) return { tags: base, added: false, error: "Enter a tag name." };
+    const current = tagsForLibraryItem(base, itemKey);
+    if (current.some((tag) => tag.toLowerCase() === clean.toLowerCase())) {
+      return { tags: base, added: false, error: null };
+    }
+    if (current.length >= LIBRARY_MAX_TAGS) {
+      return { tags: base, added: false, error: "You can keep up to 12 tags on an item." };
+    }
+    const items = Object.assign({}, base.items);
+    items[itemKey] = current.concat(clean);
+    return { tags: { items: items, updatedAt: now || 0 }, added: true, error: null };
+  }
+
+  function removeLibraryTag(tags, key, name, now) {
+    const base = normalizeLibraryTags(tags);
+    const itemKey = String(key || "");
+    const clean = normalizeLibraryTag(name).toLowerCase();
+    const current = tagsForLibraryItem(base, itemKey);
+    const next = current.filter((tag) => tag.toLowerCase() !== clean);
+    const items = Object.assign({}, base.items);
+    if (next.length) items[itemKey] = next;
+    else delete items[itemKey];
+    return { tags: { items: items, updatedAt: now || 0 }, removed: next.length !== current.length, error: null };
+  }
+
+  function allLibraryTagNames(tags) {
+    const base = normalizeLibraryTags(tags);
+    const seen = new Set();
+    const names = [];
+    for (const key of Object.keys(base.items)) {
+      for (const tag of base.items[key]) {
+        const fold = tag.toLowerCase();
+        if (seen.has(fold)) continue;
+        seen.add(fold);
+        names.push(tag);
+      }
+    }
+    names.sort((a, b) => a.localeCompare(b));
+    return names;
+  }
+
+  function emptyLibrarySources() {
+    return { items: {}, updatedAt: 0 };
+  }
+
+  function normalizeLibrarySources(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const items = {};
+    const srcItems = src.items && typeof src.items === "object" && !Array.isArray(src.items) ? src.items : {};
+    for (const id of Object.keys(srcItems).slice(0, 800)) {
+      if (!/^\d{1,30}$/.test(id)) continue;
+      const source = String(srcItems[id] || "").toLowerCase();
+      if (source === "watch" || source === "read") items[id] = source;
+    }
+    return { items: items, updatedAt: Number(src.updatedAt) || 0 };
+  }
+
+  function setLibrarySource(sources, id, source, now) {
+    const base = normalizeLibrarySources(sources);
+    const cleanId = String(id || "").trim();
+    const cleanSource = String(source || "").toLowerCase();
+    if (!/^\d{1,30}$/.test(cleanId) || (cleanSource !== "watch" && cleanSource !== "read")) {
+      return { sources: base, error: "Missing item source." };
+    }
+    const items = Object.assign({}, base.items);
+    items[cleanId] = cleanSource;
+    return { sources: { items: items, updatedAt: now || 0 }, error: null };
+  }
+
+  function inferLibraryKind(video, source) {
+    const src = String(source || "").toLowerCase();
+    if (src === "read") return "post";
+    if (src === "watch") return "video";
+    const duration = libraryClip(video && video.duration, 16);
+    return duration ? "video" : "post";
+  }
+
+  function librarySavedItem(video, source, tags) {
+    const snap = snapshotVideo(video);
+    if (!snap) return null;
+    const kind = inferLibraryKind(snap, source);
+    const key = libraryItemKey("video", snap.id);
+    return {
+      key: key,
+      id: snap.id,
+      kind: kind,
+      source: kind === "post" ? "read" : "watch",
+      url: snap.url || ("https://x.com/i/status/" + snap.id),
+      handle: snap.handle,
+      name: snap.name,
+      text: snap.caption,
+      image: snap.poster || "",
+      avatar: snap.avatar || "",
+      timeText: snap.timeText || "",
+      duration: snap.duration || "",
+      local: true,
+      tags: tagsForLibraryItem(tags, key)
+    };
+  }
+
+  function libraryPinItem(pin, tags) {
+    const snap = snapshotMosaicPin(pin);
+    if (!snap) return null;
+    const key = libraryItemKey("pin", snap.id);
+    return {
+      key: key,
+      id: snap.id,
+      postId: snap.postId,
+      kind: "pinned",
+      source: "mosaic",
+      url: snap.url,
+      handle: snap.handle,
+      name: snap.name,
+      text: snap.caption,
+      image: snap.image,
+      avatar: snap.avatar || "",
+      timeText: snap.timeText || "",
+      duration: "",
+      local: true,
+      tags: tagsForLibraryItem(tags, key)
+    };
+  }
+
+  function collectLibraryItems(input) {
+    const state = input && typeof input === "object" ? input : {};
+    const saved = videosForFilter(state.library, "*");
+    const sources = normalizeLibrarySources(state.sources);
+    const tags = normalizeLibraryTags(state.tags);
+    const items = [];
+    const seen = new Set();
+    for (const video of saved) {
+      const item = librarySavedItem(video, sources.items[video.id], tags);
+      if (!item || seen.has(item.key)) continue;
+      seen.add(item.key);
+      items.push(item);
+    }
+    const pins = mosaicPinsForFilter(state.mosaicLibrary, "*");
+    for (const pin of pins) {
+      const item = libraryPinItem(pin, tags);
+      if (!item || seen.has(item.key)) continue;
+      seen.add(item.key);
+      items.push(item);
+    }
+    return items;
+  }
+
+  function normalizeLibraryFilter(value) {
+    const filter = String(value || "all").toLowerCase();
+    return LIBRARY_FILTERS.indexOf(filter) === -1 ? "all" : filter;
+  }
+
+  function libraryItemMatchesFilter(item, filter) {
+    const next = normalizeLibraryFilter(filter);
+    if (!item) return false;
+    if (next === "all") return item.kind !== "bookmark";
+    if (next === "videos") return item.kind === "video";
+    if (next === "posts") return item.kind === "post";
+    if (next === "pinned") return item.kind === "pinned";
+    if (next === "bookmarks") return item.kind === "bookmark";
+    return true;
+  }
+
+  function libraryItemMatchesQuery(item, query) {
+    const q = libraryClip(query, 120).toLowerCase();
+    if (!q) return true;
+    if (!item) return false;
+    const hay = [
+      item.text,
+      item.name,
+      item.handle,
+      String(item.handle || "").replace(/^@+/, ""),
+      (item.tags || []).join(" ")
+    ].join(" ").toLowerCase();
+    return hay.indexOf(q) !== -1;
+  }
+
+  function libraryItemMatchesTag(item, tag) {
+    const clean = normalizeLibraryTag(tag).toLowerCase();
+    if (!clean) return true;
+    return (item && item.tags || []).some((name) => String(name).toLowerCase() === clean);
+  }
+
+  function filterLibraryItems(items, opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const list = Array.isArray(items) ? items : [];
+    return list.filter((item) => (
+      libraryItemMatchesFilter(item, options.filter)
+      && libraryItemMatchesQuery(item, options.query)
+      && libraryItemMatchesTag(item, options.tag)
+    ));
+  }
+
+  function libraryLocalCount(items) {
+    return (Array.isArray(items) ? items : []).filter((item) => item && item.local).length;
+  }
+
+  function libraryEmptyCopy(kind) {
+    if (kind === "search") {
+      return { title: "No matching items", sub: "Try another search, filter, or tag." };
+    }
+    if (kind === "videos") {
+      return { title: "No saved videos yet", sub: "Save a video from Watch and it will show up here." };
+    }
+    if (kind === "posts") {
+      return { title: "No saved posts yet", sub: "Save a post from Read and it will show up here." };
+    }
+    if (kind === "pinned") {
+      return { title: "No pinned images yet", sub: "Pin an image in Mosaic and it will show up here." };
+    }
+    if (kind === "bookmarks-signed-out") {
+      return {
+        title: "Sign in to load X Bookmarks",
+        sub: "Library can show your live X bookmarks after you sign in.",
+        action: "Open on X",
+        href: "https://x.com/i/bookmarks"
+      };
+    }
+    if (kind === "bookmarks-unavailable") {
+      return {
+        title: "X Bookmarks aren't available right now",
+        sub: "Open Bookmarks on X, or try again after signing in.",
+        action: "Open on X",
+        href: "https://x.com/i/bookmarks"
+      };
+    }
+    if (kind === "bookmarks-empty") {
+      return { title: "No X Bookmarks yet", sub: "Bookmark a post on X and it will show up here." };
+    }
+    if (kind === "bookmarks-loading") {
+      return { title: "Loading X Bookmarks…", sub: "Fetching your live bookmarks from X." };
+    }
+    return {
+      title: "Your Library is empty",
+      sub: "Save videos in Watch, save posts in Read, or pin images in Mosaic. They all gather here."
+    };
+  }
+
+  function libraryOpenAction(item) {
+    if (!item) return "none";
+    if (item.kind === "pinned") return "mosaic-lightbox";
+    if (item.kind === "post" || (item.kind === "bookmark" && !item.duration)) return "read-detail";
+    return "watch-stage";
+  }
+
+  function libraryReturnLabel(viewMode) {
+    const mode = normalizeViewMode(viewMode);
+    if (mode === "read") return "Back to Read";
+    if (mode === "mosaic") return "Back to Mosaic";
+    return "Back to Watch";
+  }
+
+  function libraryExportFilename(date) {
+    const stamp = date instanceof Date ? date : new Date(date || Date.now());
+    const year = stamp.getUTCFullYear();
+    const month = String(stamp.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(stamp.getUTCDate()).padStart(2, "0");
+    return "morphx-library-" + year + "-" + month + "-" + day + ".json";
+  }
+
+  function exportMorphxLibrary(state, exportedAt) {
+    const src = state && typeof state === "object" ? state : {};
+    return JSON.stringify({
+      kind: "morphx-library",
+      version: 1,
+      exportedAt: exportedAt || "",
+      saved: normalizeLibrary(src.library),
+      mosaic: normalizeMosaicLibrary(src.mosaicLibrary),
+      tags: normalizeLibraryTags(src.tags),
+      sources: normalizeLibrarySources(src.sources)
+    }, null, 2);
+  }
+
+  function importMorphxLibrary(current, raw, now) {
+    const base = current && typeof current === "object" ? current : {};
+    const library = normalizeLibrary(base.library);
+    const mosaicLibrary = normalizeMosaicLibrary(base.mosaicLibrary);
+    const tags = normalizeLibraryTags(base.tags);
+    const sources = normalizeLibrarySources(base.sources);
+    let parsed = raw;
+    if (typeof raw === "string") {
+      try { parsed = JSON.parse(raw); }
+      catch { return { library: library, mosaicLibrary: mosaicLibrary, tags: tags, sources: sources, imported: 0, error: "That file isn't valid JSON." }; }
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || parsed.kind !== "morphx-library") {
+      return { library: library, mosaicLibrary: mosaicLibrary, tags: tags, sources: sources, imported: 0, error: "That file isn't a MorphX Library backup." };
+    }
+    const incomingSaved = normalizeLibrary(parsed.saved || parsed.library);
+    const incomingMosaic = normalizeMosaicLibrary(parsed.mosaic || parsed.mosaicLibrary);
+    const incomingTags = normalizeLibraryTags(parsed.tags);
+    const incomingSources = normalizeLibrarySources(parsed.sources);
+
+    const categories = library.categories.slice();
+    const nameToId = new Map(categories.map((c) => [c.name.toLowerCase(), c.id]));
+    const idMap = new Map();
+    for (const cat of incomingSaved.categories) {
+      const existing = nameToId.get(cat.name.toLowerCase());
+      if (existing) { idMap.set(cat.id, existing); continue; }
+      if (categories.length >= 50) break;
+      const id = allocCategoryId(categories, cat.id);
+      categories.push({ id: id, name: cat.name, createdAt: cat.createdAt });
+      nameToId.set(cat.name.toLowerCase(), id);
+      idMap.set(cat.id, id);
+    }
+    const savedItems = Object.assign({}, library.items);
+    let imported = 0;
+    for (const key of Object.keys(incomingSaved.items)) {
+      const row = incomingSaved.items[key];
+      const categoryIds = [];
+      for (const cid of row.categoryIds) {
+        const mapped = idMap.get(cid);
+        if (mapped && categoryIds.indexOf(mapped) === -1) categoryIds.push(mapped);
+      }
+      if (!categoryIds.length) continue;
+      const prev = savedItems[row.video.id];
+      if (!prev) imported++;
+      const union = prev ? prev.categoryIds.slice() : [];
+      for (const cid of categoryIds) if (union.indexOf(cid) === -1) union.push(cid);
+      savedItems[row.video.id] = { video: mergeSnapshot(prev && prev.video, row.video), categoryIds: union };
+    }
+
+    const collections = mosaicLibrary.collections.slice();
+    const mosaicNameToId = new Map(collections.map((c) => [c.name.toLowerCase(), c.id]));
+    const mosaicIdMap = new Map();
+    for (const col of incomingMosaic.collections) {
+      const existing = mosaicNameToId.get(col.name.toLowerCase());
+      if (existing) { mosaicIdMap.set(col.id, existing); continue; }
+      if (collections.length >= MOSAIC_MAX_COLLECTIONS) break;
+      let id = col.id;
+      if (collections.some((c) => c.id === id)) {
+        let n = 2;
+        while (collections.some((c) => c.id === col.id + "-" + n)) n++;
+        id = col.id + "-" + n;
+      }
+      collections.push({ id: id, name: col.name, createdAt: col.createdAt });
+      mosaicNameToId.set(col.name.toLowerCase(), id);
+      mosaicIdMap.set(col.id, id);
+    }
+    const pinItems = Object.assign({}, mosaicLibrary.items);
+    for (const key of Object.keys(incomingMosaic.items)) {
+      const row = incomingMosaic.items[key];
+      const collectionIds = [];
+      for (const cid of row.collectionIds) {
+        const mapped = mosaicIdMap.get(cid);
+        if (mapped && collectionIds.indexOf(mapped) === -1) collectionIds.push(mapped);
+      }
+      if (!collectionIds.length) continue;
+      const prev = pinItems[row.pin.id];
+      if (!prev) imported++;
+      const union = prev ? prev.collectionIds.slice() : [];
+      for (const cid of collectionIds) if (union.indexOf(cid) === -1) union.push(cid);
+      pinItems[row.pin.id] = { pin: row.pin, collectionIds: union };
+    }
+
+    let nextTags = tags;
+    for (const key of Object.keys(incomingTags.items)) {
+      for (const tag of incomingTags.items[key]) {
+        nextTags = addLibraryTag(nextTags, key, tag, now).tags;
+      }
+    }
+    const nextSources = normalizeLibrarySources({
+      items: Object.assign({}, incomingSources.items, sources.items),
+      updatedAt: now || 0
+    });
+
+    return {
+      library: normalizeLibrary({ categories: categories, items: savedItems, updatedAt: now || 0 }),
+      mosaicLibrary: normalizeMosaicLibrary({ collections: collections, items: pinItems, updatedAt: now || 0 }),
+      tags: nextTags,
+      sources: nextSources,
+      imported: imported,
+      error: null
+    };
+  }
+
+  function libraryTweetNode(result) {
+    let node = result;
+    for (let i = 0; i < 5 && node && typeof node === "object"; i++) {
+      if (node.rest_id || node.id_str) {
+        if (node.tweet && typeof node.tweet === "object" && (node.tweet.rest_id || node.tweet.id_str) && node.__typename === "TweetWithVisibilityResults") {
+          node = node.tweet;
+          continue;
+        }
+        return node;
+      }
+      if (node.result && typeof node.result === "object") {
+        node = node.result;
+        continue;
+      }
+      if (node.tweet && typeof node.tweet === "object") {
+        node = node.tweet;
+        continue;
+      }
+      break;
+    }
+    return node && typeof node === "object" && (node.rest_id || node.id_str) ? node : null;
+  }
+
+  function libraryTweetHandle(tweet) {
+    const core = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = core && core.legacy;
+    const nested = core && core.core;
+    const user = tweet && tweet.user;
+    return String((legacy && legacy.screen_name) || (nested && nested.screen_name) || (user && (user.screen_name || user.screenName)) || "").replace(/^@+/, "");
+  }
+
+  function libraryTweetName(tweet) {
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = user && user.legacy;
+    const nested = user && user.core;
+    const v11 = tweet && tweet.user;
+    return libraryClip((nested && nested.name) || (legacy && legacy.name) || (v11 && v11.name) || "", 80);
+  }
+
+  function libraryTweetAvatar(tweet) {
+    const user = tweet && tweet.core && tweet.core.user_results && tweet.core.user_results.result;
+    const legacy = user && user.legacy;
+    const nested = user && user.avatar;
+    const v11 = tweet && tweet.user;
+    return String(
+      (legacy && (legacy.profile_image_url_https || legacy.profile_image_url))
+      || (nested && nested.image_url)
+      || (v11 && (v11.profile_image_url_https || v11.profile_image_url))
+      || ""
+    ).trim().slice(0, 500);
+  }
+
+  function libraryTweetText(tweet) {
+    const legacy = tweet && tweet.legacy || {};
+    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
+    return preservePostText(legacy.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || "").slice(0, 4000);
+  }
+
+  function libraryTweetMedia(tweet) {
+    const lists = [];
+    const legacy = tweet && tweet.legacy || {};
+    if (legacy.extended_entities && Array.isArray(legacy.extended_entities.media)) lists.push(legacy.extended_entities.media);
+    if (legacy.entities && Array.isArray(legacy.entities.media)) lists.push(legacy.entities.media);
+    const photos = [];
+    let videoPoster = "";
+    let duration = "";
+    for (const list of lists) {
+      for (const media of list) {
+        const type = String(media && media.type || "");
+        const src = String(media && (media.media_url_https || media.media_url) || "").trim();
+        if (type === "photo" && /^https?:\/\//i.test(src) && photos.indexOf(src) === -1) photos.push(src);
+        if ((type === "video" || type === "animated_gif") && !videoPoster) {
+          videoPoster = src;
+          const ms = media.video_info && media.video_info.duration_millis;
+          if (ms) {
+            const total = Math.round(Number(ms) / 1000);
+            const m = Math.floor(total / 60);
+            const s = String(total % 60).padStart(2, "0");
+            duration = m + ":" + s;
+          } else {
+            duration = "Video";
+          }
+        }
+      }
+    }
+    return { photos: photos, videoPoster: videoPoster, duration: duration, hasVideo: !!videoPoster };
+  }
+
+  function libraryBookmarkFromTweet(tweet) {
+    const node = libraryTweetNode(tweet) || tweet;
+    if (!node || typeof node !== "object") return null;
+    const id = String(node.rest_id || node.id_str || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const handle = libraryTweetHandle(node);
+    const media = libraryTweetMedia(node);
+    return {
+      key: "b:" + id,
+      id: id,
+      kind: "bookmark",
+      source: "x",
+      url: "https://x.com/" + (handle || "i") + "/status/" + id,
+      handle: handle ? "@" + handle : "",
+      name: libraryTweetName(node) || handle,
+      text: libraryTweetText(node),
+      image: media.photos[0] || media.videoPoster || "",
+      avatar: libraryTweetAvatar(node),
+      timeText: "",
+      duration: media.duration,
+      photos: media.photos,
+      hasVideo: media.hasVideo,
+      local: false,
+      tags: []
+    };
+  }
+
+  function libraryBookmarkCursor(body) {
+    const found = [];
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const kind = String(node.cursorType || node.cursor_type || "").replace(/[_-]+/g, "").toLowerCase();
+      const entry = String(node.entryId || "").toLowerCase();
+      const value = typeof node.value === "string" ? node.value : (typeof node.cursorValue === "string" ? node.cursorValue : "");
+      if (value && (kind === "bottom" || kind === "showmore" || entry.indexOf("cursor-bottom") === 0 || entry.indexOf("cursor-showmore") === 0)) {
+        found.push({ kind: kind || (entry.indexOf("cursor-bottom") === 0 ? "bottom" : "showmore"), value: value });
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) stack.push(node[keys[i]]);
+    }
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].kind === "bottom") return found[i].value;
+    for (let i = found.length - 1; i >= 0; i--) if (found[i].value) return found[i].value;
+    return "";
+  }
+
+  function libraryBookmarksFromTimeline(body) {
+    const posts = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (libraryTweetNode(packed.result) || packed.result);
+      if (tweet) {
+        const item = libraryBookmarkFromTweet(tweet);
+        if (item && !seen.has(item.id)) {
+          seen.add(item.id);
+          posts.push(item);
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return { posts: posts, cursor: libraryBookmarkCursor(body) };
+  }
+
+  function libraryBookmarkAccessPlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (!next.signedIn) return { status: "signed-out", copy: libraryEmptyCopy("bookmarks-signed-out") };
+    if (next.loading) return { status: "loading", copy: libraryEmptyCopy("bookmarks-loading") };
+    if (next.unavailable) return { status: "unavailable", copy: libraryEmptyCopy("bookmarks-unavailable") };
+    if (!(next.count > 0)) return { status: "empty", copy: libraryEmptyCopy("bookmarks-empty") };
+    return { status: "ready", copy: null };
+  }
+
+  function libraryStoragePlan() {
+    return { chromeLocal: true, localStorage: true, server: false };
+  }
+
+  function libraryHelpCopy() {
+    return {
+      title: "About Library",
+      sections: [
+        {
+          heading: "What's here",
+          text: "Videos you save in Watch, posts you save in Read, images you pin in Mosaic, plus your live X Bookmarks when signed in."
+        },
+        {
+          heading: "Stored on this device",
+          text: "Your saved items, pins, and tags stay private and local on this device. No account or server is required."
+        },
+        {
+          heading: "Backup & move",
+          text: "Use Export JSON and Import JSON anytime to back up your Library or move it to another device."
+        }
+      ]
+    };
+  }
+
+  function libraryHelpTogglePlan(open) {
+    return { open: !open };
+  }
+  /* LIBRARY_MODE_END */
+
   /* CHROME_MENUS_START */
   const SS_CHROME_MENUS = "xvt:chromeMenus";
   const LS_CHROME_MENUS = "xvtChromeMenus";
@@ -4444,6 +5087,25 @@
   let lastPosterClick = 0;
   let searchField = null;
   let library = emptyLibrary();
+  let libraryOpen = false;
+  let libraryReturn = false;
+  let libraryFilter = "all";
+  let libraryQuery = "";
+  let libraryTagFilter = "";
+  let libraryTags = emptyLibraryTags();
+  let librarySources = emptyLibrarySources();
+  let libraryBookmarks = [];
+  let libraryBookmarksStatus = "idle";
+  let libraryRoot = null;
+  let libraryBody = null;
+  let librarySearchField = null;
+  let libraryBackBtn = null;
+  let libraryImportInput = null;
+  let libraryNote = null;
+  let libraryHelpBtn = null;
+  let libraryHelpCard = null;
+  let libraryHelpOpen = false;
+  let readBackBtn = null;
   let savedFilter = null;
   let xFolderMode = false;
   let xFolders = [];
@@ -4614,6 +5276,7 @@
         tip
       ]),
       menuAction("Help / Shortcuts", () => openHelp()),
+      menuAction("Library", () => openLibrary()),
       menuAction("Creator Studio", () => openCreatorStudio()),
       autoTranslateItem,
       feedback,
@@ -4708,6 +5371,7 @@
   function onDocumentDismiss() {
     if (appMenuOpen) closeAppMenu();
     if (savedOpen) closeSavedPanel();
+    if (libraryHelpOpen) closeLibraryHelp();
     if (sleepMenuOpen) closeSleepMenu();
     closeCardMenu();
     closeFolderMenu();
@@ -5031,7 +5695,7 @@
     mosaicBackBar = el("div", {
       class: "xvt-mosaic-back", id: "xvt-mosaic-back", hidden: "", "aria-label": "Back to Mosaic"
     }, [mosaicBackBtn]);
-    const readBackBtn = el("button", {
+    readBackBtn = el("button", {
       class: "xvt-read-back-btn", type: "button", text: "Back to Read",
       title: "Back to Read", "aria-label": "Back to Read"
     });
@@ -5082,6 +5746,8 @@
     chromeMenus = el("div", { class: "xvt-chrome-menus", id: "xvt-chrome-menus" }, [chromeMenusInner]);
 
     overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, readNavBar, gridWrap]);
+    buildLibraryPanel();
+    overlay.append(libraryRoot);
 
     // Floating toggle shown when Video Mode is off
     fab = el("button", {
@@ -5890,7 +6556,8 @@
     renderQueued = true;
     requestAnimationFrame(() => {
       renderQueued = false;
-      if (viewMode === "read") renderReadList();
+      if (libraryOpen) renderLibrary();
+      else if (viewMode === "read") renderReadList();
       else if (viewMode === "mosaic") renderMosaic();
       else renderGrid();
     });
@@ -5898,6 +6565,16 @@
 
   function updateCount() {
     syncPlayButtons();
+    if (libraryOpen) {
+      const n = libraryLocalCount(collectLibraryItems({
+        library: library,
+        mosaicLibrary: mosaicLibrary,
+        tags: libraryTags,
+        sources: librarySources
+      }));
+      if (countBadge) countBadge.textContent = n === 1 ? "1 item" : n + " items";
+      return;
+    }
     if (xFolderView) {
       const n = xFolderVideos.length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 video" : n + " videos";
@@ -6564,6 +7241,12 @@
   }
 
   function backToReadList() {
+    if (libraryReturn) {
+      libraryReturn = false;
+      clearReadDetail();
+      openLibrary();
+      return;
+    }
     const saved = readDetailBackState(readListScroll);
     readDetailId = "";
     readDetailPost = null;
@@ -6626,19 +7309,26 @@
   function persistMosaicLibrary(next) {
     mosaicLibrary = normalizeMosaicLibrary(next);
     try { chrome.storage.local.set({ [MOSAIC_STORE]: mosaicLibrary }); } catch { /* ignore */ }
+    try { localStorage.setItem(MOSAIC_STORE, JSON.stringify(mosaicLibrary)); } catch { /* ignore */ }
     if (viewMode === "mosaic") renderMosaic(true);
     else syncMosaicBar();
+    if (libraryOpen) renderLibrary(true);
   }
 
   function loadMosaicLibrary() {
     try {
       chrome.storage.local.get({ [MOSAIC_STORE]: null }, (stored) => {
-        mosaicLibrary = normalizeMosaicLibrary(stored && stored[MOSAIC_STORE]);
+        let raw = stored && stored[MOSAIC_STORE];
+        if (!raw) {
+          try { raw = JSON.parse(localStorage.getItem(MOSAIC_STORE) || "null"); } catch { raw = null; }
+        }
+        mosaicLibrary = normalizeMosaicLibrary(raw);
         if (mosaicCollection !== "*" && !mosaicLibrary.collections.some((c) => c.id === mosaicCollection)) {
           mosaicCollection = "*";
         }
         syncMosaicBar();
         if (viewMode === "mosaic") renderMosaic(true);
+        if (libraryOpen) renderLibrary(true);
       });
     } catch {
       mosaicLibrary = emptyMosaicLibrary();
@@ -6785,8 +7475,10 @@
       referrerpolicy: "no-referrer"
     });
     const mosaicBtn = el("button", {
-      class: "xvt-mosaic-lightbox-close", type: "button", text: "Mosaic",
-      title: "Back to Mosaic", "aria-label": "Back to Mosaic"
+      class: "xvt-mosaic-lightbox-close", type: "button",
+      text: libraryReturn ? "Library" : "Mosaic",
+      title: libraryReturn ? "Back to Library" : "Back to Mosaic",
+      "aria-label": libraryReturn ? "Back to Library" : "Back to Mosaic"
     });
     mosaicBtn.addEventListener("click", (e) => {
       e.preventDefault();
@@ -7010,6 +7702,8 @@
     overlay.classList.toggle("xvt-view-read", read);
     overlay.classList.toggle("xvt-view-mosaic", mosaic);
     overlay.classList.toggle("xvt-view-watch", !posts);
+    overlay.classList.toggle("xvt-view-library", !!libraryOpen);
+    if (libraryRoot) libraryRoot.hidden = !libraryOpen;
     if (modeWatchBtn) {
       modeWatchBtn.classList.toggle("xvt-on", !posts);
       modeWatchBtn.setAttribute("aria-pressed", posts ? "false" : "true");
@@ -7032,6 +7726,9 @@
         ? "Scrolls X's feed underneath to collect more images"
         : read ? "Scrolls X's feed underneath to collect more posts" : "Scrolls X's feed underneath to collect more videos";
     }
+    const gridWrap = overlay.querySelector(".xvt-grid-wrap");
+    if (gridWrap) gridWrap.hidden = !!libraryOpen;
+    if (chromeMenus) chromeMenus.hidden = !!libraryOpen;
     if (grid) grid.hidden = posts;
     if (readList) readList.hidden = !read || !!readDetailId;
     if (readDetail) readDetail.hidden = !(read && readDetailId);
@@ -7039,7 +7736,13 @@
     if (mosaicBar) mosaicBar.hidden = !mosaic;
     if (mosaicBackBar) mosaicBackBar.hidden = !(read && mosaicReturn);
     if (readBackBar) readBackBar.hidden = !(read && readDetailId);
-    if (readNavBar) readNavBar.hidden = !(read && (mosaicReturn || readDetailId));
+    if (readNavBar) readNavBar.hidden = !(read && (mosaicReturn || readDetailId || libraryReturn));
+    if (readBackBtn && read && readDetailId) {
+      const label = libraryReturn ? "Back to Library" : "Back to Read";
+      readBackBtn.textContent = label;
+      readBackBtn.title = label;
+      readBackBtn.setAttribute("aria-label", label);
+    }
     syncReadDetailNav();
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
@@ -7056,13 +7759,17 @@
   function setViewMode(next, persistSession = true, opts) {
     const modeName = normalizeViewMode(next);
     const keepReturn = !!(opts && opts.keepReturn);
+    if (libraryOpen) closeLibraryPanel(false);
     if (!keepReturn) {
+      libraryReturn = false;
       clearMosaicReadReturn();
       clearReadDetail();
     }
     if (viewMode === modeName) {
       applyViewChrome();
       if (viewMode === "read") renderReadList(true);
+      else if (viewMode === "mosaic") renderMosaic(true);
+      else renderGrid();
       return;
     }
     viewMode = modeName;
@@ -10239,6 +10946,8 @@
     closeAppMenu();
     closeSavedPanel();
     closeHelp();
+    closeLibraryHelp();
+    if (libraryOpen) closeLibraryPanel(false);
     const plan = homeClickPlan({ path: location.pathname + location.search, mode });
     if (searchField) searchField.value = "";
     if (plan.exitTheater && mode === "theater") {
@@ -11466,6 +12175,7 @@
 
   function writeLibrary(payload) {
     const plan = storageWritePlan(payload, { syncAvailable: !!storageSyncApi() });
+    try { localStorage.setItem("xvtLibrary", JSON.stringify(payload)); } catch { /* ignore */ }
     chrome.storage.local.set({ xvtLibrary: payload, xvtLibraryArea: plan.area });
     if (plan.area !== "sync") return;
     const sync = storageSyncApi();
@@ -11477,17 +12187,606 @@
     } catch { chrome.storage.local.set({ xvtLibraryArea: "local" }); }
   }
 
+  function persistLocalJson(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore */ }
+    try { chrome.storage.local.set({ [key]: value }); } catch { /* ignore */ }
+  }
+
+  function readLocalJson(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function persistLibraryTags() {
+    persistLocalJson(LIBRARY_TAGS_STORE, libraryTags);
+  }
+
+  function persistLibrarySources() {
+    persistLocalJson(LIBRARY_SOURCES_STORE, librarySources);
+  }
+
+  function rememberLibrarySource(id, source) {
+    const res = setLibrarySource(librarySources, id, source, Date.now());
+    if (res.error) return;
+    librarySources = res.sources;
+    persistLibrarySources();
+  }
+
+  function loadLibraryMeta() {
+    const apply = (tagsRaw, sourcesRaw) => {
+      libraryTags = normalizeLibraryTags(tagsRaw || readLocalJson(LIBRARY_TAGS_STORE));
+      librarySources = normalizeLibrarySources(sourcesRaw || readLocalJson(LIBRARY_SOURCES_STORE));
+      if (libraryOpen) renderLibrary(true);
+    };
+    try {
+      chrome.storage.local.get({ [LIBRARY_TAGS_STORE]: null, [LIBRARY_SOURCES_STORE]: null }, (stored) => {
+        apply(stored && stored[LIBRARY_TAGS_STORE], stored && stored[LIBRARY_SOURCES_STORE]);
+      });
+    } catch {
+      apply(null, null);
+    }
+  }
+
+  function setLibraryNote(text) {
+    if (!libraryNote) return;
+    libraryNote.textContent = text || "";
+    if (libraryNote._xvtTimer) clearTimeout(libraryNote._xvtTimer);
+    if (text) libraryNote._xvtTimer = setTimeout(() => { if (libraryNote) libraryNote.textContent = ""; }, 4000);
+  }
+
+  function closeLibraryHelp() {
+    libraryHelpOpen = false;
+    if (libraryHelpCard) libraryHelpCard.hidden = true;
+    if (libraryHelpBtn) {
+      libraryHelpBtn.setAttribute("aria-expanded", "false");
+      libraryHelpBtn.classList.remove("xvt-on");
+    }
+  }
+
+  function openLibraryHelp() {
+    libraryHelpOpen = true;
+    if (libraryHelpCard) libraryHelpCard.hidden = false;
+    if (libraryHelpBtn) {
+      libraryHelpBtn.setAttribute("aria-expanded", "true");
+      libraryHelpBtn.classList.add("xvt-on");
+    }
+  }
+
+  function toggleLibraryHelp() {
+    if (libraryHelpTogglePlan(libraryHelpOpen).open) openLibraryHelp();
+    else closeLibraryHelp();
+  }
+
+  function closeLibraryPanel(restoreMode) {
+    closeLibraryHelp();
+    libraryOpen = false;
+    if (libraryRoot) libraryRoot.hidden = true;
+    if (restoreMode !== false) {
+      applyViewChrome();
+      scheduleRender();
+    }
+  }
+
+  function openLibrary() {
+    closeAppMenu();
+    closeCreatorStudio();
+    closeLibraryHelp();
+    closeWatchCommentsPopup();
+    libraryOpen = true;
+    libraryReturn = false;
+    if (mode === "theater") {
+      leaveTheaterUI();
+      applyVisibility();
+    }
+    if (libraryRoot) libraryRoot.hidden = false;
+    applyViewChrome();
+    if (libraryBackBtn) {
+      const label = libraryReturnLabel(viewMode);
+      libraryBackBtn.textContent = label;
+      libraryBackBtn.title = label;
+      libraryBackBtn.setAttribute("aria-label", label);
+    }
+    renderLibrary(true);
+    if (libraryFilter === "bookmarks") loadLibraryBookmarks();
+  }
+
+  function librarySignedIn() {
+    return !!(signedInChromePresent() || readCt0());
+  }
+
+  async function loadLibraryBookmarks() {
+    if (!librarySignedIn()) {
+      libraryBookmarks = [];
+      libraryBookmarksStatus = "signed-out";
+      if (libraryOpen) renderLibrary(true);
+      return;
+    }
+    libraryBookmarksStatus = "loading";
+    if (libraryOpen) renderLibrary(true);
+    const posts = [];
+    const seen = new Set();
+    let cursor = "";
+    let failed = false;
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    for (let page = 0; page < 8; page++) {
+      let res = null;
+      try { res = await bookmarkRequest("all", "", cursor); } catch { res = null; }
+      const status = res ? res.httpStatus : 0;
+      if (status < 200 || status >= 300) {
+        failed = page === 0;
+        break;
+      }
+      const parsed = libraryBookmarksFromTimeline(res && res.body);
+      for (const post of parsed.posts) {
+        if (!post || seen.has(post.id)) continue;
+        seen.add(post.id);
+        posts.push(post);
+      }
+      const next = parsed.cursor || "";
+      if (!next || next === cursor) break;
+      cursor = next;
+    }
+    libraryBookmarks = posts;
+    libraryBookmarksStatus = failed ? "unavailable" : (posts.length ? "ready" : "empty");
+    if (libraryOpen) renderLibrary(true);
+  }
+
+  function currentLibraryItems() {
+    if (libraryFilter === "bookmarks") return libraryBookmarks.slice();
+    return collectLibraryItems({
+      library: library,
+      mosaicLibrary: mosaicLibrary,
+      tags: libraryTags,
+      sources: librarySources
+    });
+  }
+
+  function unsaveLibraryItem(item) {
+    if (!item || !item.local) return;
+    if (item.kind === "pinned") {
+      persistMosaicLibrary(unpinMosaicItem(mosaicLibrary, item.id, "*", Date.now()).library);
+      const nextTags = normalizeLibraryTags(libraryTags);
+      delete nextTags.items[item.key];
+      libraryTags = nextTags;
+      persistLibraryTags();
+      return;
+    }
+    let next = library;
+    const cats = categoryIdsForVideo(next, item.id);
+    const video = next.items[item.id] && next.items[item.id].video;
+    for (const cid of cats) next = toggleVideoInCategory(next, video, cid, Date.now()).library;
+    persistLibrary(next);
+    const sources = normalizeLibrarySources(librarySources);
+    delete sources.items[item.id];
+    librarySources = sources;
+    persistLibrarySources();
+    const tags = normalizeLibraryTags(libraryTags);
+    delete tags.items[item.key];
+    libraryTags = tags;
+    persistLibraryTags();
+  }
+
+  function promptLibraryTag(item) {
+    if (!item || !item.local) return;
+    const entered = window.prompt("Add a tag:", "");
+    if (entered == null) return;
+    const res = addLibraryTag(libraryTags, item.key, entered, Date.now());
+    if (res.error) { setLibraryNote(res.error); return; }
+    libraryTags = res.tags;
+    persistLibraryTags();
+    renderLibrary(true);
+  }
+
+  function openLibraryItem(item) {
+    if (!item) return;
+    const action = libraryOpenAction(item);
+    libraryReturn = true;
+    closeLibraryHelp();
+    if (action === "mosaic-lightbox") {
+      const pin = snapshotMosaicPin({
+        id: item.postId || item.id,
+        postId: item.postId || String(item.id || "").split(":")[0],
+        image: item.image,
+        url: item.url,
+        handle: item.handle,
+        name: item.name,
+        avatar: item.avatar,
+        timeText: item.timeText,
+        caption: item.text
+      });
+      if (pin) openMosaicLightbox(pin);
+      return;
+    }
+    closeLibraryPanel(false);
+    if (action === "read-detail") {
+      const post = snapshotReadPost({
+        id: item.postId || item.id,
+        url: item.url,
+        handle: item.handle,
+        name: item.name,
+        avatar: item.avatar,
+        timeText: item.timeText,
+        text: item.text,
+        photos: item.photos || (item.image ? [item.image] : []),
+        hasVideo: !!item.duration,
+        videoPoster: item.image,
+        duration: item.duration
+      });
+      if (post) {
+        setViewMode("read", true, { keepReturn: true });
+        openReadDetail(post);
+      }
+      return;
+    }
+    setViewMode("watch");
+    openTheater({
+      id: item.id,
+      url: item.url,
+      handle: item.handle,
+      name: item.name,
+      caption: item.text,
+      poster: item.image,
+      avatar: item.avatar,
+      duration: item.duration,
+      timeText: item.timeText
+    });
+  }
+
+  function buildLibraryCard(item) {
+    const card = el("article", {
+      class: "xvt-library-card xvt-library-" + item.kind,
+      "data-xvt-library-key": item.key
+    });
+    const media = el("button", {
+      class: "xvt-library-media", type: "button",
+      title: item.kind === "video" ? "Play in Watch" : item.kind === "pinned" ? "Open image" : "Open in Read",
+      "aria-label": item.kind === "video" ? "Play in Watch" : item.kind === "pinned" ? "Open image" : "Open in Read"
+    });
+    if (item.image) {
+      media.append(el("img", { src: item.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }));
+    } else {
+      media.append(el("span", { class: "xvt-library-kind", text: item.kind === "video" ? "Video" : item.kind === "pinned" ? "Pinned" : item.kind === "bookmark" ? "Bookmark" : "Post" }));
+    }
+    media.addEventListener("click", (e) => {
+      e.preventDefault();
+      openLibraryItem(item);
+    });
+    const name = el("div", { class: "xvt-library-name", text: item.name || item.handle || "Saved item" });
+    const meta = el("div", { class: "xvt-library-meta", text: [item.handle, item.timeText, item.duration].filter(Boolean).join(" · ") });
+    const text = el("p", { class: "xvt-library-text", text: item.text || "" });
+    const tags = el("div", { class: "xvt-library-card-tags" });
+    for (const tag of item.tags || []) {
+      const chip = el("button", {
+        class: "xvt-library-tag", type: "button", text: tag,
+        title: "Filter by " + tag, "aria-label": "Filter by " + tag
+      });
+      chip.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        libraryTagFilter = libraryTagFilter === tag ? "" : tag;
+        renderLibrary(true);
+      });
+      const remove = el("button", {
+        class: "xvt-library-tag-x", type: "button", text: "×",
+        title: "Remove tag " + tag, "aria-label": "Remove tag " + tag
+      });
+      remove.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        libraryTags = removeLibraryTag(libraryTags, item.key, tag, Date.now()).tags;
+        persistLibraryTags();
+        renderLibrary(true);
+      });
+      tags.append(el("span", { class: "xvt-library-tag-wrap" }, [chip, item.local ? remove : null]));
+    }
+    if (item.local) {
+      const add = el("button", {
+        class: "xvt-library-tag-add", type: "button", text: "+ Tag",
+        title: "Add a tag", "aria-label": "Add a tag"
+      });
+      add.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        promptLibraryTag(item);
+      });
+      tags.append(add);
+    }
+    const open = el("a", {
+      class: "xvt-library-open", href: item.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    bindOpenOnXLink(open, item.url);
+    const actions = el("div", { class: "xvt-library-actions" }, [open]);
+    if (item.local) {
+      const remove = el("button", {
+        class: "xvt-library-remove", type: "button",
+        text: item.kind === "pinned" ? "Unpin" : "Remove",
+        title: item.kind === "pinned" ? "Unpin from Mosaic" : "Remove from Library",
+        "aria-label": item.kind === "pinned" ? "Unpin from Mosaic" : "Remove from Library"
+      });
+      remove.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        unsaveLibraryItem(item);
+      });
+      actions.append(remove);
+    }
+    const body = el("div", { class: "xvt-library-card-body" }, [name, meta, text, tags, actions]);
+    card.append(media, body);
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("a, button")) return;
+      openLibraryItem(item);
+    });
+    return card;
+  }
+
+  function renderLibraryHelpCard() {
+    if (!libraryHelpCard) return;
+    const copy = libraryHelpCopy();
+    libraryHelpCard.replaceChildren();
+    libraryHelpCard.append(el("h3", { class: "xvt-library-help-title", text: copy.title }));
+    for (const section of copy.sections) {
+      libraryHelpCard.append(
+        el("div", { class: "xvt-library-help-heading", text: section.heading }),
+        el("p", { class: "xvt-library-help-text", text: section.text })
+      );
+    }
+  }
+
+  function renderLibrary(force) {
+    if (!libraryRoot || !libraryBody) return;
+    if (libraryBackBtn) {
+      const label = libraryReturnLabel(viewMode);
+      libraryBackBtn.textContent = label;
+      libraryBackBtn.title = label;
+      libraryBackBtn.setAttribute("aria-label", label);
+    }
+    const localItems = collectLibraryItems({
+      library: library,
+      mosaicLibrary: mosaicLibrary,
+      tags: libraryTags,
+      sources: librarySources
+    });
+    const sourceItems = libraryFilter === "bookmarks" ? libraryBookmarks.slice() : localItems;
+    const visible = filterLibraryItems(sourceItems, {
+      filter: libraryFilter === "bookmarks" ? "bookmarks" : libraryFilter,
+      query: libraryQuery,
+      tag: libraryFilter === "bookmarks" ? "" : libraryTagFilter
+    });
+    const count = libraryLocalCount(localItems);
+    const countEl = libraryRoot.querySelector(".xvt-library-count");
+    if (countEl) countEl.textContent = count === 1 ? "1 item" : count + " items";
+    const chips = libraryRoot.querySelector(".xvt-library-filters");
+    if (chips) {
+      for (const btn of chips.querySelectorAll(".xvt-library-filter")) {
+        const on = btn.getAttribute("data-filter") === libraryFilter;
+        btn.classList.toggle("xvt-on", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+      }
+    }
+    const tagBar = libraryRoot.querySelector(".xvt-library-tagbar");
+    if (tagBar) {
+      tagBar.replaceChildren();
+      const names = allLibraryTagNames(libraryTags);
+      tagBar.hidden = !names.length || libraryFilter === "bookmarks";
+      for (const tag of names) {
+        const pill = el("button", {
+          class: "xvt-library-tag-pill" + (libraryTagFilter === tag ? " xvt-on" : ""),
+          type: "button", text: tag, title: "Filter by " + tag
+        });
+        pill.addEventListener("click", () => {
+          libraryTagFilter = libraryTagFilter === tag ? "" : tag;
+          renderLibrary(true);
+        });
+        tagBar.append(pill);
+      }
+    }
+    const sig = [
+      libraryFilter, libraryQuery, libraryTagFilter, libraryBookmarksStatus,
+      visible.map((item) => item.key + ":" + (item.tags || []).join(",")).join("|"),
+      String(count)
+    ].join("##");
+    if (!force && libraryBody.dataset.sig === sig) return;
+    libraryBody.dataset.sig = sig;
+    libraryBody.replaceChildren();
+
+    if (libraryFilter === "bookmarks") {
+      const plan = libraryBookmarkAccessPlan({
+        signedIn: librarySignedIn(),
+        loading: libraryBookmarksStatus === "loading",
+        unavailable: libraryBookmarksStatus === "unavailable",
+        count: libraryBookmarks.length
+      });
+      if (plan.status !== "ready") {
+        const empty = el("div", { class: "xvt-library-empty" }, [
+          el("div", { class: "xvt-library-empty-title", text: plan.copy.title }),
+          el("div", { class: "xvt-library-empty-sub", text: plan.copy.sub })
+        ]);
+        if (plan.copy.href) {
+          const link = el("a", {
+            class: "xvt-library-open", href: plan.copy.href, target: "_blank", rel: "noopener noreferrer",
+            text: plan.copy.action || "Open on X"
+          });
+          bindOpenOnXLink(link, plan.copy.href);
+          empty.append(link);
+        }
+        libraryBody.append(empty);
+        return;
+      }
+    }
+
+    if (!visible.length) {
+      const kind = libraryQuery || libraryTagFilter ? "search" : (libraryFilter === "all" ? "empty" : libraryFilter);
+      const copy = libraryEmptyCopy(kind === "bookmarks" ? "bookmarks-empty" : kind);
+      libraryBody.append(el("div", { class: "xvt-library-empty" }, [
+        el("div", { class: "xvt-library-empty-title", text: copy.title }),
+        el("div", { class: "xvt-library-empty-sub", text: copy.sub })
+      ]));
+      return;
+    }
+    const gridEl = el("div", { class: "xvt-library-grid" });
+    for (const item of visible) gridEl.append(buildLibraryCard(item));
+    libraryBody.append(gridEl);
+  }
+
+  function downloadMorphxLibrary() {
+    const json = exportMorphxLibrary({
+      library: library,
+      mosaicLibrary: mosaicLibrary,
+      tags: libraryTags,
+      sources: librarySources
+    }, new Date().toISOString());
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: libraryExportFilename(new Date()) });
+    document.documentElement.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    setLibraryNote("Exported Library backup.");
+    showBookmarkToast("Exported Library backup.");
+  }
+
+  function importMorphxLibraryFile(input) {
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = importMorphxLibrary({
+        library: library,
+        mosaicLibrary: mosaicLibrary,
+        tags: libraryTags,
+        sources: librarySources
+      }, String(reader.result || ""), Date.now());
+      if (res.error) {
+        setLibraryNote(res.error);
+        showBookmarkToast(res.error);
+        return;
+      }
+      libraryTags = res.tags;
+      librarySources = res.sources;
+      persistLibraryTags();
+      persistLibrarySources();
+      persistMosaicLibrary(res.mosaicLibrary);
+      persistLibrary(res.library);
+      const message = "Imported " + res.imported + (res.imported === 1 ? " item." : " items.");
+      setLibraryNote(message);
+      showBookmarkToast(message);
+      renderLibrary(true);
+    };
+    reader.onerror = () => {
+      setLibraryNote("Couldn't read that file.");
+      showBookmarkToast("Couldn't read that file.");
+    };
+    reader.readAsText(file);
+  }
+
+  function buildLibraryPanel() {
+    if (libraryRoot) return libraryRoot;
+    libraryBackBtn = el("button", {
+      class: "xvt-btn xvt-library-back", type: "button", text: "Back to Watch",
+      title: "Back to Watch", "aria-label": "Back to Watch"
+    });
+    libraryBackBtn.addEventListener("click", () => closeLibraryPanel(true));
+    libraryHelpBtn = el("button", {
+      class: "xvt-library-help-btn", type: "button", text: "?",
+      title: "About Library", "aria-label": "About Library",
+      "aria-expanded": "false", "aria-controls": "xvt-library-help"
+    });
+    libraryHelpBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleLibraryHelp();
+    });
+    libraryHelpCard = el("div", {
+      id: "xvt-library-help", class: "xvt-library-help", hidden: "",
+      role: "dialog", "aria-label": "About Library"
+    });
+    libraryHelpCard.addEventListener("click", (e) => e.stopPropagation());
+    renderLibraryHelpCard();
+    const exportBtn = el("button", {
+      class: "xvt-btn xvt-library-export", type: "button", text: "Export JSON",
+      title: "Download a Library backup"
+    });
+    exportBtn.addEventListener("click", () => downloadMorphxLibrary());
+    libraryImportInput = el("input", {
+      class: "xvt-library-file", type: "file", accept: "application/json,.json",
+      hidden: "", "aria-label": "Import Library JSON"
+    });
+    libraryImportInput.addEventListener("change", () => importMorphxLibraryFile(libraryImportInput));
+    const importBtn = el("button", {
+      class: "xvt-btn xvt-library-import", type: "button", text: "Import JSON",
+      title: "Merge a Library backup"
+    });
+    importBtn.addEventListener("click", () => libraryImportInput.click());
+    librarySearchField = el("input", {
+      class: "xvt-library-search", type: "search", placeholder: "Search Library",
+      "aria-label": "Search Library", autocomplete: "off"
+    });
+    librarySearchField.addEventListener("input", () => {
+      libraryQuery = librarySearchField.value;
+      renderLibrary(true);
+    });
+    const filters = el("div", { class: "xvt-library-filters", role: "group", "aria-label": "Library filters" });
+    const filterDefs = [
+      ["all", "All"],
+      ["videos", "Videos"],
+      ["posts", "Posts"],
+      ["pinned", "Pinned"],
+      ["bookmarks", "X Bookmarks"]
+    ];
+    for (const pair of filterDefs) {
+      const btn = el("button", {
+        class: "xvt-library-filter" + (pair[0] === "all" ? " xvt-on" : ""),
+        type: "button", text: pair[1], "data-filter": pair[0],
+        "aria-pressed": pair[0] === "all" ? "true" : "false"
+      });
+      btn.addEventListener("click", () => {
+        libraryFilter = pair[0];
+        if (libraryFilter === "bookmarks") loadLibraryBookmarks();
+        else renderLibrary(true);
+      });
+      filters.append(btn);
+    }
+    const tagBar = el("div", { class: "xvt-library-tagbar", hidden: "", "aria-label": "Library tags" });
+    libraryNote = el("div", { class: "xvt-library-note", role: "status" });
+    libraryBody = el("div", { class: "xvt-library-body" });
+    const head = el("div", { class: "xvt-library-head" }, [
+      libraryBackBtn,
+      el("h2", { class: "xvt-library-title", text: "Library" }),
+      el("span", { class: "xvt-library-count", text: "0 items" }),
+      libraryHelpBtn,
+      el("div", { class: "xvt-library-head-actions" }, [exportBtn, importBtn, libraryImportInput])
+    ]);
+    const tools = el("div", { class: "xvt-library-tools" }, [librarySearchField, filters, tagBar, libraryNote]);
+    libraryRoot = el("div", {
+      id: "xvt-library", hidden: "", role: "dialog", "aria-label": "Library"
+    }, [head, libraryHelpCard, tools, libraryBody]);
+    libraryRoot.addEventListener("click", (e) => {
+      if (!libraryHelpOpen) return;
+      if (e.target.closest(".xvt-library-help, .xvt-library-help-btn")) return;
+      closeLibraryHelp();
+    });
+    return libraryRoot;
+  }
+
   function persistLibrary(next) {
     library = normalizeLibrary(next);
     renderSavedBar();
     if (savedFilter) renderSavedView();
     refreshSaveAffordances();
     writeLibrary(library);
+    if (libraryOpen) renderLibrary(true);
   }
 
   function loadSavedLibrary() {
     chrome.storage.local.get({ xvtLibrary: null }, (local) => {
-      const localValue = local && local.xvtLibrary;
+      let localValue = local && local.xvtLibrary;
+      if (!localValue) localValue = readLocalJson("xvtLibrary");
       const apply = (value) => {
         library = normalizeLibrary(value);
         if (savedFilter && savedFilter !== "*" && !library.categories.some((c) => c.id === savedFilter)) {
@@ -11497,6 +12796,7 @@
         refreshSaveAffordances();
         if (savedFilter) renderSavedView();
         syncMoveBanner();
+        if (libraryOpen) renderLibrary(true);
       };
       const sync = storageSyncApi();
       if (!sync) { apply(localValue); return; }
@@ -11628,6 +12928,7 @@
         const res = toggleVideoInCategory(library, item, cat.id, Date.now());
         if (res.error) { setSavedNote(res.error); box.checked = !box.checked; return; }
         persistLibrary(res.library);
+        rememberLibrarySource(item.id, viewMode === "read" ? "read" : "watch");
       });
       saveMenu.append(el("label", { class: "xvt-save-row" }, [box, el("span", { text: cat.name })]));
     }
@@ -11637,7 +12938,10 @@
       const created = addCategoryFromPrompt();
       if (!created || !saveMenuItem) return;
       const res = toggleVideoInCategory(library, saveMenuItem, created.id, Date.now());
-      if (!res.error) persistLibrary(res.library);
+      if (!res.error) {
+        persistLibrary(res.library);
+        rememberLibrarySource(saveMenuItem.id, viewMode === "read" ? "read" : "watch");
+      }
       drawSaveMenu();
       placeSaveMenu(saveAnchor);
     });
@@ -13705,6 +15009,12 @@
     });
     leaveTheaterUI();
     theaterFrom = null;
+    if (libraryReturn) {
+      libraryReturn = false;
+      applyVisibility();
+      openLibrary();
+      return;
+    }
     if (plan.method === "replace" || plan.method === "assign") {
       // Load the saved feed directly. history.back() would stop on the previous
       // autoplayed video, because each of those used to push its own entry.
@@ -14094,6 +15404,7 @@
     }
     loadSavedLibrary();
     loadMosaicLibrary();
+    loadLibraryMeta();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
     chrome.storage.local.get({
@@ -14293,6 +15604,18 @@
         e.preventDefault();
         e.stopPropagation();
         closeHelp();
+        return;
+      }
+      if (e.key === "Escape" && libraryHelpOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeLibraryHelp();
+        return;
+      }
+      if (e.key === "Escape" && libraryOpen && !readDetailId && !mosaicLightbox) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeLibraryPanel(true);
         return;
       }
       if (e.key === "Escape" && readDetailEscapeAction({
