@@ -115,6 +115,8 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. The Android app shows its own app version."
             echo
+            echo "Mosaic is a new mode in the top-left Watch | Read | Mosaic switcher. It shows photo posts X has already loaded as a responsive masonry wall. Pin to Mosaic saves images into local collections, and Live and Pinned switch between the feed wall and those collections. The collapsible menu toggle (Hide / Menus) is now available on all screen sizes — phone, tablet, and desktop. Stats view now includes a Comments list with direct links to each comment on X."
+            echo
             echo "Read mode titles, post bodies, and quotes now use a clean sans-serif font stack. Phone screens, including Android, now start with collapsible menus: tap Menus to slide search, filters, and navigation down, and Hide to slide them back up."
             echo
             echo "Read mode is a list view beside Watch. A Watch / Read toggle in the top bar switches between the video grid and a clean reading column of posts, threads, and long-form notes. Photos and video stay behind Show / Hide media pills, counts stay quiet, and each item offers Open on X, Save, and Bookmark. A red heart Leave a tip button sits in the top bar. + Post video stays attached to the app: a modal child window on desktop, and a centered popup in the Chrome, Edge, and Firefox extensions."
