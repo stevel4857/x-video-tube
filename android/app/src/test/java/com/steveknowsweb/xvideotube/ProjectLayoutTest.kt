@@ -51,6 +51,9 @@ class ProjectLayoutTest {
         assertTrue(script.contains("[searchForm, postBtn, normalBtn, gridTipBtn, gridMenuBtn]"))
         assertTrue(script.contains("xvt-tip-heart"))
         assertTrue(script.contains("Leave a tip"))
+        assertTrue(script.contains("text: \"Mosaic\""))
+        assertTrue(script.contains("Pin to Mosaic"))
+        assertTrue(script.contains("xvt-mosaic-wall"))
         val bridge = File(moduleDir, "src/main/java/com/steveknowsweb/xvideotube/XvtJsBridge.kt").readText()
         assertTrue(bridge.contains("fun saveVideo"))
         assertTrue(bridge.contains("fun openComposer"))
@@ -63,6 +66,7 @@ class ProjectLayoutTest {
         val mobile = File(moduleDir, "src/main/assets/xvt-mobile.css").readText()
         assertFalse(mobile.contains(".xvt-folder-sheet"))
         assertFalse(mobile.contains("#xvt-bookmarks .xvt-bookmarks-list"))
+        assertTrue(mobile.contains(".xvt-mosaic-wall"))
     }
 
     @Test
