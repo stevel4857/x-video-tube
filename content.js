@@ -1427,6 +1427,78 @@
     return { ok: true, url, filename, error: "" };
   }
 
+  function studioHandleNormalize(value) {
+    return String(value == null ? "" : value).trim().replace(/^@+/, "").trim();
+  }
+
+  function studioHandleValid(handle) {
+    return /^[A-Za-z0-9_]{1,15}$/.test(String(handle || ""));
+  }
+
+  function studioHandleChangePlan(entered) {
+    if (entered == null) return { action: "cancel", handle: "" };
+    const handle = studioHandleNormalize(entered);
+    if (!handle) return { action: "clear", handle: "" };
+    if (!studioHandleValid(handle)) return { action: "invalid", handle };
+    return { action: "save", handle };
+  }
+
+  function studioHandleForLoad(forcedHandle, detectedHandle) {
+    const forced = studioHandleNormalize(forcedHandle);
+    if (forced && studioHandleValid(forced)) return forced;
+    return studioHandleNormalize(detectedHandle);
+  }
+
+  function studioCookieValue(cookieHeader, name) {
+    const want = String(name || "").toLowerCase();
+    if (!want) return "";
+    const parts = String(cookieHeader || "").split(";");
+    for (let i = 0; i < parts.length; i++) {
+      const piece = parts[i].trim();
+      const eq = piece.indexOf("=");
+      if (eq <= 0) continue;
+      if (piece.slice(0, eq).trim().toLowerCase() !== want) continue;
+      let value = piece.slice(eq + 1).trim().replace(/^"|"$/g, "");
+      try { value = decodeURIComponent(value); } catch { /* keep raw */ }
+      return value;
+    }
+    return "";
+  }
+
+  function studioTwidUserId(cookieHeader) {
+    const twid = studioCookieValue(cookieHeader, "twid");
+    const match = String(twid || "").match(/^u=(\d{1,30})$/);
+    return match ? match[1] : "";
+  }
+
+  function studioHandleFromAccountBody(body) {
+    if (!body || typeof body !== "object") return "";
+    const raw = body.screen_name || body.screenName || (body.user && (body.user.screen_name || body.user.screenName)) || "";
+    const handle = studioHandleNormalize(raw);
+    return studioHandleValid(handle) ? handle : "";
+  }
+
+  function studioDomHandleFromProfileHref(href) {
+    const match = String(href || "").match(/^\/([A-Za-z0-9_]{1,15})(?:\/|$)/);
+    if (!match) return "";
+    if (["home", "explore", "notifications", "messages", "i", "search", "settings", "compose"].includes(match[1].toLowerCase())) return "";
+    return match[1];
+  }
+
+  function studioResolvedSignedInHandle(parts) {
+    const src = parts || {};
+    if (src.overrideActive) {
+      const forced = studioHandleNormalize(src.override);
+      if (studioHandleValid(forced)) return forced;
+    }
+    const keys = ["dom", "settings", "credentials", "restId", "stored"];
+    for (let i = 0; i < keys.length; i++) {
+      const handle = studioHandleNormalize(src[keys[i]]);
+      if (studioHandleValid(handle)) return handle;
+    }
+    return "";
+  }
+
   function studioVideoFromTweet(tweet, handle) {
     if (!studioAuthoredBy(tweet, handle)) return null;
     const base = videoFromTweet(tweet);
@@ -3152,6 +3224,7 @@
   let studioVideos = [];
   let studioFollowers = null;
   let studioHandle = "";
+  let studioHandleForced = null;
   let studioName = "";
   let studioStatus = "loading";
   let studioError = "";
@@ -5152,29 +5225,120 @@
     applyChromeMenus();
   }
 
-  function detectMyHandle() {
-    const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+  function rememberMyHandle(handle) {
+    const clean = studioHandleNormalize(handle);
+    if (!studioHandleValid(clean)) return "";
+    try { localStorage.setItem("xvt_my_handle", clean); } catch { /* ignore */ }
+    return clean;
+  }
+
+  function storedMyHandle() {
+    try { return studioHandleNormalize(localStorage.getItem("xvt_my_handle") || ""); } catch { return ""; }
+  }
+
+  function studioHandleOverrideActive() {
+    try { return localStorage.getItem("xvt_my_handle_override") === "1"; } catch { return false; }
+  }
+
+  function studioHandleOverrideWrite(handle) {
+    const clean = rememberMyHandle(handle);
+    if (!clean) return "";
+    try { localStorage.setItem("xvt_my_handle_override", "1"); } catch { /* ignore */ }
+    studioHandleForced = clean;
+    return clean;
+  }
+
+  function studioHandleOverrideClear() {
+    studioHandleForced = null;
+    try { localStorage.removeItem("xvt_my_handle_override"); } catch { /* ignore */ }
+  }
+
+  function detectMyHandleFromDom() {
+    const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
+      || document.querySelector('a[data-testid="DashButton_ProfileIcon_Link"]')
+      || document.querySelector('a[aria-label="Profile"][href^="/"]');
     if (profileLink) {
-      const href = profileLink.getAttribute("href") || "";
-      const m = href.match(/^\/([A-Za-z0-9_]{1,15})(?:\/|$)/);
-      if (m && !["home", "explore", "notifications", "messages", "i", "search"].includes(m[1].toLowerCase())) {
-        try { localStorage.setItem("xvt_my_handle", m[1]); } catch {}
-        return m[1];
-      }
+      const handle = studioDomHandleFromProfileHref(profileLink.getAttribute("href") || "");
+      if (handle) return rememberMyHandle(handle);
     }
     const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
     if (switcher) {
       const m = (switcher.textContent || "").match(/@([A-Za-z0-9_]{1,15})/);
-      if (m) {
-        try { localStorage.setItem("xvt_my_handle", m[1]); } catch {}
-        return m[1];
-      }
+      if (m) return rememberMyHandle(m[1]);
     }
-    try { return localStorage.getItem("xvt_my_handle") || ""; } catch { return ""; }
+    return "";
   }
 
-  function openMyChannel() {
-    let handle = detectMyHandle();
+  function detectMyHandle() {
+    return detectMyHandleFromDom() || storedMyHandle();
+  }
+
+  function xAccountHeaders() {
+    return {
+      authorization: "Bearer " + (xBearer || X_WEB_BEARER),
+      "x-csrf-token": readCt0(),
+      "x-twitter-auth-type": "OAuth2Session",
+      "x-twitter-active-user": "yes",
+      accept: "application/json"
+    };
+  }
+
+  async function fetchXAccountJson(path) {
+    const res = await fetch("https://x.com" + path, {
+      method: "GET",
+      credentials: "include",
+      headers: xAccountHeaders()
+    });
+    if (!res.ok) return null;
+    try { return await res.json(); } catch { return null; }
+  }
+
+  async function fetchSignedInHandle() {
+    try { discoverXFolderOps(); } catch { /* ignore */ }
+    try {
+      const settings = studioHandleFromAccountBody(await fetchXAccountJson("/i/api/1.1/account/settings.json"));
+      if (settings) return rememberMyHandle(settings);
+    } catch { /* ignore */ }
+    try {
+      const credentials = studioHandleFromAccountBody(await fetchXAccountJson("/i/api/1.1/account/verify_credentials.json?skip_status=true&include_email=false"));
+      if (credentials) return rememberMyHandle(credentials);
+    } catch { /* ignore */ }
+    let userId = "";
+    try { userId = studioTwidUserId(document.cookie); } catch { userId = ""; }
+    if (!userId) return "";
+    try {
+      const res = await gql("UserByRestId", { userId: userId, withSafetyModeUserFields: true }, "GET");
+      const profile = studioProfileFromBody(res && res.body);
+      if (studioHandleValid(profile.handle)) return rememberMyHandle(profile.handle);
+    } catch { /* ignore */ }
+    return "";
+  }
+
+  async function resolveMyHandle() {
+    if (studioHandleOverrideActive()) {
+      const forced = storedMyHandle();
+      if (studioHandleValid(forced)) {
+        studioHandleForced = forced;
+        return forced;
+      }
+    }
+    const detected = studioResolvedSignedInHandle({
+      dom: detectMyHandleFromDom(),
+      settings: "",
+      credentials: "",
+      restId: "",
+      stored: ""
+    });
+    if (detected) return detected;
+    const remote = await fetchSignedInHandle();
+    return studioResolvedSignedInHandle({
+      settings: remote,
+      stored: storedMyHandle()
+    });
+  }
+
+  async function openMyChannel() {
+    let handle = detectMyHandleFromDom() || await fetchSignedInHandle() || storedMyHandle();
     if (!handle) {
       const entered = window.prompt("Enter your X @handle to view your video channel:", "");
       if (!entered) return;
@@ -7966,6 +8130,7 @@
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
+    UserByRestId: ["tD8zKvQzwY3kdx5yz6YmOw", "GazOglcBZj37aC2iLjJ5hg", "xf3jd90KKBCUxdlI_tNHZw"],
     UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
     SearchTimeline: ["BYppgupFFS2yqVmmRNjlsw"],
@@ -10640,16 +10805,11 @@
     if (studioStatus === "need-handle") {
       const ask = el("button", { class: "xvt-btn xvt-btn-primary", type: "button", text: "Enter @handle" });
       ask.addEventListener("click", () => {
-        const entered = window.prompt("Enter your X @handle:", "");
-        if (!entered) return;
-        const handle = entered.replace(/^@+/, "").trim();
-        if (!handle) return;
-        try { localStorage.setItem("xvt_my_handle", handle); } catch { /* ignore */ }
-        loadCreatorStudio();
+        applyStudioHandlePrompt(window.prompt("Enter your X @handle:", studioHandle || ""));
       });
       studioBody.append(
         el("p", { class: "xvt-studio-note", text: "Sign in on X so Video Tube can read your handle, or enter it." }),
-        ask
+        el("div", { class: "xvt-studio-error-actions" }, [ask, studioAutoDetectHandleButton()])
       );
       return;
     }
@@ -10658,7 +10818,7 @@
       retry.addEventListener("click", () => loadCreatorStudio());
       studioBody.append(
         el("p", { class: "xvt-studio-note", text: studioError || "Could not load your videos." }),
-        retry
+        el("div", { class: "xvt-studio-error-actions" }, [retry, studioChangeHandleButton(), studioAutoDetectHandleButton()])
       );
       return;
     }
@@ -10667,9 +10827,56 @@
       studioTabButton("content", "Content"),
       studioTabButton("analytics", "Analytics")
     ]);
-    studioBody.append(handleLine, tabs);
+    const handleActions = [handleLine, studioChangeHandleButton()];
+    if (studioHandleOverrideActive() || studioHandleForced) handleActions.push(studioAutoDetectHandleButton());
+    studioBody.append(
+      el("div", { class: "xvt-studio-handle-row" }, handleActions),
+      tabs
+    );
     if (studioTab === "analytics") studioBody.append(renderStudioAnalytics());
     else studioBody.append(renderStudioContent());
+  }
+
+  function studioChangeHandleButton() {
+    const btn = el("button", {
+      class: "xvt-btn xvt-studio-change-handle",
+      type: "button",
+      text: "Change @handle",
+      "aria-label": "Change @handle"
+    });
+    btn.addEventListener("click", () => {
+      applyStudioHandlePrompt(window.prompt("Enter your X @handle:", studioHandle || ""));
+    });
+    return btn;
+  }
+
+  function studioAutoDetectHandleButton() {
+    const btn = el("button", {
+      class: "xvt-btn xvt-studio-auto-handle",
+      type: "button",
+      text: "Auto-detect",
+      "aria-label": "Auto-detect signed-in @handle"
+    });
+    btn.addEventListener("click", () => resetStudioHandleToAutoDetect());
+    return btn;
+  }
+
+  function resetStudioHandleToAutoDetect() {
+    studioHandleOverrideClear();
+    studioHandle = "";
+    studioName = "";
+    loadCreatorStudio();
+  }
+
+  function applyStudioHandlePrompt(entered) {
+    const plan = studioHandleChangePlan(entered);
+    if (plan.action === "cancel" || plan.action === "invalid") return;
+    if (plan.action === "clear") {
+      resetStudioHandleToAutoDetect();
+      return;
+    }
+    studioHandleOverrideWrite(plan.handle);
+    loadCreatorStudio(plan.handle);
   }
 
   function studioTabButton(id, label) {
@@ -10839,7 +11046,7 @@
     ]);
   }
 
-  async function loadCreatorStudio() {
+  async function loadCreatorStudio(overrideHandle) {
     const token = ++studioToken;
     studioPage = 1;
     studioStatus = "loading";
@@ -10847,8 +11054,22 @@
     studioDeleteError = "";
     studioVideos = [];
     renderCreatorStudio();
-    const handle = detectMyHandle();
+    if (arguments.length > 0) {
+      const next = studioHandleNormalize(overrideHandle);
+      if (next && studioHandleValid(next)) studioHandleOverrideWrite(next);
+      else studioHandleOverrideClear();
+    }
+    let handle = "";
+    if (studioHandleForced && studioHandleValid(studioHandleForced)) handle = studioHandleForced;
+    else if (studioHandleOverrideActive()) handle = studioHandleForLoad(storedMyHandle(), "");
     if (!handle) {
+      try { handle = await resolveMyHandle(); } catch { handle = detectMyHandle(); }
+    }
+    if (token !== studioToken) return;
+    handle = studioHandleForLoad(studioHandleForced, handle);
+    if (!handle) {
+      studioHandle = "";
+      studioName = "";
       studioStatus = "need-handle";
       renderCreatorStudio();
       return;

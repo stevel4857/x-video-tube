@@ -1846,7 +1846,20 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   flex-direction: column;
   gap: 14px;
 }
-.xvt-studio-handle { margin: 0; color: #aaa; }
+.xvt-studio-handle-row,
+.xvt-studio-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.xvt-studio-handle { margin: 0; color: #aaa; min-width: 0; overflow-wrap: anywhere; }
+.xvt-studio-change-handle,
+.xvt-studio-auto-handle {
+  font-size: 13px;
+  padding: 6px 12px;
+  flex: 0 0 auto;
+}
 .xvt-studio-heading { margin: 0; font-size: 15px; }
 .xvt-studio-note { margin: 0; color: #ccc; line-height: 1.4; }
 .xvt-studio-tiles {
