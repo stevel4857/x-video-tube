@@ -3856,6 +3856,7 @@
 
   /* CHROME_MENUS_START */
   const SS_CHROME_MENUS = "xvt:chromeMenus";
+  const LS_CHROME_MENUS = "xvtChromeMenus";
 
   function chromeMenusPhoneViewport(width, height) {
     const w = Number(width) || 0;
@@ -3869,9 +3870,23 @@
     return open ? "Hide" : "Menus";
   }
 
+  function chromeMenusStoredFlag(value) {
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    return null;
+  }
+
+  function chromeMenusReadStored(localValue, sessionValue, extensionValue) {
+    const local = chromeMenusStoredFlag(localValue);
+    if (local !== null) return local;
+    const session = chromeMenusStoredFlag(sessionValue);
+    if (session !== null) return session;
+    return chromeMenusStoredFlag(extensionValue);
+  }
+
   function chromeMenusStartOpen(phone, stored) {
-    if (stored === true || stored === 1 || stored === "1") return true;
-    if (stored === false || stored === 0 || stored === "0") return false;
+    const flag = chromeMenusStoredFlag(stored);
+    if (flag !== null) return flag;
     return !phone;
   }
   /* CHROME_MENUS_END */
@@ -4250,6 +4265,7 @@
   let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
+  let chromeMenusExtensionStored = null;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
@@ -6959,14 +6975,27 @@
     }
   }
 
+  function persistChromeMenusOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_CHROME_MENUS, flag); } catch { /* ignore */ }
+    ssSet(SS_CHROME_MENUS, !!open);
+    try { chrome.storage.local.set({ xvtChromeMenus: !!open }); } catch { /* ignore */ }
+  }
+
+  function readChromeMenusStored() {
+    let localValue = null;
+    try { localValue = localStorage.getItem(LS_CHROME_MENUS); } catch { localValue = null; }
+    return chromeMenusReadStored(localValue, ssGet(SS_CHROME_MENUS), chromeMenusExtensionStored);
+  }
+
   function setChromeMenusOpen(open, persistSession = true) {
     chromeMenusOpen = !!open;
-    if (persistSession) ssSet(SS_CHROME_MENUS, chromeMenusOpen);
+    if (persistSession) persistChromeMenusOpen(chromeMenusOpen);
     applyChromeMenus();
   }
 
   function restoreChromeMenus() {
-    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), ssGet(SS_CHROME_MENUS));
+    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), readChromeMenusStored());
     applyChromeMenus();
   }
 
@@ -13687,9 +13716,11 @@
       xvtUpdateDismissed: "",
       xvtStudioPageSize: 30,
       xvtStudioTab: "content",
-      xvtAutoTranslate: false
+      xvtAutoTranslate: false,
+      xvtChromeMenus: null
     }, (s) => {
       enabled = s.xvtEnabled !== false;
+      if (s.xvtChromeMenus === true || s.xvtChromeMenus === false) chromeMenusExtensionStored = s.xvtChromeMenus;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       setAutoTranslate(s.xvtAutoTranslate === true);

@@ -15,7 +15,7 @@ function loadChromeMenus() {
   assert.ok(start !== -1 && end > start, "chrome menus policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { chromeMenusPhoneViewport, chromeMenusToggleLabel, chromeMenusStartOpen, SS_CHROME_MENUS };"
+    body + "\nreturn { chromeMenusPhoneViewport, chromeMenusToggleLabel, chromeMenusStartOpen, chromeMenusStoredFlag, chromeMenusReadStored, SS_CHROME_MENUS, LS_CHROME_MENUS };"
   )();
 }
 
@@ -43,6 +43,51 @@ test("phone menus start collapsed, larger screens start open, and the last toggl
   assert.equal(api.chromeMenusToggleLabel(false), "Menus");
   assert.equal(api.chromeMenusToggleLabel(true), "Hide");
   assert.equal(api.SS_CHROME_MENUS, "xvt:chromeMenus");
+  assert.equal(api.LS_CHROME_MENUS, "xvtChromeMenus");
+});
+
+test("the Menus toggle state is saved and restored on reload or init", () => {
+  assert.equal(api.chromeMenusStoredFlag("1"), true);
+  assert.equal(api.chromeMenusStoredFlag("0"), false);
+  assert.equal(api.chromeMenusStoredFlag(null), null);
+  assert.equal(api.chromeMenusReadStored("0", true, true), false);
+  assert.equal(api.chromeMenusReadStored(null, "1", false), true);
+  assert.equal(api.chromeMenusReadStored(null, null, false), false);
+  assert.equal(api.chromeMenusReadStored(null, null, null), null);
+  assert.equal(api.chromeMenusStartOpen(false, api.chromeMenusReadStored("0", null, null)), false);
+  assert.equal(api.chromeMenusStartOpen(true, api.chromeMenusReadStored("1", null, null)), true);
+  assert.equal(api.chromeMenusStartOpen(true, api.chromeMenusReadStored(null, null, null)), false);
+  assert.equal(api.chromeMenusStartOpen(false, api.chromeMenusReadStored(null, null, null)), true);
+
+  const store = { local: {}, session: {}, extension: {} };
+  function save(open) {
+    store.local[api.LS_CHROME_MENUS] = open ? "1" : "0";
+    store.session[api.SS_CHROME_MENUS] = open;
+    store.extension.xvtChromeMenus = open;
+  }
+  function restore(phone) {
+    return api.chromeMenusStartOpen(phone, api.chromeMenusReadStored(
+      store.local[api.LS_CHROME_MENUS] || null,
+      Object.prototype.hasOwnProperty.call(store.session, api.SS_CHROME_MENUS) ? store.session[api.SS_CHROME_MENUS] : null,
+      Object.prototype.hasOwnProperty.call(store.extension, "xvtChromeMenus") ? store.extension.xvtChromeMenus : null
+    ));
+  }
+  save(false);
+  store.session = {};
+  assert.equal(restore(false), false);
+  save(true);
+  store.session = {};
+  store.local = {};
+  assert.equal(restore(true), true);
+
+  assert.match(content, /localStorage\.setItem\(LS_CHROME_MENUS/);
+  assert.match(content, /localStorage\.getItem\(LS_CHROME_MENUS/);
+  assert.match(content, /chrome\.storage\.local\.set\(\{ xvtChromeMenus: !!open \}\)/);
+  assert.match(content, /xvtChromeMenus: null/);
+  assert.match(content, /function persistChromeMenusOpen\(/);
+  assert.match(content, /function restoreChromeMenus\(/);
+  assert.match(content, /function readChromeMenusStored\(/);
+  assert.match(content, /restoreChromeMenus\(\)/);
 });
 
 test("the overlay exposes a Menus toggle and sliding chrome panels", () => {
