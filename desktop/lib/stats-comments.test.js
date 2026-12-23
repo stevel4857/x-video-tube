@@ -15,7 +15,7 @@ function loadStatsComments() {
   assert.ok(start !== -1 && end > start, "feature policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { statsCommentSnippet, statsCommentLink, leanStatsComment, mergeStatsComments, statsCommentsForFilter, statsCommentIsReply, statsCommentFilterPlan, statsCommentFilterValue, STATS_COMMENT_CAP, STATS_COMMENT_SNIPPET };"
+    body + "\nreturn { statsCommentSnippet, statsCommentLink, leanStatsComment, mergeStatsComments, statsCommentsForFilter, statsCommentIsReply, statsCommentFilterPlan, statsCommentFilterValue, statsCommentBelongsToStudio, statsCommentsForStudio, statsCommentShouldCapture, studioVideosForHandle, studioVideoMatchesHandle, STATS_COMMENT_CAP, STATS_COMMENT_SNIPPET };"
   )();
 }
 
@@ -76,14 +76,15 @@ test("only replies already on the page are collected, and Stats keeps the existi
   assert.equal(api.statsCommentIsReply({ id: "555", replyingTo: true }), true);
   assert.equal(api.statsCommentIsReply({ id: "666", promoted: true, afterFocal: true }), false);
   const options = api.statsCommentFilterPlan(
-    [{ id: "111", text: "Launch day at the cape this morning with a very long caption that should clip" }],
-    [{ parentId: "222" }]
+    [{ id: "111", handle: "@ada", text: "Launch day at the cape this morning with a very long caption that should clip" }],
+    [{ parentId: "222", parentHandle: "@bob" }],
+    "ada"
   );
   assert.equal(options[0].id, "all");
   assert.equal(options[0].label, "All videos");
   assert.equal(options[1].id, "111");
   assert.ok(options[1].label.endsWith("…") || options[1].label.length <= api.STATS_COMMENT_SNIPPET);
-  assert.equal(options[2].id, "222");
+  assert.equal(options.length, 2);
   assert.equal(api.statsCommentFilterValue("111", options), "111");
   assert.equal(api.statsCommentFilterValue("missing", options), "all");
 
@@ -104,4 +105,57 @@ test("only replies already on the page are collected, and Stats keeps the existi
   assert.match(css, /\.xvt-studio-comment-list/);
   assert.match(css, /\.xvt-studio-comment-link/);
   assert.match(mobile, /\.xvt-studio-comment-link/);
+});
+
+test("Creator Studio comments keep replies to the active handle and drop posts the user only viewed", () => {
+  const ownVideos = [
+    { id: "111", handle: "@Ada", text: "My launch clip" },
+    { id: "112", handle: "ada", text: "Second clip" }
+  ];
+  const viewedOther = { id: "900", handle: "@bob", text: "Someone else's video" };
+  const harvested = api.studioVideosForHandle(ownVideos.concat([viewedOther, { id: "901", handle: "", url: "https://x.com/carol/status/901" }]), "@ada");
+  assert.deepEqual(harvested.map((video) => video.id), ["111", "112"]);
+  assert.equal(api.studioVideoMatchesHandle(viewedOther, "ada"), false);
+  assert.equal(api.studioVideoMatchesHandle({ id: "111", handle: "@ADA" }, "ada"), true);
+
+  const comments = [
+    { id: "1", handle: "fan", text: "Loved this", parentId: "111", parentHandle: "@ada", seenAt: 3 },
+    { id: "2", handle: "bob", text: "Reply on a video I watched", parentId: "900", parentHandle: "@bob", seenAt: 4 },
+    { id: "3", handle: "carol", text: "Replying to me on another thread", parentId: "777", replyToHandle: "@Ada", seenAt: 5 },
+    { id: "4", handle: "dan", text: "Old capture with no parent handle", parentId: "112", seenAt: 2 },
+    { id: "5", handle: "erin", text: "Old capture from a watched post", parentId: "900", seenAt: 6 }
+  ];
+  const mine = api.statsCommentsForStudio(comments, "ada", harvested);
+  assert.deepEqual(mine.map((row) => row.id), ["1", "3", "4"]);
+  assert.equal(api.statsCommentBelongsToStudio(comments[1], "ada", harvested), false);
+  assert.equal(api.statsCommentBelongsToStudio(comments[4], "@Ada", harvested), false);
+  assert.equal(api.statsCommentBelongsToStudio(comments[0], "ADA", harvested), true);
+  assert.equal(api.statsCommentBelongsToStudio(comments[2], "ada", harvested), true);
+
+  assert.equal(api.statsCommentShouldCapture({
+    id: "333", focalId: "111", afterFocal: true, focalHandle: "@ada", studioHandle: "ada"
+  }), true);
+  assert.equal(api.statsCommentShouldCapture({
+    id: "444", focalId: "900", afterFocal: true, focalHandle: "@bob", studioHandle: "ada"
+  }), false);
+  assert.equal(api.statsCommentShouldCapture({
+    id: "555", focalId: "900", afterFocal: true, focalHandle: "@bob", replyToHandle: "@ada", studioHandle: "@Ada"
+  }), true);
+  assert.equal(api.statsCommentShouldCapture({
+    id: "666", replyingTo: true, replyToHandle: "@bob", studioHandle: "ada"
+  }), false);
+  assert.equal(api.statsCommentShouldCapture({
+    id: "777", replyingTo: true, replyToHandle: "@ada", studioHandle: "ada"
+  }), true);
+
+  const options = api.statsCommentFilterPlan(harvested.concat([viewedOther]), comments, "ada");
+  assert.deepEqual(options.map((option) => option.id), ["all", "111", "112"]);
+
+  const scanAt = content.indexOf("function scanStatsComments()");
+  const scanBlock = content.slice(scanAt, content.indexOf("function scheduleStatsCommentsScan()", scanAt));
+  assert.match(scanBlock, /statsCommentShouldCapture/);
+  assert.match(scanBlock, /creatorStudioCommentHandle/);
+  assert.match(content, /statsCommentsForStudio\(statsComments, studioKey, ownVideos\)/);
+  assert.match(content, /Open one of your videos so X can load its replies/);
+  assert.match(content, /bindOpenOnXLink\(link, row\.url\)/);
 });

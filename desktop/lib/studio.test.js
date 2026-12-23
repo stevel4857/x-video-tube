@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle, statusFromHref, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle, statusFromHref, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem, studioVideoMatchesHandle, studioVideosForHandle };"
   )();
 }
 
@@ -187,6 +187,19 @@ test("studio video loading retries timeline features and falls back across opera
   assert.equal(harvested.id, "501");
   assert.equal(harvested.likes, 4);
   assert.equal(api.studioVideoFromHarvestItem({ id: "502", handle: "@bob" }, "ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "503", handle: "@Ada" }, "@ada").id, "503");
+  assert.equal(api.studioVideoFromHarvestItem({ id: "504", handle: "" }, "ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "505", url: "https://x.com/bob/status/505" }, "ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "506", url: "https://x.com/Ada/status/506" }, "@ADA").id, "506");
+  assert.equal(api.studioVideoFromHarvestItem({ id: "507", handle: "@ada" }, ""), null);
+  const mixed = [
+    api.studioVideoFromHarvestItem({ id: "501", handle: "@ada" }, "ada"),
+    api.studioVideoFromHarvestItem({ id: "502", handle: "@bob" }, "ada"),
+    { id: "508", handle: "@carol", url: "https://x.com/carol/status/508" }
+  ].filter(Boolean);
+  assert.deepEqual(api.studioVideosForHandle(mixed, "Ada").map((video) => video.id), ["501"]);
+  assert.match(loadBlock, /studioVideoMatchesHandle\(video, studioHandle\)/);
+  assert.match(loadBlock, /studioVideosForHandle\(videos, studioHandle\)/);
 });
 
 test("studio summary, sort, and top video use real counts only", () => {

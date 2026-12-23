@@ -16,6 +16,14 @@ function loadTweetDom() {
   return new Function(
     body + "\nreturn { statusFromHref, xStatusHost, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem };"
   )();
+
+test("Creator Studio harvest fallback keeps only the active handle", () => {
+  assert.equal(api.studioVideoFromHarvestItem({ id: "501", handle: "@Ada" }, "ada").id, "501");
+  assert.equal(api.studioVideoFromHarvestItem({ id: "502", handle: "@bob" }, "ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "503" }, "ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "504", url: "https://x.com/carol/status/504" }, "@ada"), null);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "505", url: "https://x.com/ada/status/505" }, "@Ada").handle, "@ada");
+});
 }
 
 const api = loadTweetDom();
