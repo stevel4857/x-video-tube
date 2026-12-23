@@ -1733,6 +1733,8 @@
     const url = statsCommentLink(handle, id);
     if (!url) return null;
     const parentId = String(raw.parentId || "").trim();
+    const parentHandle = statsCommentClip(String(raw.parentHandle || "").replace(/^@+/, ""), 15);
+    const replyToHandle = statsCommentClip(String(raw.replyToHandle || "").replace(/^@+/, ""), 15);
     return {
       id,
       url,
@@ -1742,6 +1744,8 @@
       timeText: statsCommentClip(raw.timeText, 24),
       likes: statsCommentClip(raw.likes, 16),
       parentId: /^\d{1,30}$/.test(parentId) ? parentId : "",
+      parentHandle: parentHandle ? "@" + parentHandle : "",
+      replyToHandle: replyToHandle ? "@" + replyToHandle : "",
       seenAt: Number(raw.seenAt) || 0
     };
   }
@@ -1766,6 +1770,8 @@
         timeText: prev.timeText || lean.timeText,
         likes: lean.likes || prev.likes,
         parentId: prev.parentId || lean.parentId,
+        parentHandle: prev.parentHandle || lean.parentHandle,
+        replyToHandle: prev.replyToHandle || lean.replyToHandle,
         seenAt: Math.max(prev.seenAt || 0, lean.seenAt || 0)
       });
     };
@@ -1794,18 +1800,22 @@
     return !!(state && state.replyingTo);
   }
 
-  function statsCommentFilterPlan(videos, comments) {
+  function statsCommentFilterPlan(videos, comments, handle) {
     const options = [{ id: "all", label: "All videos" }];
     const seen = new Set(["all"]);
-    for (const video of Array.isArray(videos) ? videos : []) {
+    const mine = studioHandleKey(handle);
+    const ownVideos = mine ? studioVideosForHandle(videos, mine) : (Array.isArray(videos) ? videos : []);
+    for (const video of ownVideos) {
       const id = String(video && video.id || "");
       if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
       seen.add(id);
       options.push({ id, label: statsCommentSnippet(video.text || "Video") || ("Video " + id) });
     }
-    for (const row of Array.isArray(comments) ? comments : []) {
+    const ownComments = mine ? statsCommentsForStudio(comments, mine, ownVideos) : [];
+    for (const row of ownComments) {
       const id = String(row && row.parentId || "");
       if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
+      if (!ownVideos.some((video) => String(video && video.id || "") === id)) continue;
       seen.add(id);
       options.push({ id, label: "Video " + id });
     }
@@ -1816,6 +1826,58 @@
     const id = String(stored || "all");
     const list = Array.isArray(options) ? options : [];
     return list.some((option) => option && option.id === id) ? id : "all";
+  }
+
+  function studioHandleKey(handle) {
+    return String(handle || "").replace(/^@+/, "").trim().toLowerCase();
+  }
+
+  function studioHandlesMatch(left, right) {
+    const a = studioHandleKey(left);
+    const b = studioHandleKey(right);
+    return !!(a && b && a === b);
+  }
+
+  function studioHandleFromStatusUrl(url) {
+    const match = String(url || "").match(/(?:x\.com|twitter\.com)\/([A-Za-z0-9_]{1,15})\/status(?:es)?\/\d+/i)
+      || String(url || "").match(/^\/([A-Za-z0-9_]{1,15})\/status(?:es)?\/\d+/i);
+    if (!match) return "";
+    if (match[1].toLowerCase() === "i") return "";
+    return match[1];
+  }
+
+  function studioVideoMatchesHandle(video, handle) {
+    const want = studioHandleKey(handle);
+    if (!want || !video) return false;
+    const got = studioHandleKey(video.handle) || studioHandleKey(studioHandleFromStatusUrl(video.url));
+    if (!got) return false;
+    return got === want;
+  }
+
+  function studioVideosForHandle(videos, handle) {
+    return (Array.isArray(videos) ? videos : []).filter((video) => studioVideoMatchesHandle(video, handle));
+  }
+
+  function statsCommentBelongsToStudio(comment, handle, videos) {
+    const mine = studioHandleKey(handle);
+    if (!mine || !comment) return false;
+    if (studioHandlesMatch(comment.parentHandle, mine)) return true;
+    if (studioHandlesMatch(comment.replyToHandle, mine)) return true;
+    const parentId = String(comment.parentId || "");
+    if (!/^\d{1,30}$/.test(parentId)) return false;
+    return studioVideosForHandle(videos, mine).some((video) => String(video && video.id || "") === parentId);
+  }
+
+  function statsCommentsForStudio(list, handle, videos) {
+    return (Array.isArray(list) ? list : []).filter((row) => statsCommentBelongsToStudio(row, handle, videos));
+  }
+
+  function statsCommentShouldCapture(state) {
+    if (!statsCommentIsReply(state)) return false;
+    const mine = studioHandleKey(state && state.studioHandle);
+    if (!mine) return false;
+    if (state && state.afterFocal && studioHandlesMatch(state.focalHandle, mine)) return true;
+    return studioHandlesMatch(state && state.replyToHandle, mine);
   }
 
   function studioCanDelete(video, handle) {
@@ -3092,8 +3154,13 @@
     const id = String(item.id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
     const want = String(handle || "").replace(/^@+/, "").trim().toLowerCase();
-    const got = String(item.handle || "").replace(/^@+/, "").trim().toLowerCase();
-    if (want && got && got !== want) return null;
+    if (!want) return null;
+    let got = String(item.handle || "").replace(/^@+/, "").trim().toLowerCase();
+    if (!got) {
+      const parsed = statusFromHref(item.url || "");
+      if (parsed && parsed.handle && parsed.handle !== "i") got = String(parsed.handle).toLowerCase();
+    }
+    if (!got || got !== want) return null;
     const views = item.views == null || item.views === "" ? null : Number(item.views);
     const likes = item.likes == null || item.likes === "" ? null : Number(item.likes);
     return {
@@ -7931,7 +7998,12 @@
     return false;
   }
 
-  function extractStatsComment(article, parentId) {
+  function creatorStudioCommentHandle() {
+    const forced = studioHandleForced && studioHandleValid(studioHandleForced) ? studioHandleForced : "";
+    return studioHandleNormalize(forced || studioHandle || detectMyHandle() || storedMyHandle());
+  }
+
+  function extractStatsComment(article, parentId, extra) {
     const link = permalinkOf(article);
     if (!link) return null;
     let name = link.handle;
@@ -7950,6 +8022,7 @@
       const value = match ? match[1].trim() : (likeNode.textContent || "").trim();
       likes = /^0?$/.test(value) ? "" : value;
     }
+    const meta = extra && typeof extra === "object" ? extra : {};
     return leanStatsComment({
       id: link.id,
       url: link.url,
@@ -7959,21 +8032,37 @@
       timeText,
       likes,
       parentId,
+      parentHandle: meta.parentHandle || "",
+      replyToHandle: meta.replyToHandle || "",
       seenAt: Date.now()
     });
   }
 
   function scanStatsComments() {
     statsCommentsScanQueued = false;
+    const studioKey = creatorStudioCommentHandle();
+    if (!studioKey) return;
     const articles = tweetArticles();
     if (!articles.length) return;
     const focalId = currentStatusId() || (mode === "theater" ? String(theaterId || "") : "");
     let focalIndex = -1;
+    let focalHandle = "";
     if (focalId) {
       focalIndex = articles.findIndex((article) => {
         const link = permalinkOf(article);
         return link && String(link.id) === String(focalId);
       });
+      if (focalIndex >= 0) {
+        const focalLink = permalinkOf(articles[focalIndex]);
+        focalHandle = focalLink && focalLink.handle || "";
+        if (!focalHandle) {
+          try { focalHandle = tweetUserBits(articles[focalIndex], "").handle || ""; } catch { focalHandle = ""; }
+        }
+      }
+      if (!focalHandle) {
+        const pathHandle = String(location.pathname || "").match(/^\/([A-Za-z0-9_]{1,15})\/status(?:es)?\//);
+        if (pathHandle && pathHandle[1].toLowerCase() !== "i") focalHandle = pathHandle[1];
+      }
     }
     const incoming = [];
     articles.forEach((article, index) => {
@@ -7981,16 +8070,27 @@
       try { link = permalinkOf(article); } catch { link = null; }
       if (!link) return;
       const afterFocal = focalIndex >= 0 && index > focalIndex;
-      if (!statsCommentIsReply({
+      let replyToHandle = "";
+      try { replyToHandle = replyMeta(article).replyingTo || ""; } catch { replyToHandle = ""; }
+      const replyState = {
         id: link.id,
         focalId,
         promoted: isPromoted(article),
-        replyingTo: articleReplyingTo(article),
-        afterFocal
-      })) return;
+        replyingTo: !!replyToHandle || articleReplyingTo(article),
+        afterFocal,
+        focalHandle,
+        replyToHandle,
+        studioHandle: studioKey
+      };
+      if (!statsCommentShouldCapture(replyState)) return;
       const parentId = afterFocal && focalId ? focalId : "";
       let row;
-      try { row = extractStatsComment(article, parentId); } catch { row = null; }
+      try {
+        row = extractStatsComment(article, parentId, {
+          parentHandle: afterFocal ? focalHandle : "",
+          replyToHandle
+        });
+      } catch { row = null; }
       if (row) incoming.push(row);
     });
     if (incoming.length) rememberStatsComment(incoming);
@@ -8010,9 +8110,12 @@
   }
 
   function renderStudioComments() {
-    const options = statsCommentFilterPlan(studioVideos, statsComments);
+    const studioKey = creatorStudioCommentHandle();
+    const ownVideos = studioVideosForHandle(studioVideos, studioKey);
+    const ownComments = statsCommentsForStudio(statsComments, studioKey, ownVideos);
+    const options = statsCommentFilterPlan(ownVideos, ownComments, studioKey);
     statsCommentFilter = statsCommentFilterValue(statsCommentFilter, options);
-    const visible = statsCommentsForFilter(statsComments, statsCommentFilter);
+    const visible = statsCommentsForFilter(ownComments, statsCommentFilter);
     const filter = el("select", {
       class: "xvt-studio-sort xvt-studio-comment-filter",
       "aria-label": "Filter comments by video"
@@ -8036,9 +8139,9 @@
     if (!visible.length) {
       section.append(el("p", {
         class: "xvt-studio-note xvt-studio-comments-empty",
-        text: statsComments.length && statsCommentFilter !== "all"
+        text: ownComments.length && statsCommentFilter !== "all"
           ? "No comments captured for this video yet."
-          : "No comments captured yet. Open a video so X can load its replies."
+          : "No comments captured yet. Open one of your videos so X can load its replies."
       }));
       return section;
     }
@@ -11415,6 +11518,7 @@
     const takeVideos = (list) => {
       for (const video of list || []) {
         if (!video || seen.has(video.id)) continue;
+        if (!studioVideoMatchesHandle(video, studioHandle)) continue;
         seen.add(video.id);
         videos.push(video);
       }
@@ -11464,7 +11568,7 @@
       for (const item of items.values()) takeVideos([studioVideoFromHarvestItem(item, studioHandle)]);
     }
     if (token !== studioToken) return;
-    studioVideos = videos;
+    studioVideos = studioVideosForHandle(videos, studioHandle);
     if (videos.length) studioStatus = "ready";
     else if (lastStatus >= 400 || lastStatus === 0) {
       studioStatus = "error";
