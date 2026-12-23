@@ -2196,6 +2196,50 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   background: var(--xvt-bg);
   box-sizing: border-box;
 }
+.xvt-read-pager,
+.xvt-read-detail-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.xvt-read-pager[hidden] { display: none !important; }
+.xvt-read-detail-pager {
+  margin: 16px 0 8px;
+  margin-left: 0;
+  justify-content: space-between;
+}
+.xvt-read-nav-btn {
+  appearance: none;
+  border: 1px solid var(--xvt-border);
+  cursor: pointer;
+  background: var(--xvt-surface);
+  color: var(--xvt-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+}
+.xvt-read-nav-btn:hover:not(:disabled) { background: var(--xvt-hover); }
+.xvt-read-nav-btn:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.xvt-read-nav-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.xvt-read-nav-pos {
+  color: var(--xvt-muted);
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 4.5rem;
+  text-align: center;
+  white-space: nowrap;
+}
 .xvt-read-nav[hidden] { display: none !important; }
 .xvt-mosaic-back,
 .xvt-read-back {
@@ -2643,6 +2687,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-read-body, .xvt-read-quote-text { font-size: 18px; }
   .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
   .xvt-read-nav { padding-left: 12px; padding-right: 12px; }
+  .xvt-read-pager { width: 100%; margin-left: 0; justify-content: space-between; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .xvt-topbar { padding-top: 4px; padding-bottom: 4px; min-height: 0; }

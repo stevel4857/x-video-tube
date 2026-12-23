@@ -15,7 +15,7 @@ function loadReadMode() {
   assert.ok(start !== -1 && end > start, "read mode policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
+    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
   )();
 }
 
@@ -245,6 +245,40 @@ test("Back to Read restores scroll and Escape steps out of detail", () => {
   assert.match(css, /\.xvt-read-detail/);
   assert.match(css, /\.xvt-read-back-btn/);
   assert.match(mobile, /\.xvt-read-back-btn/);
+});
+
+test("Read detail Previous and Next walk the current list and stop at the ends", () => {
+  const posts = [{ id: "11" }, { id: "22" }, { id: "33" }, { id: "22" }];
+  assert.deepEqual(api.readDetailNavPlan(posts, "11"), {
+    inList: true, index: 0, total: 3, prevId: "", nextId: "22", canPrev: false, canNext: true, label: "1 of 3"
+  });
+  assert.deepEqual(api.readDetailNavPlan(posts, "22"), {
+    inList: true, index: 1, total: 3, prevId: "11", nextId: "33", canPrev: true, canNext: true, label: "2 of 3"
+  });
+  assert.deepEqual(api.readDetailNavPlan(posts, "33"), {
+    inList: true, index: 2, total: 3, prevId: "22", nextId: "", canPrev: true, canNext: false, label: "3 of 3"
+  });
+  assert.equal(api.readDetailNavPlan(posts, "99").inList, false);
+  assert.equal(api.readDetailNavPlan(posts, "99").label, "");
+  assert.equal(api.readDetailNavKeyAction({ detailOpen: true, key: "ArrowLeft" }), "prev");
+  assert.equal(api.readDetailNavKeyAction({ detailOpen: true, key: "ArrowRight" }), "next");
+  assert.equal(api.readDetailNavKeyAction({ detailOpen: true, key: "ArrowRight", typing: true }), "none");
+  assert.equal(api.readDetailNavKeyAction({ detailOpen: true, key: "ArrowLeft", modalOpen: true }), "none");
+  assert.equal(api.readDetailNavKeyAction({ detailOpen: false, key: "ArrowRight" }), "none");
+  assert.match(content, /text: "Previous"/);
+  assert.match(content, /text: "Next"/);
+  assert.match(content, /function goReadDetailNav\(/);
+  assert.match(content, /function syncReadDetailNav\(/);
+  assert.match(content, /openReadDetail\(post\)/);
+  assert.match(content, /loadReadReplies\(true\)/);
+  assert.match(content, /wrap\.scrollTop = 0/);
+  assert.match(content, /readDetailNavKeyAction\(/);
+  assert.match(content, /isTyping\(e\.target\)/);
+  assert.match(content, /readDetailModalOpen\(\)/);
+  assert.match(content, /text: "Back to Mosaic"/);
+  assert.match(css, /\.xvt-read-pager/);
+  assert.match(css, /\.xvt-read-nav-btn:disabled/);
+  assert.match(mobile, /\.xvt-read-nav-btn/);
 });
 
 test("the overlay exposes Watch and Read and keeps Back to Normal X", () => {

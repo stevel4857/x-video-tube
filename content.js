@@ -3318,6 +3318,51 @@
     return { scrollTop: Math.max(0, Number(scrollTop) || 0) };
   }
 
+  function readDetailNavPlan(posts, currentId) {
+    const list = [];
+    const seen = new Set();
+    for (const post of Array.isArray(posts) ? posts : []) {
+      const id = String(post && post.id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    const id = String(currentId || "").trim();
+    const index = id ? list.indexOf(id) : -1;
+    if (index < 0) {
+      return {
+        inList: false,
+        index: -1,
+        total: list.length,
+        prevId: "",
+        nextId: "",
+        canPrev: false,
+        canNext: false,
+        label: ""
+      };
+    }
+    return {
+      inList: true,
+      index: index,
+      total: list.length,
+      prevId: index > 0 ? list[index - 1] : "",
+      nextId: index < list.length - 1 ? list[index + 1] : "",
+      canPrev: index > 0,
+      canNext: index < list.length - 1,
+      label: (index + 1) + " of " + list.length
+    };
+  }
+
+  function readDetailNavKeyAction(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (!next.detailOpen) return "none";
+    if (next.typing || next.modalOpen) return "none";
+    const key = String(next.key || "");
+    if (key === "ArrowLeft") return "prev";
+    if (key === "ArrowRight") return "next";
+    return "none";
+  }
+
   function readRepliesCopy(kind) {
     if (kind === "loading") return { title: "Loading replies…", sub: "Fetching comments for this post." };
     if (kind === "empty") return { title: "No replies yet", sub: "When people reply to this post, they will show up here." };
@@ -4202,7 +4247,7 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, readDetail, readBackBar, readNavBar, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
+  let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
   let readItems = new Map();
@@ -4888,7 +4933,29 @@
     readBackBar = el("div", {
       class: "xvt-read-back", id: "xvt-read-back", hidden: "", "aria-label": "Back to Read"
     }, [readBackBtn]);
-    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar]);
+    readPrevBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    readNextBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    readNavPos = el("div", {
+      class: "xvt-read-nav-pos", "aria-live": "polite", text: ""
+    });
+    readPrevBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    readNextBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    readPager = el("div", {
+      class: "xvt-read-pager", id: "xvt-read-pager", hidden: "", "aria-label": "Read article navigation"
+    }, [readPrevBtn, readNavPos, readNextBtn]);
+    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar, readPager]);
     readDetail = el("div", { class: "xvt-read-detail", id: "xvt-read-detail", hidden: "", "aria-label": "Post and replies" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
@@ -6143,13 +6210,17 @@
       return;
     }
     readDetailPost = snapshotReadPost(post) || post;
+    const nav = currentReadDetailNav();
     const sig = [
       readDetailPost.id,
       Array.from(readMediaOpen).sort().join(","),
       readReplies.map((row) => row.id).join(","),
       readRepliesLoading ? "1" : "0",
       readRepliesError || "",
-      readRepliesCursor || ""
+      readRepliesCursor || "",
+      nav.label,
+      nav.canPrev ? "1" : "0",
+      nav.canNext ? "1" : "0"
     ].join("##");
     if (!force && readDetail.dataset.sig === sig) {
       applyViewChrome();
@@ -6159,9 +6230,93 @@
     readDetail.dataset.sig = sig;
     readDetail.replaceChildren();
     readDetail.append(buildReadArticle(readDetailPost, 0, 1, { detail: true }));
+    const footPager = buildReadDetailPager();
+    if (footPager) readDetail.append(footPager);
     readDetail.append(renderReadReplies());
     applyViewChrome();
     syncReadActions();
+    syncReadDetailNav();
+  }
+
+  function currentReadDetailNav() {
+    return readDetailNavPlan(currentReadPosts(), readDetailId);
+  }
+
+  function readDetailModalOpen() {
+    return !!(
+      mosaicLightbox ||
+      mosaicPinMenu ||
+      helpOpen ||
+      (saveMenu && !saveMenu.hidden) ||
+      (folderMenu && !folderMenu.hidden) ||
+      (folderPicker && !folderPicker.hidden)
+    );
+  }
+
+  function goReadDetailNav(step) {
+    const plan = currentReadDetailNav();
+    const id = Number(step) < 0 ? plan.prevId : plan.nextId;
+    if (!id) return false;
+    const post = currentReadPosts().find((row) => row && String(row.id) === id);
+    if (!post) return false;
+    openReadDetail(post);
+    return true;
+  }
+
+  function syncReadDetailNav() {
+    const plan = currentReadDetailNav();
+    const show = !!(readDetailId && plan.inList);
+    if (readPager) readPager.hidden = !show;
+    if (readPrevBtn) {
+      readPrevBtn.disabled = !plan.canPrev;
+      readPrevBtn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+    }
+    if (readNextBtn) {
+      readNextBtn.disabled = !plan.canNext;
+      readNextBtn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+    }
+    if (readNavPos) readNavPos.textContent = show ? plan.label : "";
+    if (readDetail) {
+      for (const btn of readDetail.querySelectorAll(".xvt-read-prev-btn")) {
+        btn.disabled = !plan.canPrev;
+        btn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+      }
+      for (const btn of readDetail.querySelectorAll(".xvt-read-next-btn")) {
+        btn.disabled = !plan.canNext;
+        btn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+      }
+      for (const pos of readDetail.querySelectorAll(".xvt-read-nav-pos")) {
+        pos.textContent = show ? plan.label : "";
+      }
+    }
+  }
+
+  function buildReadDetailPager() {
+    const plan = currentReadDetailNav();
+    if (!plan.inList) return null;
+    const prev = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    const next = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    prev.disabled = !plan.canPrev;
+    next.disabled = !plan.canNext;
+    prev.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    next.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    return el("div", { class: "xvt-read-detail-pager", "aria-label": "Read article navigation" }, [
+      prev,
+      el("div", { class: "xvt-read-nav-pos", text: plan.label }),
+      next
+    ]);
   }
 
   function mergeReadReplies(existing, incoming) {
@@ -6282,6 +6437,7 @@
       readDetail.replaceChildren();
     }
     if (readBackBar) readBackBar.hidden = true;
+    if (readPager) readPager.hidden = true;
   }
 
   function currentMosaicCards() {
@@ -6722,6 +6878,7 @@
     if (mosaicBackBar) mosaicBackBar.hidden = !(read && mosaicReturn);
     if (readBackBar) readBackBar.hidden = !(read && readDetailId);
     if (readNavBar) readNavBar.hidden = !(read && (mosaicReturn || readDetailId));
+    syncReadDetailNav();
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
@@ -13725,6 +13882,18 @@
         e.preventDefault();
         e.stopPropagation();
         backToReadList();
+        return;
+      }
+      const readNavAction = readDetailNavKeyAction({
+        key: e.key,
+        typing: isTyping(e.target),
+        modalOpen: readDetailModalOpen(),
+        detailOpen: viewMode === "read" && !!readDetailId
+      });
+      if (readNavAction === "prev" || readNavAction === "next") {
+        e.preventDefault();
+        e.stopPropagation();
+        goReadDetailNav(readNavAction === "prev" ? -1 : 1);
         return;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {
