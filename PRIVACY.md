@@ -42,6 +42,7 @@ That profile stays on your device. The desktop app does not send it anywhere. Vi
 - The current playback queue (so Next / Previous can move through the videos you were browsing)
 - Playback position/timestamp and related view state, so a video can resume where you left off (for example after opening Comments)
 - Short-lived flags for returning to the grid or reopening Comments after moving to a post's page
+- A lean list of comments X already loaded: post id, link, author name and @handle, a short text snippet, and likes or time when those were on the page. This list is not sent to the developer.
 
 Session storage is cleared by the browser when the tab or browser session ends.
 

@@ -1632,6 +1632,120 @@
     };
   }
 
+  const STATS_COMMENT_CAP = 60;
+  const STATS_COMMENT_SNIPPET = 120;
+
+  function statsCommentClip(value, max) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+  }
+
+  function statsCommentSnippet(text) {
+    const clean = statsCommentClip(text, 400);
+    if (clean.length <= STATS_COMMENT_SNIPPET) return clean;
+    const cut = clean.slice(0, STATS_COMMENT_SNIPPET - 1).replace(/\s+\S*$/, "").trim();
+    return (cut || clean.slice(0, STATS_COMMENT_SNIPPET - 1)).trim() + "…";
+  }
+
+  function statsCommentLink(handle, id) {
+    const name = String(handle || "").replace(/^@+/, "").trim();
+    const postId = String(id || "").trim();
+    if (!/^[A-Za-z0-9_]{1,15}$/.test(name) || !/^\d{1,30}$/.test(postId)) return "";
+    return "https://x.com/" + name + "/status/" + postId;
+  }
+
+  function leanStatsComment(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const id = String(raw.id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const handle = statsCommentClip(String(raw.handle || "").replace(/^@+/, ""), 15);
+    const url = statsCommentLink(handle, id);
+    if (!url) return null;
+    const parentId = String(raw.parentId || "").trim();
+    return {
+      id,
+      url,
+      handle: handle ? "@" + handle : "",
+      name: statsCommentClip(raw.name, 80) || handle,
+      text: statsCommentSnippet(raw.text),
+      timeText: statsCommentClip(raw.timeText, 24),
+      likes: statsCommentClip(raw.likes, 16),
+      parentId: /^\d{1,30}$/.test(parentId) ? parentId : "",
+      seenAt: Number(raw.seenAt) || 0
+    };
+  }
+
+  function mergeStatsComments(list, incoming, cap) {
+    const limit = Math.max(1, Math.floor(Number(cap) || STATS_COMMENT_CAP));
+    const map = new Map();
+    const add = (row) => {
+      const lean = leanStatsComment(row);
+      if (!lean) return;
+      const prev = map.get(lean.id);
+      if (!prev) {
+        map.set(lean.id, lean);
+        return;
+      }
+      map.set(lean.id, {
+        id: prev.id,
+        url: prev.url || lean.url,
+        handle: prev.handle || lean.handle,
+        name: prev.name || lean.name,
+        text: prev.text || lean.text,
+        timeText: prev.timeText || lean.timeText,
+        likes: lean.likes || prev.likes,
+        parentId: prev.parentId || lean.parentId,
+        seenAt: Math.max(prev.seenAt || 0, lean.seenAt || 0)
+      });
+    };
+    for (const row of Array.isArray(list) ? list : []) add(row);
+    const next = Array.isArray(incoming) ? incoming : (incoming ? [incoming] : []);
+    for (const row of next) add(row);
+    return Array.from(map.values())
+      .sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0) || String(b.id).localeCompare(String(a.id)))
+      .slice(0, limit);
+  }
+
+  function statsCommentsForFilter(list, filterId) {
+    const rows = Array.isArray(list) ? list.filter(Boolean) : [];
+    const id = String(filterId || "all");
+    if (!id || id === "all") return rows;
+    return rows.filter((row) => String(row.parentId || "") === id);
+  }
+
+  function statsCommentIsReply(state) {
+    const id = String(state && state.id || "");
+    if (!/^\d{1,30}$/.test(id)) return false;
+    if (state && state.promoted) return false;
+    const focal = String(state && state.focalId || "");
+    if (focal && id === focal) return false;
+    if (state && state.afterFocal) return true;
+    return !!(state && state.replyingTo);
+  }
+
+  function statsCommentFilterPlan(videos, comments) {
+    const options = [{ id: "all", label: "All videos" }];
+    const seen = new Set(["all"]);
+    for (const video of Array.isArray(videos) ? videos : []) {
+      const id = String(video && video.id || "");
+      if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ id, label: statsCommentSnippet(video.text || "Video") || ("Video " + id) });
+    }
+    for (const row of Array.isArray(comments) ? comments : []) {
+      const id = String(row && row.parentId || "");
+      if (!/^\d{1,30}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      options.push({ id, label: "Video " + id });
+    }
+    return options;
+  }
+
+  function statsCommentFilterValue(stored, options) {
+    const id = String(stored || "all");
+    const list = Array.isArray(options) ? options : [];
+    return list.some((option) => option && option.id === id) ? id : "all";
+  }
+
   function studioCanDelete(video, handle) {
     const mine = String(handle || "").replace(/^@+/, "").toLowerCase();
     const author = String(video && video.handle || "").replace(/^@+/, "").toLowerCase();
@@ -2740,6 +2854,7 @@
   const SS_SLEEP = "xvtSleep";
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
+  const SS_STATS_COMMENTS = "xvt:statsComments"; // lean comment links captured from X's loaded replies
   const RESUME_MAX_AGE_MS = 30000;
   let resumeGuard = null;                   // { video, t, until } keeps the restored position if X resets it
   let soundTimers = [];
@@ -2800,6 +2915,10 @@
   let studioPage = 1;
   let studioPageSize = 30;
   let studioTab = "content";
+  let statsComments = [];
+  let statsCommentFilter = "all";
+  let statsCommentsScanQueued = false;
+  let statsCommentsSig = "";
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
@@ -3963,6 +4082,7 @@
       }
     }
     if (added || featuredDirty || readAdded || (viewMode === "read" && readRendered.size !== readItems.size)) scheduleRender();
+    scheduleStatsCommentsScan();
     if (mode === "theater") {
       refreshTheaterTarget();
       bindFullscreenPauseGuard(stageVideo());
@@ -6683,6 +6803,17 @@
       else {
         for (const k of ["avatar", "text", "parts", "likes", "replies", "timeText"]) if (!prev[k] && r[k]) prev[k] = r[k];
       }
+      rememberStatsComment({
+        id: r.id,
+        url: r.url,
+        handle: r.handle,
+        name: r.name,
+        text: r.text,
+        timeText: r.timeText,
+        likes: r.likes,
+        parentId: theaterId,
+        seenAt: Date.now()
+      });
     }
     if (added || (commentsOpen && commentsBody && commentsBody.childElementCount !== comments.size)) renderComments();
     else {
@@ -6695,6 +6826,175 @@
     if (commentsScanQueued || mode !== "theater") return;
     commentsScanQueued = true;
     setTimeout(scanComments, 300);
+  }
+
+  function restoreStatsComments() {
+    statsComments = mergeStatsComments([], ssGet(SS_STATS_COMMENTS) || []);
+    statsCommentsSig = statsComments.map((row) => row.id + ":" + (row.likes || "") + ":" + (row.text || "")).join(",");
+  }
+
+  function persistStatsComments() {
+    ssSet(SS_STATS_COMMENTS, statsComments);
+  }
+
+  function rememberStatsComment(raw) {
+    const next = mergeStatsComments(statsComments, raw);
+    const sig = next.map((row) => row.id + ":" + (row.likes || "") + ":" + (row.text || "")).join(",");
+    if (sig === statsCommentsSig && next.length === statsComments.length) return false;
+    statsComments = next;
+    statsCommentsSig = sig;
+    persistStatsComments();
+    refreshStudioComments();
+    return true;
+  }
+
+  function articleReplyingTo(article) {
+    if (!article) return false;
+    for (const node of $$("span, div, a", article)) {
+      if (node.closest('[data-testid="tweetText"]')) continue;
+      const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+      if (/^Replying to\b/i.test(text) && text.length < 90) return true;
+    }
+    return false;
+  }
+
+  function extractStatsComment(article, parentId) {
+    const link = permalinkOf(article);
+    if (!link) return null;
+    let name = link.handle;
+    let handle = link.handle;
+    const userBlock = $('[data-testid="User-Name"]', article);
+    if (userBlock) {
+      const spans = $$("span", userBlock).map((node) => node.textContent.trim()).filter(Boolean);
+      name = spans.find((text) => !text.startsWith("@") && text !== "·") || link.handle;
+      const tagged = spans.find((text) => text.startsWith("@"));
+      if (tagged) handle = tagged;
+    }
+    const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
+    const textEl = $('[data-testid="tweetText"]', article);
+    const text = textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "";
+    const likeNode = $('[data-testid="like"], [data-testid="unlike"]', article);
+    let likes = "";
+    if (likeNode) {
+      const label = likeNode.getAttribute("aria-label") || "";
+      const match = label.match(/([\d.,]+\s*[KMB]?)/i);
+      const value = match ? match[1].trim() : (likeNode.textContent || "").trim();
+      likes = /^0?$/.test(value) ? "" : value;
+    }
+    return leanStatsComment({
+      id: link.id,
+      url: link.url,
+      handle,
+      name,
+      text: text || (article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"]') ? "(media reply)" : ""),
+      timeText,
+      likes,
+      parentId,
+      seenAt: Date.now()
+    });
+  }
+
+  function scanStatsComments() {
+    statsCommentsScanQueued = false;
+    const articles = $$('article[data-testid="tweet"]');
+    if (!articles.length) return;
+    const focalId = currentStatusId() || (mode === "theater" ? String(theaterId || "") : "");
+    let focalIndex = -1;
+    if (focalId) {
+      focalIndex = articles.findIndex((article) => {
+        const link = permalinkOf(article);
+        return link && String(link.id) === String(focalId);
+      });
+    }
+    const incoming = [];
+    articles.forEach((article, index) => {
+      let link;
+      try { link = permalinkOf(article); } catch { link = null; }
+      if (!link) return;
+      const afterFocal = focalIndex >= 0 && index > focalIndex;
+      if (!statsCommentIsReply({
+        id: link.id,
+        focalId,
+        promoted: isPromoted(article),
+        replyingTo: articleReplyingTo(article),
+        afterFocal
+      })) return;
+      const parentId = afterFocal && focalId ? focalId : "";
+      let row;
+      try { row = extractStatsComment(article, parentId); } catch { row = null; }
+      if (row) incoming.push(row);
+    });
+    if (incoming.length) rememberStatsComment(incoming);
+  }
+
+  function scheduleStatsCommentsScan() {
+    if (statsCommentsScanQueued) return;
+    statsCommentsScanQueued = true;
+    setTimeout(scanStatsComments, 300);
+  }
+
+  function refreshStudioComments() {
+    if (!studioOpen || studioTab !== "analytics" || !studioBody) return;
+    const current = studioBody.querySelector(".xvt-studio-comments");
+    if (!current) return;
+    current.replaceWith(renderStudioComments());
+  }
+
+  function renderStudioComments() {
+    const options = statsCommentFilterPlan(studioVideos, statsComments);
+    statsCommentFilter = statsCommentFilterValue(statsCommentFilter, options);
+    const visible = statsCommentsForFilter(statsComments, statsCommentFilter);
+    const filter = el("select", {
+      class: "xvt-studio-sort xvt-studio-comment-filter",
+      "aria-label": "Filter comments by video"
+    }, options.map((option) => el("option", { value: option.id, text: option.label })));
+    filter.value = statsCommentFilter;
+    filter.addEventListener("change", () => {
+      statsCommentFilter = statsCommentFilterValue(filter.value, options);
+      refreshStudioComments();
+    });
+    const head = el("div", { class: "xvt-studio-comment-head" }, [
+      el("h3", { class: "xvt-studio-heading", text: visible.length ? "Comments (" + visible.length + ")" : "Comments" }),
+      filter
+    ]);
+    const section = el("section", {
+      class: "xvt-studio-comments",
+      "aria-label": "Comments"
+    }, [
+      head,
+      el("p", { class: "xvt-studio-note", text: "Replies X already loaded, with a direct link to each comment." })
+    ]);
+    if (!visible.length) {
+      section.append(el("p", {
+        class: "xvt-studio-note xvt-studio-comments-empty",
+        text: statsComments.length && statsCommentFilter !== "all"
+          ? "No comments captured for this video yet."
+          : "No comments captured yet. Open a video so X can load its replies."
+      }));
+      return section;
+    }
+    const list = el("ol", { class: "xvt-studio-comment-list" });
+    for (const row of visible) {
+      const meta = [row.handle, row.timeText, row.likes ? row.likes + " likes" : ""].filter(Boolean).join(" · ");
+      const link = el("a", {
+        class: "xvt-studio-comment-link",
+        href: row.url,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        text: "Open on X"
+      });
+      const item = el("li", { class: "xvt-studio-comment" }, [
+        el("div", { class: "xvt-studio-comment-main" }, [
+          el("div", { class: "xvt-studio-comment-author", text: row.name || row.handle || "Comment" }),
+          meta ? el("div", { class: "xvt-studio-comment-meta", text: meta }) : null,
+          el("p", { class: "xvt-studio-comment-text", text: row.text || "Open this comment on X." })
+        ]),
+        link
+      ]);
+      list.append(item);
+    }
+    section.append(list);
+    return section;
   }
 
   function renderComments() {
@@ -9898,7 +10198,7 @@
       el("span", { text: formatStudioRate(breakdown.shares[pair[0]]) })
     ])));
     const timing = studioBestTime(studioVideos, new Date().getTimezoneOffset());
-    return el("div", { class: "xvt-studio-panel" }, [
+    return el("div", { class: "xvt-studio-panel", "aria-label": "Stats" }, [
       tiles,
       el("h3", { class: "xvt-studio-heading", text: "Views over time" }),
       el("p", { class: "xvt-studio-note", text: "Video views by post date, oldest to newest." }),
@@ -9913,7 +10213,8 @@
       el("section", { class: "xvt-studio-cover", "aria-label": "Cover click-through" }, [
         el("h3", { class: "xvt-studio-heading", text: "Cover click-through" }),
         el("p", { class: "xvt-studio-note", text: "Coming with custom covers" })
-      ])
+      ]),
+      renderStudioComments()
     ]);
   }
 
@@ -10585,7 +10886,9 @@
       applyVisibility();
       applyPendingHomeTab();
       updateActiveChips();
+      restoreStatsComments();
       scan();
+      scanStatsComments();
       scheduleRender();
       refreshChannelMatches();
       applyViewChrome();
@@ -10632,7 +10935,7 @@
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.target && m.target.id && String(m.target.id).startsWith("xvt")) continue;
-        if (m.addedNodes.length || m.removedNodes.length) { scheduleScan(); scheduleCommentsScan(); break; }
+        if (m.addedNodes.length || m.removedNodes.length) { scheduleScan(); scheduleCommentsScan(); scheduleStatsCommentsScan(); break; }
       }
       onRouteChange();
     });

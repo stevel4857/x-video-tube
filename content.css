@@ -2015,10 +2015,60 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   border-radius: 12px;
   padding: 12px;
 }
+.xvt-studio-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.xvt-studio-comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.xvt-studio-comment-filter { max-width: min(100%, 280px); }
+.xvt-studio-comment-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xvt-studio-comment {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  background: #212121;
+  border-radius: 12px;
+  padding: 12px;
+}
+.xvt-studio-comment-main { min-width: 0; flex: 1 1 auto; }
+.xvt-studio-comment-author { font-weight: 700; }
+.xvt-studio-comment-meta { color: #aaa; font-size: 12px; margin-top: 2px; }
+.xvt-studio-comment-text {
+  margin: 6px 0 0;
+  color: #f1f1f1;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.xvt-studio-comment-link {
+  flex: 0 0 auto;
+  color: #8ab4f8;
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.xvt-studio-comment-link:hover { text-decoration: underline; }
+.xvt-studio-comments-empty { padding: 4px 0; }
 @media (max-width: 720px) {
   .xvt-studio-tiles { grid-template-columns: 1fr 1fr; }
   .xvt-studio-card { grid-template-columns: 1fr; }
   .xvt-studio-card-body { padding: 0 12px 12px; }
+  .xvt-studio-comment { flex-direction: column; }
+  .xvt-studio-comment-filter { max-width: 100%; width: 100%; }
 }
 
 /* ---------- Read mode: article list ---------- */
