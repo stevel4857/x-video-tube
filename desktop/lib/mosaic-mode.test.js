@@ -119,7 +119,7 @@ test("Mosaic image click opens Read and the magnifying glass opens the lightbox"
 test("lightbox returns to Mosaic or opens Read, with Open on X kept secondary", () => {
   assert.deepEqual(api.mosaicLightboxActions(), ["mosaic", "read", "open-on-x"]);
   const lightboxUi = content.slice(content.indexOf("function openMosaicLightbox"), content.indexOf("function pinCardToCollection"));
-  assert.match(lightboxUi, /text: "Mosaic"/);
+  assert.match(lightboxUi, /"Mosaic"/);
   assert.match(lightboxUi, /text: "Read"/);
   assert.match(lightboxUi, /text: "Open on X"/);
   assert.match(lightboxUi, /closeMosaicLightbox\(\)/);

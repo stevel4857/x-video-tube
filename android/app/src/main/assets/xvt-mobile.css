@@ -188,7 +188,17 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-mosaic-lightbox-close,
 .xvt-mosaic-lightbox-read,
 .xvt-mosaic-back-btn,
-.xvt-mosaic-pin-choice {
+.xvt-mosaic-pin-choice,
+.xvt-library-help-btn,
+.xvt-library-filter,
+.xvt-library-tag-pill,
+.xvt-library-tag,
+.xvt-library-tag-add,
+.xvt-library-remove,
+.xvt-library-open,
+.xvt-library-back,
+.xvt-library-export,
+.xvt-library-import {
   min-height: 44px;
   min-width: 44px;
 }
