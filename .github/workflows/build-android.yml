@@ -115,6 +115,8 @@ jobs:
             echo
             echo "The menu shows Version ${version} at the bottom. The Android app shows its own app version."
             echo
+            echo "Creator Studio Views over time now plots loaded videos even when a post is missing created_at, uses a compact view count such as 1.2K, or comes from a harvest fallback with no time datetime. Dates come from the status snowflake ID, the chart keeps the newest posts, and the bars stay readable on phone screens. Creator Studio also fetches recent replies to the active @handle on load and merges them with locally captured comments, keeping only replies directed at that handle."
+            echo
             echo "Creator Studio comments, stats, and the harvest fallback now stay on the active @handle. Replies are kept only when the open post is by that handle, or when the reply is directed at that handle. Posts by other authors that were only browsed or watched are left out."
             echo
             echo "Creator Studio now loads videos on the rebuilt X web app, retrying GraphQL feature flags and falling back through UserTweets, UserOriginalsTimeline, and SearchTimeline. Watch, Read, and Mosaic scan both classic tweet articles and the new X markup, including m.x.com permalinks, and GraphQL calls fall back to api.x.com when the legacy host fails."
