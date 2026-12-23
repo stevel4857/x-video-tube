@@ -23,6 +23,7 @@ X Video Tube does not send any of the following to the developer. Saved categori
 - Your Pinned Channels list
 - An internal flag recording that the first-install default was applied
 - Saved categories, when Chrome sync is unavailable or the library is too large for Chrome's sync item limit
+- Mosaic collections and the images you pin into them: post id, link, creator name and @handle, caption, and image URL
 
 **Extension storage (`chrome.storage.sync`):**
 - Saved categories you create, and the videos you file into them: post id, link, creator name and @handle, caption, duration, and thumbnail URL

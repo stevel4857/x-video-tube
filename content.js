@@ -33,7 +33,7 @@
   let items = new Map();       // id -> item data, insertion order = feed order
   let renderedIds = new Set(); // ids currently drawn as cards
   let mode = "grid";           // "grid" | "theater"
-  let viewMode = "watch";      // "watch" | "read" — session choice, default Watch
+  let viewMode = "watch";      // "watch" | "read" | "mosaic" — session choice, default Watch
   let theaterId = null;
   let theaterFrom = null;      // URL of the feed the theater was opened from
   let lastPath = location.pathname + location.search;
@@ -2532,11 +2532,17 @@
   const SS_VIEW_MODE = "xvt:viewMode";
 
   function normalizeViewMode(value) {
-    return String(value || "").toLowerCase() === "read" ? "read" : "watch";
+    const mode = String(value || "").toLowerCase();
+    if (mode === "read") return "read";
+    if (mode === "mosaic") return "mosaic";
+    return "watch";
   }
 
   function viewModeLabel(mode) {
-    return normalizeViewMode(mode) === "read" ? "Read" : "Watch";
+    const next = normalizeViewMode(mode);
+    if (next === "read") return "Read";
+    if (next === "mosaic") return "Mosaic";
+    return "Watch";
   }
 
   function preservePostText(text) {
@@ -2701,6 +2707,238 @@
   }
   /* READ_MODE_END */
 
+  /* MOSAIC_MODE_START */
+  const MOSAIC_STORE = "xvtMosaic";
+  const MOSAIC_DEFAULT_COLLECTION = "Pinned";
+  const MOSAIC_MAX_COLLECTIONS = 50;
+  const MOSAIC_MAX_ITEMS = 400;
+
+  function mosaicCollectionName(name) {
+    return String(name == null ? "" : name).replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+
+  function mosaicClip(value, max) {
+    return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+  }
+
+  function mosaicImageUrl(src) {
+    const url = String(src || "").trim().slice(0, 500);
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+
+  function mosaicFullImageUrl(src) {
+    const url = mosaicImageUrl(src);
+    if (!url) return "";
+    try {
+      const parsed = new URL(url);
+      if (/twimg\.com$/i.test(parsed.hostname) || /\.twimg\.com$/i.test(parsed.hostname)) {
+        parsed.searchParams.set("name", "large");
+        return parsed.toString();
+      }
+    } catch { /* keep the original */ }
+    return url;
+  }
+
+  function mosaicPinId(postId, imageUrl) {
+    const id = String(postId || "").trim();
+    const image = mosaicImageUrl(imageUrl);
+    if (!/^\d{1,30}$/.test(id) || !image) return "";
+    return id + ":" + image;
+  }
+
+  function snapshotMosaicPin(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const postId = String(raw.postId || raw.id || "").trim();
+    const image = mosaicImageUrl(raw.image || raw.src || (Array.isArray(raw.photos) ? raw.photos[0] : ""));
+    const pinId = mosaicPinId(postId, image);
+    if (!pinId) return null;
+    return {
+      id: pinId,
+      postId: postId,
+      image: image,
+      url: mosaicClip(raw.url, 300) || ("https://x.com/i/status/" + postId),
+      handle: mosaicClip(raw.handle, 40),
+      name: mosaicClip(raw.name, 80),
+      avatar: mosaicImageUrl(raw.avatar),
+      timeText: mosaicClip(raw.timeText, 40),
+      caption: mosaicClip(raw.caption || raw.text || raw.title, 280)
+    };
+  }
+
+  function mosaicCardsFromPost(raw) {
+    const post = snapshotReadPost(raw);
+    if (!post) return [];
+    const cards = [];
+    const seen = new Set();
+    for (const src of post.photos) {
+      const image = mosaicImageUrl(src);
+      if (!image || seen.has(image)) continue;
+      seen.add(image);
+      const pin = snapshotMosaicPin({
+        postId: post.id,
+        image: image,
+        url: post.url,
+        handle: post.handle,
+        name: post.name,
+        avatar: post.avatar,
+        timeText: post.timeText,
+        caption: post.title || post.text
+      });
+      if (pin) cards.push(pin);
+    }
+    return cards;
+  }
+
+  function mosaicColumnCount(width) {
+    const w = Number(width) || 0;
+    if (w > 0 && w < 600) return 2;
+    if (w < 900) return 3;
+    if (w < 1200) return 4;
+    return 5;
+  }
+
+  function emptyMosaicLibrary() {
+    return { collections: [], items: {}, updatedAt: 0 };
+  }
+
+  function normalizeMosaicLibrary(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const collections = [];
+    const seen = new Set();
+    const list = Array.isArray(src.collections) ? src.collections : [];
+    for (const c of list) {
+      if (!c || typeof c !== "object") continue;
+      const id = String(c.id || "").trim();
+      const name = mosaicCollectionName(c.name);
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(id) || !name || seen.has(id)) continue;
+      if (collections.length >= MOSAIC_MAX_COLLECTIONS) break;
+      seen.add(id);
+      collections.push({ id: id, name: name, createdAt: Number(c.createdAt) || 0 });
+    }
+    const ids = new Set(collections.map((c) => c.id));
+    const items = {};
+    const srcItems = src.items && typeof src.items === "object" && !Array.isArray(src.items) ? src.items : {};
+    for (const key of Object.keys(srcItems).slice(0, MOSAIC_MAX_ITEMS)) {
+      const row = srcItems[key];
+      if (!row || typeof row !== "object") continue;
+      const pin = snapshotMosaicPin(row.pin || row);
+      if (!pin) continue;
+      const collectionIds = [];
+      const rawIds = Array.isArray(row.collectionIds) ? row.collectionIds : [];
+      for (const cid of rawIds) {
+        const id = String(cid || "");
+        if (ids.has(id) && collectionIds.indexOf(id) === -1) collectionIds.push(id);
+      }
+      if (!collectionIds.length) continue;
+      items[pin.id] = { pin: pin, collectionIds: collectionIds };
+    }
+    return { collections: collections, items: items, updatedAt: Number(src.updatedAt) || 0 };
+  }
+
+  function createMosaicCollection(lib, name, id, now) {
+    const base = normalizeMosaicLibrary(lib);
+    const clean = mosaicCollectionName(name);
+    if (!clean) return { library: base, collection: null, error: "Enter a collection name." };
+    if (base.collections.some((c) => c.name.toLowerCase() === clean.toLowerCase())) {
+      return { library: base, collection: null, error: "A collection with that name already exists." };
+    }
+    if (base.collections.length >= MOSAIC_MAX_COLLECTIONS) {
+      return { library: base, collection: null, error: "You can keep up to 50 collections." };
+    }
+    const catId = String(id || "").trim();
+    if (!/^[A-Za-z0-9_-]{1,40}$/.test(catId)) return { library: base, collection: null, error: "Missing collection id." };
+    const collection = { id: catId, name: clean, createdAt: now || 0 };
+    return {
+      library: { collections: base.collections.concat(collection), items: base.items, updatedAt: now || 0 },
+      collection: collection,
+      error: null
+    };
+  }
+
+  function ensureDefaultMosaicCollection(lib, id, now) {
+    const base = normalizeMosaicLibrary(lib);
+    const existing = base.collections.find((c) => c.name.toLowerCase() === MOSAIC_DEFAULT_COLLECTION.toLowerCase());
+    if (existing) return { library: base, collection: existing, error: null };
+    if (base.collections.length) return { library: base, collection: base.collections[0], error: null };
+    return createMosaicCollection(base, MOSAIC_DEFAULT_COLLECTION, id, now);
+  }
+
+  function collectionIdsForPin(lib, pinId) {
+    const base = normalizeMosaicLibrary(lib);
+    const row = base.items[String(pinId || "")];
+    return row ? row.collectionIds.slice() : [];
+  }
+
+  function pinMosaicItem(lib, pin, collectionId, now) {
+    const base = normalizeMosaicLibrary(lib);
+    if (!base.collections.some((c) => c.id === collectionId)) {
+      return { library: base, pinned: false, error: "That collection is gone." };
+    }
+    const snap = snapshotMosaicPin(pin);
+    if (!snap) return { library: base, pinned: false, error: "This image can't be pinned yet." };
+    const current = base.items[snap.id];
+    const collectionIds = current ? current.collectionIds.slice() : [];
+    if (collectionIds.indexOf(collectionId) === -1) collectionIds.push(collectionId);
+    const items = Object.assign({}, base.items);
+    items[snap.id] = { pin: snap, collectionIds: collectionIds };
+    return {
+      library: { collections: base.collections, items: items, updatedAt: now || 0 },
+      pinned: true,
+      error: null
+    };
+  }
+
+  function unpinMosaicItem(lib, pinId, collectionId, now) {
+    const base = normalizeMosaicLibrary(lib);
+    const id = String(pinId || "");
+    const current = base.items[id];
+    if (!current) return { library: base, pinned: false, error: null };
+    const items = Object.assign({}, base.items);
+    if (!collectionId || collectionId === "*") {
+      delete items[id];
+    } else {
+      const collectionIds = current.collectionIds.filter((cid) => cid !== collectionId);
+      if (!collectionIds.length) delete items[id];
+      else items[id] = { pin: current.pin, collectionIds: collectionIds };
+    }
+    return {
+      library: { collections: base.collections, items: items, updatedAt: now || 0 },
+      pinned: false,
+      error: null
+    };
+  }
+
+  function mosaicPinsForFilter(lib, collectionId) {
+    const base = normalizeMosaicLibrary(lib);
+    const rows = Object.keys(base.items).map((key) => base.items[key]);
+    if (!collectionId || collectionId === "*") return rows.map((row) => row.pin);
+    return rows.filter((row) => row.collectionIds.indexOf(collectionId) !== -1).map((row) => row.pin);
+  }
+
+  function mosaicEmptyCopy(kind) {
+    if (kind === "collection") {
+      return {
+        title: "Nothing pinned here yet",
+        sub: "Pin an image from the live Mosaic wall, then pick this collection."
+      };
+    }
+    if (kind === "pinned") {
+      return {
+        title: "No pinned images yet",
+        sub: "Open Live Mosaic and use Pin to Mosaic on an image to save it here."
+      };
+    }
+    return {
+      title: "Looking for images…",
+      sub: "Photo posts from this feed will appear here as X loads them. Try “Load More Images”, or pick a feed above."
+    };
+  }
+
+  function mosaicSearchPlan(raw) {
+    return readSearchPlan(raw);
+  }
+  /* MOSAIC_MODE_END */
+
   /* CHROME_MENUS_START */
   const SS_CHROME_MENUS = "xvt:chromeMenus";
 
@@ -2793,12 +3031,19 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, modeWatchBtn, modeReadBtn, searchFormEl;
+  let readList, mosaicList, mosaicBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
+  let mosaicItems = new Map();
+  let mosaicRendered = new Set();
+  let mosaicLibrary = emptyMosaicLibrary();
+  let mosaicPane = "live";
+  let mosaicCollection = "*";
+  let mosaicPinMenu = null;
+  let mosaicLightbox = null;
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
@@ -3126,6 +3371,7 @@
     closeFolderMenu();
     closeFolderPicker();
     closePinnedPanel();
+    closeMosaicPinMenu();
   }
 
   function updateSavedToggle() {
@@ -3155,7 +3401,7 @@
     searchForm.addEventListener("submit", (e) => {
       e.preventDefault();
       dismissSavedFilter();
-      if (viewMode === "read") submitReadSearch(searchInput.value);
+      if (viewMode === "read" || viewMode === "mosaic") submitReadSearch(searchInput.value);
       else submitVideoSearch(searchInput.value);
     });
 
@@ -3194,7 +3440,7 @@
       pill("For You", () => goHomeTab("For you")),
       pill("Explore Videos", () => {
         dismissSavedFilter();
-        if (viewMode === "read") navigateApp("https://x.com/explore");
+        if (viewMode === "read" || viewMode === "mosaic") navigateApp("https://x.com/explore");
         else navigateApp("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live");
       }),
       pill("My Channel", () => openMyChannel()),
@@ -3228,11 +3474,16 @@
       class: "xvt-mode-btn", type: "button", text: "Read",
       title: "Read posts as articles", "aria-pressed": "false"
     });
+    modeMosaicBtn = el("button", {
+      class: "xvt-mode-btn", type: "button", text: "Mosaic",
+      title: "Mosaic image wall", "aria-pressed": "false"
+    });
     modeWatchBtn.addEventListener("click", () => setViewMode("watch"));
     modeReadBtn.addEventListener("click", () => setViewMode("read"));
+    modeMosaicBtn.addEventListener("click", () => setViewMode("mosaic"));
     const modeSwitch = el("div", {
-      class: "xvt-mode-switch", role: "group", "aria-label": "Watch or Read"
-    }, [modeWatchBtn, modeReadBtn]);
+      class: "xvt-mode-switch", role: "group", "aria-label": "Watch, Read, or Mosaic"
+    }, [modeWatchBtn, modeReadBtn, modeMosaicBtn]);
     searchFormEl = searchForm;
     chromeToggle = el("button", {
       class: "xvt-chrome-toggle", type: "button",
@@ -3405,6 +3656,28 @@
 
     grid = el("div", { class: "xvt-grid", id: "xvt-grid" });
     readList = el("div", { class: "xvt-read-list", id: "xvt-read-list", hidden: "", "aria-label": "Read" });
+    mosaicLiveBtn = el("button", {
+      class: "xvt-mosaic-pane-btn xvt-on", type: "button", text: "Live",
+      title: "Images from this feed", "aria-pressed": "true"
+    });
+    mosaicPinnedBtn = el("button", {
+      class: "xvt-mosaic-pane-btn", type: "button", text: "Pinned",
+      title: "Pinned Mosaic collections", "aria-pressed": "false"
+    });
+    mosaicLiveBtn.addEventListener("click", () => setMosaicPane("live"));
+    mosaicPinnedBtn.addEventListener("click", () => setMosaicPane("pinned"));
+    mosaicCollectionsEl = el("div", { class: "xvt-mosaic-collections", hidden: "", "aria-label": "Mosaic collections" });
+    const mosaicAdd = el("button", {
+      class: "xvt-mosaic-add", type: "button", text: "+ Collection",
+      title: "Create a Mosaic collection"
+    });
+    mosaicAdd.addEventListener("click", () => addMosaicCollectionFromPrompt());
+    mosaicBar = el("div", { class: "xvt-mosaic-bar", id: "xvt-mosaic-bar", hidden: "", "aria-label": "Mosaic" }, [
+      el("div", { class: "xvt-mosaic-panes", role: "group", "aria-label": "Live or Pinned" }, [mosaicLiveBtn, mosaicPinnedBtn]),
+      mosaicCollectionsEl,
+      mosaicAdd
+    ]);
+    mosaicList = el("div", { class: "xvt-mosaic-wall", id: "xvt-mosaic-wall", hidden: "", "aria-label": "Mosaic" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
       el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
@@ -3413,7 +3686,7 @@
 
     featured = el("div", { class: "xvt-featured", id: "xvt-featured", "aria-label": "Featured videos", hidden: "" });
     channelLead = el("div", { class: "xvt-channel-lead", hidden: "", "aria-label": "This channel" });
-    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, loadMoreStatus]);
+    const gridWrap = el("div", { class: "xvt-grid-wrap", id: "xvt-grid-overlay" }, [channelLead, emptyMsg, featured, grid, readList, mosaicBar, mosaicList, loadMoreStatus]);
 
     chromeMenusInner = el("div", { class: "xvt-chrome-menus-inner" }, [
       statusRow, subbar, channelMatchBar, pinnedBar, savedBar, bookmarksSection
@@ -3660,6 +3933,9 @@
       if (folderPicker && !folderPicker.hidden && folderPickerAnchor && folderPickerAnchor.isConnected) {
         placeFloatingMenu(folderPicker, folderPickerAnchor);
       }
+      if (viewMode === "mosaic" && mosaicList) {
+        mosaicList.style.columnCount = String(mosaicColumnCount(window.innerWidth));
+      }
       updateBookmarkScroll();
       markScrollRows();
     });
@@ -3685,7 +3961,7 @@
   ];
 
   function topicUrl(t) {
-    const q = viewMode === "read" ? String(t.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : t.q;
+    const q = (viewMode === "read" || viewMode === "mosaic") ? String(t.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : t.q;
     return `https://x.com/search?q=${encodeURIComponent(q)}&src=typed_query`;
   }
 
@@ -3697,7 +3973,7 @@
     const onSearch = location.pathname === "/search";
     const q = onSearch ? normQuery(new URLSearchParams(location.search).get("q")) : "";
     for (const { def, node } of topicChips) {
-      const topicQ = viewMode === "read" ? String(def.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : def.q;
+      const topicQ = (viewMode === "read" || viewMode === "mosaic") ? String(def.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : def.q;
       const active = onSearch && q === normQuery(topicQ);
       node.classList.toggle("xvt-chip-active", active);
       if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
@@ -4032,6 +4308,7 @@
     scanQueued = false;
     let added = 0;
     let readAdded = 0;
+    let mosaicAdded = 0;
     for (const article of $$('article[data-testid="tweet"]')) {
       let data;
       try { data = extract(article); } catch { data = null; }
@@ -4080,8 +4357,23 @@
         }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
+      const cards = mosaicCardsFromPost(read);
+      for (const card of cards) {
+        const prevCard = mosaicItems.get(card.id);
+        if (!prevCard) {
+          if (mosaicItems.size >= MAX_ITEMS) continue;
+          mosaicItems.set(card.id, card);
+          mosaicAdded++;
+        } else {
+          let cardChanged = false;
+          for (const k of ["avatar", "caption", "name", "handle", "timeText", "url"]) {
+            if (!prevCard[k] && card[k]) { prevCard[k] = card[k]; cardChanged = true; }
+          }
+          if (cardChanged && viewMode === "mosaic") mosaicRendered.delete(card.id);
+        }
+      }
     }
-    if (added || featuredDirty || readAdded || (viewMode === "read" && readRendered.size !== readItems.size)) scheduleRender();
+    if (added || featuredDirty || readAdded || mosaicAdded || (viewMode === "read" && readRendered.size !== readItems.size) || (viewMode === "mosaic" && mosaicPane === "live" && mosaicRendered.size !== mosaicItems.size)) scheduleRender();
     scheduleStatsCommentsScan();
     if (mode === "theater") {
       refreshTheaterTarget();
@@ -4106,8 +4398,11 @@
     readItems = new Map();
     readRendered = new Set();
     readMediaOpen.clear();
+    mosaicItems = new Map();
+    mosaicRendered = new Set();
     if (grid) grid.replaceChildren();
     if (readList) readList.replaceChildren();
+    if (mosaicList) mosaicList.replaceChildren();
     if (featured) { featured.replaceChildren(); featured.hidden = true; }
     featuredKey = "";
     featuredDirty = true;
@@ -4121,6 +4416,7 @@
     requestAnimationFrame(() => {
       renderQueued = false;
       if (viewMode === "read") renderReadList();
+      else if (viewMode === "mosaic") renderMosaic();
       else renderGrid();
     });
   }
@@ -4146,6 +4442,13 @@
       if (countBadge) countBadge.textContent = n === 1 ? "1 post" : n + " posts";
       if (emptyMsg) emptyMsg.hidden = n > 0;
       setEmptyCopy("read");
+      return;
+    }
+    if (viewMode === "mosaic") {
+      const n = currentMosaicCards().length;
+      if (countBadge) countBadge.textContent = n === 1 ? "1 image" : n + " images";
+      if (emptyMsg) emptyMsg.hidden = n > 0;
+      setEmptyCopy(mosaicPane === "pinned" ? (mosaicCollection === "*" ? "mosaic-pinned" : "mosaic-collection") : "mosaic");
       return;
     }
     if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
@@ -4203,7 +4506,10 @@
   function renderGrid() {
     if (!grid) return;
     if (viewMode === "read") { renderReadList(); return; }
+    if (viewMode === "mosaic") { renderMosaic(); return; }
     if (readList) readList.hidden = true;
+    if (mosaicList) mosaicList.hidden = true;
+    if (mosaicBar) mosaicBar.hidden = true;
     grid.hidden = false;
     if (xFolderView) { renderXFolderGrid(); maybeAutoTranslate(); return; }
     if (savedFilter) { renderSavedView(); maybeAutoTranslate(); return; }
@@ -4401,6 +4707,8 @@
   function renderReadList(force) {
     if (!readList) return;
     if (grid) grid.hidden = true;
+    if (mosaicList) mosaicList.hidden = true;
+    if (mosaicBar) mosaicBar.hidden = true;
     if (featured) featured.hidden = true;
     if (channelLead) channelLead.hidden = true;
     readList.hidden = false;
@@ -4432,6 +4740,282 @@
     syncReadActions();
   }
 
+  function currentMosaicCards() {
+    if (mosaicPane === "pinned") return mosaicPinsForFilter(mosaicLibrary, mosaicCollection);
+    return Array.from(mosaicItems.values());
+  }
+
+  function setMosaicPane(next) {
+    mosaicPane = next === "pinned" ? "pinned" : "live";
+    if (mosaicPane === "live") mosaicCollection = "*";
+    mosaicRendered = new Set();
+    if (mosaicList) mosaicList.dataset.sig = "";
+    renderMosaic(true);
+  }
+
+  function setMosaicCollection(id) {
+    mosaicPane = "pinned";
+    mosaicCollection = id || "*";
+    mosaicRendered = new Set();
+    if (mosaicList) mosaicList.dataset.sig = "";
+    renderMosaic(true);
+  }
+
+  function persistMosaicLibrary(next) {
+    mosaicLibrary = normalizeMosaicLibrary(next);
+    try { chrome.storage.local.set({ [MOSAIC_STORE]: mosaicLibrary }); } catch { /* ignore */ }
+    if (viewMode === "mosaic") renderMosaic(true);
+    else syncMosaicBar();
+  }
+
+  function loadMosaicLibrary() {
+    try {
+      chrome.storage.local.get({ [MOSAIC_STORE]: null }, (stored) => {
+        mosaicLibrary = normalizeMosaicLibrary(stored && stored[MOSAIC_STORE]);
+        if (mosaicCollection !== "*" && !mosaicLibrary.collections.some((c) => c.id === mosaicCollection)) {
+          mosaicCollection = "*";
+        }
+        syncMosaicBar();
+        if (viewMode === "mosaic") renderMosaic(true);
+      });
+    } catch {
+      mosaicLibrary = emptyMosaicLibrary();
+    }
+  }
+
+  function addMosaicCollectionFromPrompt() {
+    const entered = window.prompt("New Mosaic collection name:", "");
+    if (entered == null) return null;
+    const res = createMosaicCollection(mosaicLibrary, entered, makeCategoryId(), Date.now());
+    if (res.error) { window.alert(res.error); return null; }
+    persistMosaicLibrary(res.library);
+    setMosaicCollection(res.collection.id);
+    return res.collection;
+  }
+
+  function syncMosaicBar() {
+    if (!mosaicBar) return;
+    const pinned = mosaicPane === "pinned";
+    if (mosaicLiveBtn) {
+      mosaicLiveBtn.classList.toggle("xvt-on", !pinned);
+      mosaicLiveBtn.setAttribute("aria-pressed", pinned ? "false" : "true");
+    }
+    if (mosaicPinnedBtn) {
+      mosaicPinnedBtn.classList.toggle("xvt-on", pinned);
+      mosaicPinnedBtn.setAttribute("aria-pressed", pinned ? "true" : "false");
+    }
+    if (!mosaicCollectionsEl) return;
+    mosaicCollectionsEl.hidden = !pinned;
+    mosaicCollectionsEl.replaceChildren();
+    if (!pinned) return;
+    const all = el("button", {
+      class: "xvt-mosaic-chip" + (mosaicCollection === "*" ? " xvt-on" : ""),
+      type: "button", text: "All pinned"
+    });
+    all.addEventListener("click", () => setMosaicCollection("*"));
+    mosaicCollectionsEl.append(all);
+    for (const col of mosaicLibrary.collections) {
+      const chip = el("button", {
+        class: "xvt-mosaic-chip" + (mosaicCollection === col.id ? " xvt-on" : ""),
+        type: "button", text: col.name, title: col.name
+      });
+      chip.addEventListener("click", () => setMosaicCollection(col.id));
+      mosaicCollectionsEl.append(chip);
+    }
+  }
+
+  function closeMosaicPinMenu() {
+    if (mosaicPinMenu) {
+      mosaicPinMenu.remove();
+      mosaicPinMenu = null;
+    }
+  }
+
+  function closeMosaicLightbox() {
+    if (mosaicLightbox) {
+      mosaicLightbox.remove();
+      mosaicLightbox = null;
+    }
+  }
+
+  function openMosaicLightbox(card) {
+    closeMosaicLightbox();
+    const pin = snapshotMosaicPin(card);
+    if (!pin) return;
+    const img = el("img", {
+      class: "xvt-mosaic-lightbox-img",
+      src: mosaicFullImageUrl(pin.image),
+      alt: pin.caption || pin.name || "Image",
+      referrerpolicy: "no-referrer"
+    });
+    const open = el("a", {
+      class: "xvt-mosaic-open", href: pin.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    const close = el("button", {
+      class: "xvt-mosaic-lightbox-close", type: "button", text: "Close", "aria-label": "Close image"
+    });
+    close.addEventListener("click", (e) => {
+      e.preventDefault();
+      closeMosaicLightbox();
+    });
+    const meta = el("div", { class: "xvt-mosaic-lightbox-meta" }, [
+      el("div", { class: "xvt-mosaic-name", text: pin.name || pin.handle || "Post" }),
+      el("div", { class: "xvt-mosaic-handle", text: [pin.handle, pin.timeText].filter(Boolean).join(" · ") }),
+      open,
+      close
+    ]);
+    mosaicLightbox = el("div", {
+      id: "xvt-mosaic-lightbox", class: "xvt-mosaic-lightbox", role: "dialog", "aria-modal": "true", "aria-label": "Full image"
+    }, [img, meta]);
+    mosaicLightbox.addEventListener("click", (e) => {
+      if (e.target === mosaicLightbox) closeMosaicLightbox();
+    });
+    document.documentElement.append(mosaicLightbox);
+  }
+
+  function pinCardToCollection(card, collectionId) {
+    const res = pinMosaicItem(mosaicLibrary, card, collectionId, Date.now());
+    if (res.error) { window.alert(res.error); return; }
+    persistMosaicLibrary(res.library);
+    closeMosaicPinMenu();
+  }
+
+  function openMosaicPinMenu(anchor, card) {
+    closeMosaicPinMenu();
+    const pin = snapshotMosaicPin(card);
+    if (!pin) return;
+    let lib = mosaicLibrary;
+    if (!lib.collections.length) {
+      const ensured = ensureDefaultMosaicCollection(lib, makeCategoryId(), Date.now());
+      if (ensured.error) { window.alert(ensured.error); return; }
+      lib = ensured.library;
+      mosaicLibrary = normalizeMosaicLibrary(lib);
+      try { chrome.storage.local.set({ [MOSAIC_STORE]: mosaicLibrary }); } catch { /* ignore */ }
+    }
+    const pinnedIds = collectionIdsForPin(mosaicLibrary, pin.id);
+    const list = el("div", { class: "xvt-mosaic-pin-list" });
+    for (const col of mosaicLibrary.collections) {
+      const on = pinnedIds.indexOf(col.id) !== -1;
+      const btn = el("button", {
+        class: "xvt-mosaic-pin-choice" + (on ? " xvt-on" : ""),
+        type: "button",
+        text: on ? col.name + " ✓" : col.name
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (on) {
+          persistMosaicLibrary(unpinMosaicItem(mosaicLibrary, pin.id, col.id, Date.now()).library);
+          closeMosaicPinMenu();
+        } else {
+          pinCardToCollection(pin, col.id);
+        }
+      });
+      list.append(btn);
+    }
+    const create = el("button", {
+      class: "xvt-mosaic-pin-choice", type: "button", text: "+ New collection"
+    });
+    create.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const created = addMosaicCollectionFromPrompt();
+      if (created) pinCardToCollection(pin, created.id);
+    });
+    list.append(create);
+    if (pinnedIds.length) {
+      const unpin = el("button", {
+        class: "xvt-mosaic-pin-choice xvt-mosaic-unpin", type: "button", text: "Unpin"
+      });
+      unpin.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        persistMosaicLibrary(unpinMosaicItem(mosaicLibrary, pin.id, mosaicPane === "pinned" ? mosaicCollection : "*", Date.now()).library);
+        closeMosaicPinMenu();
+      });
+      list.append(unpin);
+    }
+    mosaicPinMenu = el("div", {
+      id: "xvt-mosaic-pin-menu", class: "xvt-mosaic-pin-menu", role: "dialog", "aria-label": "Pin to Mosaic"
+    }, [
+      el("div", { class: "xvt-mosaic-pin-title", text: "Pin to Mosaic" }),
+      list
+    ]);
+    mosaicPinMenu.addEventListener("click", (e) => e.stopPropagation());
+    document.documentElement.append(mosaicPinMenu);
+    placeFloating(mosaicPinMenu, anchor);
+  }
+
+  function buildMosaicCard(card) {
+    const pin = snapshotMosaicPin(card);
+    const node = el("article", { class: "xvt-mosaic-card", "data-xvt-mosaic-id": pin.id });
+    const img = el("img", {
+      class: "xvt-mosaic-photo",
+      src: pin.image,
+      alt: pin.caption || "",
+      loading: "lazy",
+      referrerpolicy: "no-referrer"
+    });
+    img.addEventListener("click", (e) => {
+      e.preventDefault();
+      openMosaicLightbox(pin);
+    });
+    const name = el("div", { class: "xvt-mosaic-name", text: pin.name || pin.handle || "Post" });
+    const handle = el("div", { class: "xvt-mosaic-handle", text: pin.handle || "" });
+    const open = el("a", {
+      class: "xvt-mosaic-open", href: pin.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    const pinned = collectionIdsForPin(mosaicLibrary, pin.id).length > 0;
+    const pinBtn = el("button", {
+      class: "xvt-mosaic-pin" + (pinned ? " xvt-on" : ""),
+      type: "button",
+      text: pinned ? "Pinned" : "Pin to Mosaic",
+      title: pinned ? "Pinned in Mosaic" : "Pin to Mosaic",
+      "aria-label": pinned ? "Pinned in Mosaic" : "Pin to Mosaic"
+    });
+    pinBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (mosaicPane === "pinned") {
+        persistMosaicLibrary(unpinMosaicItem(mosaicLibrary, pin.id, mosaicCollection, Date.now()).library);
+        return;
+      }
+      openMosaicPinMenu(pinBtn, pin);
+    });
+    const meta = el("div", { class: "xvt-mosaic-meta" }, [name, handle, el("div", { class: "xvt-mosaic-actions" }, [open, pinBtn])]);
+    node.append(img, meta);
+    return node;
+  }
+
+  function renderMosaic(force) {
+    if (!mosaicList) return;
+    if (grid) grid.hidden = true;
+    if (readList) readList.hidden = true;
+    if (featured) featured.hidden = true;
+    if (channelLead) channelLead.hidden = true;
+    mosaicList.hidden = false;
+    if (mosaicBar) mosaicBar.hidden = false;
+    mosaicList.style.columnCount = String(mosaicColumnCount(window.innerWidth));
+    const cards = currentMosaicCards();
+    const ids = cards.map((c) => c.id).join(",");
+    const pinKey = Object.keys(mosaicLibrary.items).sort().join(",");
+    const sig = ids + "##" + mosaicPane + "##" + mosaicCollection + "##" + pinKey + "##" + mosaicColumnCount(window.innerWidth);
+    if (!force && mosaicList.dataset.sig === sig && mosaicRendered.size === cards.length) {
+      updateCount();
+      applyViewChrome();
+      return;
+    }
+    mosaicList.dataset.sig = sig;
+    mosaicList.replaceChildren();
+    mosaicRendered = new Set();
+    for (const card of cards) {
+      mosaicList.append(buildMosaicCard(card));
+      mosaicRendered.add(card.id);
+    }
+    updateCount();
+    applyViewChrome();
+  }
+
   function syncReadActions() {
     if (!readList) return;
     const map = articleByIdMap();
@@ -4455,35 +5039,47 @@
   function applyViewChrome() {
     if (!overlay) return;
     const read = viewMode === "read";
+    const mosaic = viewMode === "mosaic";
+    const posts = read || mosaic;
     overlay.classList.toggle("xvt-view-read", read);
-    overlay.classList.toggle("xvt-view-watch", !read);
+    overlay.classList.toggle("xvt-view-mosaic", mosaic);
+    overlay.classList.toggle("xvt-view-watch", !posts);
     if (modeWatchBtn) {
-      modeWatchBtn.classList.toggle("xvt-on", !read);
-      modeWatchBtn.setAttribute("aria-pressed", read ? "false" : "true");
+      modeWatchBtn.classList.toggle("xvt-on", !posts);
+      modeWatchBtn.setAttribute("aria-pressed", posts ? "false" : "true");
     }
     if (modeReadBtn) {
       modeReadBtn.classList.toggle("xvt-on", read);
       modeReadBtn.setAttribute("aria-pressed", read ? "true" : "false");
     }
+    if (modeMosaicBtn) {
+      modeMosaicBtn.classList.toggle("xvt-on", mosaic);
+      modeMosaicBtn.setAttribute("aria-pressed", mosaic ? "true" : "false");
+    }
     if (searchField) {
-      searchField.placeholder = read ? "Search X posts" : "Search X videos";
-      searchField.setAttribute("aria-label", read ? "Search X posts" : "Search X videos");
+      searchField.placeholder = mosaic ? "Search X images" : read ? "Search X posts" : "Search X videos";
+      searchField.setAttribute("aria-label", mosaic ? "Search X images" : read ? "Search X posts" : "Search X videos");
     }
     if (loadMoreBtn) {
-      loadMoreBtn.textContent = read ? "Load More Posts" : "Load More Videos";
-      loadMoreBtn.title = read ? "Scrolls X's feed underneath to collect more posts" : "Scrolls X's feed underneath to collect more videos";
+      loadMoreBtn.textContent = mosaic ? "Load More Images" : read ? "Load More Posts" : "Load More Videos";
+      loadMoreBtn.title = mosaic
+        ? "Scrolls X's feed underneath to collect more images"
+        : read ? "Scrolls X's feed underneath to collect more posts" : "Scrolls X's feed underneath to collect more videos";
     }
-    if (grid) grid.hidden = read;
+    if (grid) grid.hidden = posts;
     if (readList) readList.hidden = !read;
-    if (featured && read) featured.hidden = true;
+    if (mosaicList) mosaicList.hidden = !mosaic;
+    if (mosaicBar) mosaicBar.hidden = !mosaic;
+    if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
     const pinned = overlay.querySelector(".xvt-pinned-bar");
-    if (pinned) pinned.hidden = read;
-    if (playAllBtn) playAllBtn.hidden = read;
-    if (shuffleBtn) shuffleBtn.hidden = read;
+    if (pinned) pinned.hidden = posts;
+    if (playAllBtn) playAllBtn.hidden = posts;
+    if (shuffleBtn) shuffleBtn.hidden = posts;
     const explore = overlay.querySelector(".xvt-pills .xvt-pill:nth-child(3)");
-    if (explore) explore.textContent = read ? "Explore" : "Explore Videos";
+    if (explore) explore.textContent = posts ? "Explore" : "Explore Videos";
+    syncMosaicBar();
   }
 
   function setViewMode(next, persistSession = true) {
@@ -4495,11 +5091,16 @@
     viewMode = modeName;
     if (persistSession) ssSet(SS_VIEW_MODE, viewMode);
     stopHarvest();
+    closeMosaicLightbox();
+    closeMosaicPinMenu();
     applyViewChrome();
     scan();
     if (viewMode === "read") renderReadList(true);
+    else if (viewMode === "mosaic") renderMosaic(true);
     else {
       if (readList) readList.hidden = true;
+      if (mosaicList) mosaicList.hidden = true;
+      if (mosaicBar) mosaicBar.hidden = true;
       if (grid) grid.hidden = false;
       renderGrid();
     }
@@ -5878,7 +6479,7 @@
         channelPinBtn.title = p ? `Unpin @${viewed}` : `Pin @${viewed}'s channel`;
       }
     }
-    if (viewMode === "read" && pinnedBar) pinnedBar.hidden = true;
+    if ((viewMode === "read" || viewMode === "mosaic") && pinnedBar) pinnedBar.hidden = true;
   }
 
   function updateWatchPinBtn() {
@@ -6483,7 +7084,7 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Your choice is remembered for this session." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Mosaic is a photo wall with Pin to Mosaic collections. Your choice is remembered for this session." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room. On a phone, menus start hidden." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
@@ -7297,6 +7898,10 @@
     } else if (kind === "read") {
       title.textContent = "Looking for posts…";
       sub.textContent = "Posts from this feed will appear here as X loads them. Try “Load More Posts”, or pick a feed above.";
+    } else if (kind === "mosaic" || kind === "mosaic-pinned" || kind === "mosaic-collection") {
+      const copy = mosaicEmptyCopy(kind === "mosaic-collection" ? "collection" : kind === "mosaic-pinned" ? "pinned" : "live");
+      title.textContent = copy.title;
+      sub.textContent = copy.sub;
     } else {
       title.textContent = "Looking for videos…";
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
@@ -10543,8 +11148,8 @@
     if (harvesting || !gridShowing()) return;
     harvesting = true;
     const run = ++harvestRun;
-    const collected = () => viewMode === "read" ? readItems.size : items.size;
-    const noun = viewMode === "read" ? "posts" : "videos";
+    const collected = () => viewMode === "read" ? readItems.size : viewMode === "mosaic" ? mosaicItems.size : items.size;
+    const noun = viewMode === "read" ? "posts" : viewMode === "mosaic" ? "images" : "videos";
     const before = collected();
     const maxSteps = kind === "auto" ? AUTOFILL_MAX_STEPS : MORE_MAX_STEPS;
     const goalReached = () => kind === "auto" ? collected() >= AUTOFILL_TARGET : collected() - before >= MORE_TARGET;
@@ -10567,6 +11172,7 @@
       if (!gridShowing()) { cancelled = true; break; }
       scan();
       if (viewMode === "read") renderReadList();
+      else if (viewMode === "mosaic") renderMosaic();
       else renderGrid();
       empty = collected() > sizeBefore ? 0 : empty + 1;
       showHarvestPill(progress());
@@ -10582,7 +11188,7 @@
     const gained = collected() - before;
     let msg;
     if (kind === "auto") {
-      msg = goalReached() ? `${collected()} ${noun} loaded.` : `${collected()} ${noun} so far. Use "${viewMode === "read" ? "Load More Posts" : "Load More Videos"}" for more.`;
+      msg = goalReached() ? `${collected()} ${noun} loaded.` : `${collected()} ${noun} so far. Use "${viewMode === "read" ? "Load More Posts" : viewMode === "mosaic" ? "Load More Images" : "Load More Videos"}" for more.`;
     } else {
       msg = gained > 0 ? `Added ${gained} new ${gained === 1 ? noun.slice(0, -1) : noun}.` : `No more ${noun} found right now.`;
     }
@@ -10598,8 +11204,11 @@
       autoFillTimer = null;
       if (!gridShowing() || harvesting) return;
       scan();
-      renderGrid();
-      if ((viewMode === "read" ? readItems.size : items.size) < AUTOFILL_TARGET) harvest("auto");
+      if (viewMode === "read") renderReadList();
+      else if (viewMode === "mosaic") renderMosaic();
+      else renderGrid();
+      const ready = viewMode === "read" ? readItems.size : viewMode === "mosaic" ? mosaicItems.size : items.size;
+      if (ready < AUTOFILL_TARGET) harvest("auto");
     }, delay);
   }
 
@@ -10823,6 +11432,7 @@
       applyVisibility();
     }
     loadSavedLibrary();
+    loadMosaicLibrary();
     overlay.querySelector(".xvt-grid-wrap").addEventListener("scroll", onGridScroll, { passive: true });
 
     chrome.storage.local.get({
@@ -10954,6 +11564,18 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && mosaicLightbox) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMosaicLightbox();
+        return;
+      }
+      if (e.key === "Escape" && mosaicPinMenu) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMosaicPinMenu();
+        return;
+      }
       if (e.key === "Escape" && document.getElementById("xvt-pin-menu")) {
         e.preventDefault();
         e.stopPropagation();

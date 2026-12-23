@@ -33,15 +33,17 @@ const textPost = {
   likes: 12
 };
 
-test("Watch is the default mode and Read is the only other choice", () => {
+test("Watch is the default mode and Read remains a session choice", () => {
   assert.equal(api.normalizeViewMode(""), "watch");
   assert.equal(api.normalizeViewMode(null), "watch");
   assert.equal(api.normalizeViewMode("WATCH"), "watch");
   assert.equal(api.normalizeViewMode("grid"), "watch");
   assert.equal(api.normalizeViewMode("read"), "read");
   assert.equal(api.normalizeViewMode("READ"), "read");
+  assert.equal(api.normalizeViewMode("mosaic"), "mosaic");
   assert.equal(api.viewModeLabel("read"), "Read");
   assert.equal(api.viewModeLabel("watch"), "Watch");
+  assert.equal(api.viewModeLabel("mosaic"), "Mosaic");
   assert.equal(api.SS_VIEW_MODE, "xvt:viewMode");
 });
 
@@ -116,7 +118,8 @@ test("saving a Read post feeds the existing local library snapshot", () => {
 test("the overlay exposes Watch and Read and keeps Back to Normal X", () => {
   assert.match(content, /text: "Watch"/);
   assert.match(content, /text: "Read"/);
-  assert.match(content, /aria-label": "Watch or Read"/);
+  assert.match(content, /text: "Mosaic"/);
+  assert.match(content, /aria-label": "Watch, Read, or Mosaic"/);
   assert.match(content, /text: "Back to Normal X"/);
   assert.match(content, /function setViewMode\(/);
   assert.match(content, /function extractRead\(/);
@@ -148,9 +151,9 @@ test("Read mode feed text uses the app sans-serif stack", () => {
   assert.doesNotMatch(mobile, /,\s*serif\b/);
 });
 
-test("mode names and Read UI strings stay Watch and Read", () => {
+test("mode names and Read UI strings stay Watch, Read, and Mosaic", () => {
   const start = content.indexOf("/* READ_MODE_START */");
-  const ui = content.slice(content.indexOf("xvt-mode-switch") - 400, content.indexOf("xvt-mode-switch") + 800);
+  const ui = content.slice(content.indexOf("xvt-mode-switch") - 400, content.indexOf("xvt-mode-switch") + 1200);
   const readUi = content.slice(content.indexOf("function buildReadArticle"), content.indexOf("function renderReadList"));
   for (const chunk of [ui, readUi, css.slice(css.indexOf("Read mode"))]) {
     assert.doesNotMatch(chunk, /YouTube|Pinterest|TikTok|Reddit/i);

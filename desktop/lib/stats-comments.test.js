@@ -100,6 +100,7 @@ test("only replies already on the page are collected, and Stats keeps the existi
   assert.match(content, /viewModeLabel/);
   assert.match(content, /text: "Watch"/);
   assert.match(content, /text: "Read"/);
+  assert.match(content, /text: "Mosaic"/);
   assert.match(css, /\.xvt-studio-comment-list/);
   assert.match(css, /\.xvt-studio-comment-link/);
   assert.match(mobile, /\.xvt-studio-comment-link/);

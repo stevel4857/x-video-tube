@@ -176,9 +176,27 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-chrome-toggle,
 .xvt-read-media-toggle,
 .xvt-read-action,
-.xvt-read-open {
+.xvt-read-open,
+.xvt-mosaic-pane-btn,
+.xvt-mosaic-chip,
+.xvt-mosaic-add,
+.xvt-mosaic-pin,
+.xvt-mosaic-open,
+.xvt-mosaic-lightbox-close,
+.xvt-mosaic-pin-choice {
   min-height: 44px;
   min-width: 44px;
+}
+.xvt-mosaic-wall { column-count: 2; }
+.xvt-view-mosaic .xvt-grid-wrap { padding-left: 10px; padding-right: 10px; }
+@media (min-width: 600px) {
+  .xvt-mosaic-wall { column-count: 3; }
+}
+@media (min-width: 900px) {
+  .xvt-mosaic-wall { column-count: 4; }
+}
+@media (min-width: 1200px) {
+  .xvt-mosaic-wall { column-count: 5; }
 }
 .xvt-read-list { width: min(42rem, 100%); }
 .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
