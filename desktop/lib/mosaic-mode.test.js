@@ -18,7 +18,7 @@ function loadMosaicMode() {
   assert.ok(start !== -1 && end > start, "mosaic mode policy block missing");
   const body = content.slice(readStart + "/* READ_MODE_START */".length, readEnd) + content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, mosaicCardsFromPost, mosaicColumnCount, mosaicFullImageUrl, snapshotMosaicPin, emptyMosaicLibrary, normalizeMosaicLibrary, createMosaicCollection, ensureDefaultMosaicCollection, pinMosaicItem, unpinMosaicItem, mosaicPinsForFilter, collectionIdsForPin, mosaicEmptyCopy, mosaicSearchPlan, mosaicImageClickAction, mosaicZoomClickAction, mosaicLightboxActions, mosaicReturnState, readPostFromMosaicCard, mosaicReadPosts, MOSAIC_STORE, MOSAIC_DEFAULT_COLLECTION };"
+    body + "\nreturn { normalizeViewMode, viewModeLabel, mosaicCardsFromPost, mosaicColumnCount, mosaicFullImageUrl, snapshotMosaicPin, emptyMosaicLibrary, normalizeMosaicLibrary, createMosaicCollection, ensureDefaultMosaicCollection, pinMosaicItem, unpinMosaicItem, mosaicPinsForFilter, collectionIdsForPin, mosaicEmptyCopy, mosaicSearchPlan, mosaicImageClickAction, mosaicZoomClickAction, mosaicLightboxActions, mosaicReturnState, readPostFromMosaicCard, mosaicReadPosts, mosaicHarvestLimits, mosaicHarvestWaitMs, createMosaicHarvestState, mosaicHarvestApplyScan, mosaicHarvestApplyPass, mosaicPhotoLoading, mosaicWallRenderPlan, myChannelQuery, myChannelUrl, modeSwitchChannelUrl, MOSAIC_STORE, MOSAIC_DEFAULT_COLLECTION, MOSAIC_FILL_TARGET };"
   )();
 }
 
@@ -179,4 +179,110 @@ test("mode names and Mosaic UI strings stay Watch, Read, and Mosaic", () => {
     assert.doesNotMatch(chunk, /YouTube|Pinterest|TikTok|Reddit/i);
   }
   assert.doesNotMatch(content.slice(start, content.indexOf("/* MOSAIC_MODE_END */")), /YouTube|Pinterest|TikTok|Reddit/i);
+});
+
+test("My Channel searches videos, posts, or images for the active mode", () => {
+  assert.equal(api.myChannelQuery("steve", "watch"), "from:steve filter:native_video");
+  assert.equal(api.myChannelQuery("@steve", "read"), "from:steve");
+  assert.equal(api.myChannelQuery("steve", "mosaic"), "from:steve filter:images");
+  assert.equal(api.myChannelQuery("steve", "MOSAIC"), "from:steve filter:images");
+  assert.match(api.myChannelUrl("steve", "watch"), /from%3Asteve%20filter%3Anative_video/);
+  assert.match(api.myChannelUrl("steve", "mosaic"), /from%3Asteve%20filter%3Aimages/);
+  assert.match(api.myChannelUrl("steve", "read"), /q=from%3Asteve&f=live/);
+  assert.match(api.myChannelUrl("steve", "mosaic"), /&f=live$/);
+  assert.equal(
+    api.modeSwitchChannelUrl("https://x.com/search?q=from%3Asteve%20filter%3Anative_video&f=live", "mosaic"),
+    api.myChannelUrl("steve", "mosaic")
+  );
+  assert.equal(
+    api.modeSwitchChannelUrl("https://x.com/search?q=from%3Asteve%20filter%3Aimages&f=live", "watch"),
+    api.myChannelUrl("steve", "watch")
+  );
+  assert.equal(
+    api.modeSwitchChannelUrl("https://x.com/search?q=from%3Asteve%20filter%3Aimages&f=live", "read"),
+    api.myChannelUrl("steve", "read")
+  );
+  assert.equal(api.modeSwitchChannelUrl(api.myChannelUrl("steve", "mosaic"), "mosaic"), "");
+  assert.equal(api.modeSwitchChannelUrl("https://x.com/home", "mosaic"), "");
+  assert.match(content, /function openMyChannel\(/);
+  assert.match(content, /myChannelUrl\(handle, viewMode\)/);
+  assert.match(content, /modeSwitchChannelUrl\(location\.href, viewMode\)/);
+  assert.match(content, /if \(viewMode === "watch"\) \{\s*openCreatorChannel\(handle\);/);
+});
+
+test("Mosaic initial collection keeps going past a short For You pass", () => {
+  const limits = api.mosaicHarvestLimits("auto");
+  assert.equal(limits.target, 16);
+  assert.equal(api.MOSAIC_FILL_TARGET, 16);
+  assert.ok(limits.maxEmpty > 3);
+  assert.ok(limits.maxSteps > 12);
+  assert.ok(limits.stallLimit >= 4);
+  let state = api.createMosaicHarvestState("auto", 3);
+  assert.equal(state.done, false);
+  assert.equal(state.collected, 3);
+  for (let i = 0; i < 3; i++) {
+    state = api.mosaicHarvestApplyPass(state, { collected: 4, scrollMoved: true }, limits);
+    assert.equal(state.done, false, "a 2-4 image For You pass must keep collecting");
+  }
+  state = api.mosaicHarvestApplyScan(state, 4, limits);
+  assert.equal(state.done, false);
+  const gains = [6, 9, 12, 16];
+  for (const n of gains) {
+    state = api.mosaicHarvestApplyPass(state, { collected: n, scrollMoved: true }, limits);
+  }
+  assert.equal(state.collected, 16);
+  assert.equal(state.done, true);
+  assert.equal(state.reason, "goal");
+});
+
+test("Mosaic harvest backs off, then stops on a stalled empty feed", () => {
+  const limits = api.mosaicHarvestLimits("auto");
+  assert.equal(api.mosaicHarvestWaitMs(0, limits), limits.waitMs);
+  assert.ok(api.mosaicHarvestWaitMs(2, limits) > api.mosaicHarvestWaitMs(0, limits));
+  assert.equal(api.mosaicHarvestWaitMs(20, limits), limits.waitMaxMs);
+  let moving = api.createMosaicHarvestState("auto", 2);
+  for (let i = 0; i < 3; i++) {
+    moving = api.mosaicHarvestApplyPass(moving, { collected: 2, scrollMoved: true }, limits);
+  }
+  assert.equal(moving.done, false);
+  let stalled = api.createMosaicHarvestState("auto", 0);
+  for (let i = 0; i < limits.stallLimit; i++) {
+    stalled = api.mosaicHarvestApplyPass(stalled, { collected: 0, scrollMoved: false }, limits);
+  }
+  assert.equal(stalled.done, true);
+  assert.equal(stalled.reason, "stalled");
+  let empty = api.createMosaicHarvestState("auto", 2);
+  for (let i = 0; i < limits.maxEmpty; i++) {
+    empty = api.mosaicHarvestApplyPass(empty, { collected: 2, scrollMoved: true }, limits);
+  }
+  assert.equal(empty.done, true);
+  assert.equal(empty.reason, "empty");
+  const more = api.mosaicHarvestLimits("more");
+  let extra = api.createMosaicHarvestState("more", 16);
+  extra = api.mosaicHarvestApplyPass(extra, { collected: 24, scrollMoved: true }, more);
+  assert.equal(extra.done, true);
+  assert.equal(extra.reason, "goal");
+  assert.match(content, /async function harvestMosaic\(/);
+  assert.match(content, /if \(viewMode === "mosaic"\) return harvestMosaic\(kind\);/);
+  assert.match(content, /scrollMoved: moved/);
+});
+
+test("Mosaic wall paints quickly and stays responsive at phone, tablet, and desktop sizes", () => {
+  assert.equal(api.mosaicColumnCount(390), 2);
+  assert.equal(api.mosaicColumnCount(768), 3);
+  assert.equal(api.mosaicColumnCount(1024), 4);
+  assert.equal(api.mosaicColumnCount(1280), 5);
+  assert.equal(api.mosaicPhotoLoading(0), "eager");
+  assert.equal(api.mosaicPhotoLoading(7), "eager");
+  assert.equal(api.mosaicPhotoLoading(8), "lazy");
+  assert.deepEqual(api.mosaicWallRenderPlan(["a"], ["a", "b"], false, "live", "live"), { rebuild: false, append: ["b"] });
+  assert.equal(api.mosaicWallRenderPlan(["a", "b"], ["a"], false, "live", "live").rebuild, true);
+  assert.match(css, /\.xvt-mosaic-photo \{[\s\S]*min-height:\s*120px/);
+  assert.match(css, /\.xvt-mosaic-wall \{[\s\S]*min-height:\s*42vh/);
+  assert.match(css, /@media \(max-width: 599px\) \{[\s\S]*\.xvt-mosaic-wall \{ column-count: 2/);
+  assert.match(css, /@media \(max-width: 899px\) \{[\s\S]*column-count: 3/);
+  assert.match(css, /@media \(max-width: 1199px\) \{[\s\S]*column-count: 4/);
+  assert.match(mobile, /\.xvt-mosaic-wall \{ column-count: 2/);
+  assert.match(content, /scan\(\);\s*applyViewChrome\(\);/);
+  assert.match(content, /renderMosaic\(\);/);
 });

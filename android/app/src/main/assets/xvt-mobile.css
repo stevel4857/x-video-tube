@@ -212,7 +212,8 @@ html.xvt-theater #xvt-theater-bar {
   top: 6px;
   right: 6px;
 }
-.xvt-mosaic-wall { column-count: 2; }
+.xvt-mosaic-wall { column-count: 2; min-height: 36vh; }
+.xvt-mosaic-photo { min-height: 96px; }
 .xvt-view-mosaic .xvt-grid-wrap { padding-left: 10px; padding-right: 10px; }
 @media (min-width: 600px) {
   .xvt-mosaic-wall { column-count: 3; }
