@@ -11,7 +11,7 @@ function loadFeatures() {
   const end = content.indexOf("/* XVT_FEATURES_END */");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle };"
+    body + "\nreturn { studioVideoFromTweet, studioVideosFromTimeline, studioProfileFromBody, studioSummary, studioSort, studioTopVideo, formatStudioCount, formatStudioRate, studioRowsPlan, studioTabPlan, studioPagePlan, studioTimeline, studioTopVideos, studioBreakdown, studioBestTime, studioCanDelete, deleteTweetPlan, deleteTweetResult, studioWithoutVideo, studioBestMp4, studioDownloadFilename, studioDownloadPlan, studioHandleNormalize, studioHandleValid, studioHandleChangePlan, studioHandleForLoad, studioCookieValue, studioTwidUserId, studioHandleFromAccountBody, studioDomHandleFromProfileHref, studioResolvedSignedInHandle, statusFromHref, studioTimelineOps, studioTimelineShouldFallback, studioVideoFromHarvestItem };"
   )();
 }
 
@@ -96,6 +96,97 @@ test("studio keeps the author's videos and skips reposts, other people, and phot
   };
   const videos = api.studioVideosFromTimeline(body, "ada");
   assert.deepEqual(videos.map((video) => video.id), ["111", "116"]);
+});
+
+test("studio parses UserMedia grid modules, UserTweets entries, and SearchTimeline items", () => {
+  const mediaBody = {
+    data: {
+      user: {
+        result: {
+          timeline: {
+            instructions: [{
+              type: "TimelineAddEntries",
+              entries: [{
+                entryId: "profile-grid-0",
+                content: {
+                  entryType: "TimelineTimelineModule",
+                  items: [{
+                    item: {
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            __typename: "TweetWithVisibilityResults",
+                            tweet: ownVideo("201")
+                          }
+                        }
+                      }
+                    }
+                  }]
+                }
+              }, {
+                entryId: "cursor-bottom-1",
+                content: { cursorType: "Bottom", value: "media-page-2" }
+              }]
+            }, {
+              type: "TimelineAddToModule",
+              moduleItems: [{
+                item: { itemContent: { tweet_results: { result: ownVideo("202") } } }
+              }]
+            }]
+          }
+        }
+      }
+    }
+  };
+  assert.deepEqual(api.studioVideosFromTimeline(mediaBody, "ada").map((video) => video.id).sort(), ["201", "202"]);
+  const cursorStart = content.indexOf("function cursorKind(");
+  const cursorEnd = content.indexOf("function bookmarkPageApplies(");
+  const cursorApi = new Function(
+    content.slice(cursorStart, cursorEnd) + "\nreturn { nextBookmarkCursor };"
+  )();
+  assert.equal(cursorApi.nextBookmarkCursor(mediaBody), "media-page-2");
+
+  const tweetsBody = {
+    data: { user: { result: { timeline_v2: { timeline: { instructions: [{
+      type: "TimelineAddEntries",
+      entries: [{ content: { itemContent: { tweet_results: { result: ownVideo("301") } } } }]
+    }] } } } } }
+  };
+  assert.deepEqual(api.studioVideosFromTimeline(tweetsBody, "ada").map((video) => video.id), ["301"]);
+
+  const searchBody = {
+    data: { search_by_raw_query: { search_timeline: { timeline: { instructions: [{
+      type: "TimelineAddEntries",
+      entries: [{ content: { itemContent: { tweet_results: { result: ownVideo("401") } } } }]
+    }] } } } }
+  };
+  assert.deepEqual(api.studioVideosFromTimeline(searchBody, "ada").map((video) => video.id), ["401"]);
+});
+
+test("studio video loading retries timeline features and falls back across operations", () => {
+  assert.deepEqual(api.studioTimelineOps(), ["UserMedia", "UserTweets", "UserOriginalsTimeline", "SearchTimeline"]);
+  assert.equal(api.studioTimelineShouldFallback({ httpStatus: 404, videoCount: 0 }), true);
+  assert.equal(api.studioTimelineShouldFallback({ httpStatus: 400, videoCount: 0 }), true);
+  assert.equal(api.studioTimelineShouldFallback({ httpStatus: 422, videoCount: 0 }), true);
+  assert.equal(api.studioTimelineShouldFallback({ httpStatus: 200, videoCount: 0 }), true);
+  assert.equal(api.studioTimelineShouldFallback({ httpStatus: 200, videoCount: 3 }), false);
+  assert.match(content, /async function gqlTimeline\(name, variables\)/);
+  assert.match(content, /missingFeatureNames\(last\.body\)/);
+  const loadAt = content.indexOf("async function loadCreatorStudio(overrideHandle)");
+  const loadBlock = content.slice(loadAt, content.indexOf("function openCreatorStudio()", loadAt));
+  assert.match(loadBlock, /gqlTimeline\(op, variables\)/);
+  assert.doesNotMatch(loadBlock, /gql\(op, variables, "GET"\)/);
+  assert.match(loadBlock, /studioTimelineOps\(\)/);
+  assert.match(loadBlock, /studioTimelineShouldFallback/);
+  assert.match(loadBlock, /studioVideoFromHarvestItem/);
+  assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /UserOriginalsTimeline:/);
+  const harvested = api.studioVideoFromHarvestItem({
+    id: "501", handle: "@ada", caption: "clip", poster: "https://pbs.twimg.com/501.jpg", likes: 4, views: 20
+  }, "ada");
+  assert.equal(harvested.id, "501");
+  assert.equal(harvested.likes, 4);
+  assert.equal(api.studioVideoFromHarvestItem({ id: "502", handle: "@bob" }, "ada"), null);
 });
 
 test("studio summary, sort, and top video use real counts only", () => {
