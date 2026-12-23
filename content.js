@@ -3127,8 +3127,41 @@
     return (expanded ? "Hide " : "Show ") + noun;
   }
 
+  function mediaUrlKey(url) {
+    const raw = String(url || "").trim();
+    if (!/^https?:\/\//i.test(raw)) return "";
+    try {
+      const parsed = new URL(raw);
+      return (parsed.hostname + parsed.pathname).toLowerCase();
+    } catch {
+      return raw.split("#")[0].split("?")[0].toLowerCase();
+    }
+  }
+
+  function isVideoThumbUrl(url) {
+    return /(?:ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb|video_thumb)/i.test(String(url || ""));
+  }
+
+  function readGalleryPhotos(post) {
+    const posterKey = mediaUrlKey(post && post.videoPoster);
+    const photos = [];
+    const seen = new Set();
+    for (const src of Array.isArray(post && post.photos) ? post.photos : []) {
+      const url = String(src || "").trim();
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      photos.push(url);
+    }
+    return photos;
+  }
+
   function mediaCounts(post) {
-    const photos = Array.isArray(post && post.photos) ? post.photos.length : Math.max(0, Number(post && post.photoCount) || 0);
+    const photos = Array.isArray(post && post.photos)
+      ? readGalleryPhotos(post).length
+      : Math.max(0, Number(post && post.photoCount) || 0);
     const videos = post && (post.hasVideo || post.videoPoster || (Array.isArray(post.videos) && post.videos.length))
       ? Math.max(1, Array.isArray(post.videos) ? post.videos.length : 1)
       : Math.max(0, Number(post && post.videoCount) || 0);
@@ -3145,9 +3178,14 @@
     if (!/^\d{1,30}$/.test(id)) return null;
     const photos = [];
     const seenPhoto = new Set();
+    const posterKey = mediaUrlKey(raw.videoPoster);
     for (const src of Array.isArray(raw.photos) ? raw.photos : []) {
       const url = String(src || "").trim().slice(0, 500);
-      if (!/^https?:\/\//i.test(url) || seenPhoto.has(url)) continue;
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seenPhoto.has(key) || seenPhoto.has(url)) continue;
+      seenPhoto.add(key);
       seenPhoto.add(url);
       photos.push(url);
       if (photos.length >= 8) break;
@@ -3278,6 +3316,51 @@
 
   function readDetailBackState(scrollTop) {
     return { scrollTop: Math.max(0, Number(scrollTop) || 0) };
+  }
+
+  function readDetailNavPlan(posts, currentId) {
+    const list = [];
+    const seen = new Set();
+    for (const post of Array.isArray(posts) ? posts : []) {
+      const id = String(post && post.id || "").trim();
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      list.push(id);
+    }
+    const id = String(currentId || "").trim();
+    const index = id ? list.indexOf(id) : -1;
+    if (index < 0) {
+      return {
+        inList: false,
+        index: -1,
+        total: list.length,
+        prevId: "",
+        nextId: "",
+        canPrev: false,
+        canNext: false,
+        label: ""
+      };
+    }
+    return {
+      inList: true,
+      index: index,
+      total: list.length,
+      prevId: index > 0 ? list[index - 1] : "",
+      nextId: index < list.length - 1 ? list[index + 1] : "",
+      canPrev: index > 0,
+      canNext: index < list.length - 1,
+      label: (index + 1) + " of " + list.length
+    };
+  }
+
+  function readDetailNavKeyAction(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (!next.detailOpen) return "none";
+    if (next.typing || next.modalOpen) return "none";
+    const key = String(next.key || "");
+    if (key === "ArrowLeft") return "prev";
+    if (key === "ArrowRight") return "next";
+    return "none";
   }
 
   function readRepliesCopy(kind) {
@@ -3481,6 +3564,91 @@
     return { replies: replies, cursor: readDetailCursor(body) };
   }
   /* READ_MODE_END */
+
+  /* WATCH_COMMENTS_POPUP_START */
+  function watchCommentsCaptionText(text) {
+    return String(text == null ? "" : text)
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/^\s+/, "")
+      .replace(/\s+$/, "");
+  }
+
+  function watchCommentsButtonLabel(count) {
+    const n = Math.max(0, Number(count) || 0);
+    if (n > 0) return "Comments (" + n + ")";
+    return "Comments";
+  }
+
+  function watchCommentsPopupLayout(width) {
+    return Number(width) > 0 && Number(width) <= 599 ? "sheet" : "overlay";
+  }
+
+  function watchCommentsThemeName(info) {
+    const state = info && typeof info === "object" ? info : {};
+    if (state.forced === "light" || state.forced === "dark") return state.forced;
+    if (typeof state.luminance === "number") return state.luminance >= 0.6 ? "light" : "dark";
+    if (state.prefersLight) return "light";
+    return "dark";
+  }
+
+  function watchCommentsPostSnapshot(raw) {
+    const item = raw && typeof raw === "object" ? raw : {};
+    const id = String(item.id || "").trim();
+    const handle = String(item.handle || "").replace(/^@+/, "").trim();
+    const name = String(item.name || "").replace(/\s+/g, " ").trim();
+    const text = watchCommentsCaptionText(item.captionFull || item.text || item.caption || "");
+    return {
+      id: id,
+      url: String(item.url || (handle && id ? "https://x.com/" + handle + "/status/" + id : (id ? "https://x.com/i/status/" + id : ""))).trim(),
+      handle: handle ? "@" + handle : "",
+      name: name,
+      avatar: String(item.avatar || "").trim(),
+      timeText: String(item.timeText || "").trim(),
+      text: text,
+      replies: Math.max(0, Number(item.replies) || 0)
+    };
+  }
+
+  function watchCommentsRepliesView(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const replies = Array.isArray(next.replies) ? next.replies : [];
+    if (next.loading && !replies.length) {
+      return { kind: "loading", title: "Loading replies…", sub: "Fetching comments for this post." };
+    }
+    if (next.error && !replies.length) {
+      return { kind: "error", title: "Replies couldn't be loaded", sub: "Open on X to see the conversation." };
+    }
+    if (!replies.length) {
+      return { kind: "empty", title: "No replies yet", sub: "When people reply to this post, they will show up here." };
+    }
+    return { kind: "ready", title: "Comments (" + replies.length + ")", sub: "" };
+  }
+
+  function watchCommentsOpenPlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (!next.watching) return { open: false, loadReplies: false, pauseVideo: false, keepTime: true };
+    return { open: true, loadReplies: true, pauseVideo: false, keepTime: true };
+  }
+
+  function watchCommentsClosePlan() {
+    return { open: false, restoreTime: false, resumeIfPlaying: true };
+  }
+
+  function watchCommentsDismissPlan(source) {
+    const kind = String(source || "");
+    if (kind === "close" || kind === "backdrop" || kind === "escape") return { close: true };
+    return { close: false };
+  }
+
+  function watchCommentsEscapePlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    if (next.popupOpen) return { closePopup: true, closeComments: false, leaveWatch: false };
+    return { closePopup: false, closeComments: !!next.commentsOpen, leaveWatch: !next.commentsOpen };
+  }
+  /* WATCH_COMMENTS_POPUP_END */
 
   /* MOSAIC_MODE_START */
   const MOSAIC_STORE = "xvtMosaic";
@@ -4416,6 +4584,7 @@
 
   /* CHROME_MENUS_START */
   const SS_CHROME_MENUS = "xvt:chromeMenus";
+  const LS_CHROME_MENUS = "xvtChromeMenus";
 
   function chromeMenusPhoneViewport(width, height) {
     const w = Number(width) || 0;
@@ -4429,9 +4598,23 @@
     return open ? "Hide" : "Menus";
   }
 
+  function chromeMenusStoredFlag(value) {
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    return null;
+  }
+
+  function chromeMenusReadStored(localValue, sessionValue, extensionValue) {
+    const local = chromeMenusStoredFlag(localValue);
+    if (local !== null) return local;
+    const session = chromeMenusStoredFlag(sessionValue);
+    if (session !== null) return session;
+    return chromeMenusStoredFlag(extensionValue);
+  }
+
   function chromeMenusStartOpen(phone, stored) {
-    if (stored === true || stored === 1 || stored === "1") return true;
-    if (stored === false || stored === 0 || stored === "0") return false;
+    const flag = chromeMenusStoredFlag(stored);
+    if (flag !== null) return flag;
     return !phone;
   }
   /* CHROME_MENUS_END */
@@ -4791,7 +4974,7 @@
     const nodes = $$('article[data-testid="tweet"], article', scope);
     for (const article of nodes) {
       if (!article || seen.has(article)) continue;
-      if (article.closest("#xvt-overlay, #xvt-studio, #xvt-comments-drawer, #xvt-help-modal")) continue;
+      if (article.closest("#xvt-overlay, #xvt-studio, #xvt-comments-drawer, #xvt-help-modal, #xvt-watch-comments-popup")) continue;
       const parentArticle = article.parentElement && article.parentElement.closest("article");
       if (parentArticle) continue;
       if (article.getAttribute("data-testid") !== "tweet" && !permalinkOf(article)) continue;
@@ -4807,9 +4990,10 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
-  let readList, readDetail, readBackBar, readNavBar, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
+  let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = true;
+  let chromeMenusExtensionStored = null;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
@@ -4838,6 +5022,14 @@
   let stagePlayer = null;
   // v1.4 comments drawer
   let commentsBtn, commentsDrawer, commentsTitle, commentsBody, commentsLoadBtn;
+  let watchCommentsBtn, watchCommentsPopup, watchCommentsBackdrop, watchCommentsDialog;
+  let watchCommentsCloseBtn, watchCommentsOpenX, watchCommentsTitle, watchCommentsScroll;
+  let watchCommentsPopupOpen = false;
+  let watchCommentsReplies = [];
+  let watchCommentsCursor = "";
+  let watchCommentsLoading = false;
+  let watchCommentsError = "";
+  let watchCommentsToken = 0;
   let commentsOpen = false;
   let comments = new Map();      // key -> reply data
   let commentsScanQueued = false;
@@ -5514,7 +5706,29 @@
     readBackBar = el("div", {
       class: "xvt-read-back", id: "xvt-read-back", hidden: "", "aria-label": "Back to Read"
     }, [readBackBtn]);
-    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar]);
+    readPrevBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    readNextBtn = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    readNavPos = el("div", {
+      class: "xvt-read-nav-pos", "aria-live": "polite", text: ""
+    });
+    readPrevBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    readNextBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    readPager = el("div", {
+      class: "xvt-read-pager", id: "xvt-read-pager", hidden: "", "aria-label": "Read article navigation"
+    }, [readPrevBtn, readNavPos, readNextBtn]);
+    readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar, readPager]);
     readDetail = el("div", { class: "xvt-read-detail", id: "xvt-read-detail", hidden: "", "aria-label": "Post and replies" });
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
@@ -5689,7 +5903,16 @@
       const item = currentWatchItem();
       if (item) removeKnownBookmark(item);
     });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn]);
+    watchCommentsBtn = el("button", {
+      id: "xvt-watch-comments", class: "xvt-watch-action xvt-watch-comments-btn", type: "button",
+      "aria-pressed": "false", "aria-haspopup": "dialog", "aria-label": "Comments", title: "Full comments"
+    }, [iconComment(), el("span", { class: "xvt-watch-action-label xvt-watch-comments-label", text: "Comments" })]);
+    watchCommentsBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleWatchCommentsPopup();
+    });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchCommentsBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -5739,6 +5962,47 @@
       commentsBody
     ]);
 
+    watchCommentsBackdrop = el("div", { class: "xvt-watch-comments-backdrop", "aria-hidden": "true" });
+    watchCommentsBackdrop.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (watchCommentsDismissPlan("backdrop").close) closeWatchCommentsPopup();
+    });
+    watchCommentsTitle = el("div", { class: "xvt-watch-comments-title", text: "Comments" });
+    watchCommentsOpenX = el("a", {
+      class: "xvt-watch-comments-openx", href: "#", target: "_blank", rel: "noopener noreferrer",
+      text: "Open on X", title: "Open this post on X"
+    });
+    watchCommentsCloseBtn = el("button", {
+      class: "xvt-watch-comments-close", type: "button", text: "×",
+      title: "Close comments", "aria-label": "Close comments"
+    });
+    watchCommentsCloseBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (watchCommentsDismissPlan("close").close) closeWatchCommentsPopup();
+    });
+    watchCommentsScroll = el("div", { class: "xvt-watch-comments-scroll" });
+    watchCommentsDialog = el("div", {
+      class: "xvt-watch-comments-dialog", role: "document"
+    }, [
+      el("div", { class: "xvt-watch-comments-head" }, [watchCommentsTitle, watchCommentsOpenX, watchCommentsCloseBtn]),
+      watchCommentsScroll
+    ]);
+    watchCommentsDialog.addEventListener("click", (e) => e.stopPropagation());
+    watchCommentsPopup = el("div", {
+      id: "xvt-watch-comments-popup",
+      class: "xvt-watch-comments-popup",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": "Comments",
+      "aria-hidden": "true",
+      hidden: ""
+    }, [watchCommentsBackdrop, watchCommentsDialog]);
+    watchCommentsPopup.addEventListener("click", (e) => {
+      if (e.target === watchCommentsPopup && watchCommentsDismissPlan("backdrop").close) closeWatchCommentsPopup();
+    });
+
     // Help modal (v1.4.3)
     // Up Next card (v1.5)
     upNextText = el("div", { class: "xvt-upnext-text", text: "Up Next" });
@@ -5769,7 +6033,7 @@
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
-    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
+    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, watchCommentsPopup, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     window.addEventListener("resize", () => {
       applyChromeMenus();
@@ -5783,6 +6047,7 @@
       if (viewMode === "mosaic" && mosaicList) {
         mosaicList.style.columnCount = String(mosaicColumnCount(window.innerWidth));
       }
+      if (watchCommentsPopupOpen) applyWatchCommentsChrome();
       updateBookmarkScroll();
       markScrollRows();
     });
@@ -5982,6 +6247,7 @@
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
     caption = caption.replace(/\s+/g, " ").trim();
+    const captionFull = watchCommentsCaptionText(texts.length ? texts.map((t) => t.innerText || "").filter(Boolean).join("\n") : caption);
     const captionParts = texts.length ? partsFromTweetText(texts[0]) : linkifyPlain(caption);
 
     // Thumbnail
@@ -6003,11 +6269,12 @@
     // Engagement (for the "Most Popular" featured card)
     const likes = readCount(engagementNode(article, "like"));
     const views = readCount(engagementNode(article, "views"));
+    const replies = readCount(engagementNode(article, "reply"));
 
     return {
-      likes, views,
+      likes, views, replies,
       id: link.id, url: link.url, handle, name,
-      avatar, timeText, datetime, caption, captionParts, poster, duration,
+      avatar, timeText, datetime, caption, captionFull, captionParts, poster, duration,
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
@@ -6058,8 +6325,9 @@
     for (const img of $$('[data-testid="tweetPhoto"] img, a[data-engagement-action="media"] img, img[src*="pbs.twimg.com/media"]', root)) {
       if (skipQuote && inQuote(img, quoteRoot)) continue;
       if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
+      if (img.closest && img.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]')) continue;
       const src = String(img.currentSrc || img.src || "").trim();
-      if (!/^https?:\/\//i.test(src) || seen.has(src)) continue;
+      if (!/^https?:\/\//i.test(src) || isVideoThumbUrl(src) || seen.has(src)) continue;
       seen.add(src);
       urls.push(src);
     }
@@ -6426,7 +6694,7 @@
       avatar: video.avatar,
       timeText: video.timeText,
       text: video.caption || "",
-      photos: video.poster && !video.duration ? [video.poster] : [],
+      photos: [],
       hasVideo: !!video.duration || !!video.poster,
       videoPoster: video.poster || "",
       duration: video.duration || "",
@@ -6484,7 +6752,7 @@
     wrap.append(toggle);
     if (!open) return wrap;
     const gallery = el("div", { class: "xvt-read-gallery" });
-    for (const src of post.photos || []) {
+    for (const src of readGalleryPhotos(post)) {
       gallery.append(el("img", {
         class: "xvt-read-photo", src: src, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
       }));
@@ -6781,13 +7049,17 @@
       return;
     }
     readDetailPost = snapshotReadPost(post) || post;
+    const nav = currentReadDetailNav();
     const sig = [
       readDetailPost.id,
       Array.from(readMediaOpen).sort().join(","),
       readReplies.map((row) => row.id).join(","),
       readRepliesLoading ? "1" : "0",
       readRepliesError || "",
-      readRepliesCursor || ""
+      readRepliesCursor || "",
+      nav.label,
+      nav.canPrev ? "1" : "0",
+      nav.canNext ? "1" : "0"
     ].join("##");
     if (!force && readDetail.dataset.sig === sig) {
       applyViewChrome();
@@ -6797,9 +7069,93 @@
     readDetail.dataset.sig = sig;
     readDetail.replaceChildren();
     readDetail.append(buildReadArticle(readDetailPost, 0, 1, { detail: true }));
+    const footPager = buildReadDetailPager();
+    if (footPager) readDetail.append(footPager);
     readDetail.append(renderReadReplies());
     applyViewChrome();
     syncReadActions();
+    syncReadDetailNav();
+  }
+
+  function currentReadDetailNav() {
+    return readDetailNavPlan(currentReadPosts(), readDetailId);
+  }
+
+  function readDetailModalOpen() {
+    return !!(
+      mosaicLightbox ||
+      mosaicPinMenu ||
+      helpOpen ||
+      (saveMenu && !saveMenu.hidden) ||
+      (folderMenu && !folderMenu.hidden) ||
+      (folderPicker && !folderPicker.hidden)
+    );
+  }
+
+  function goReadDetailNav(step) {
+    const plan = currentReadDetailNav();
+    const id = Number(step) < 0 ? plan.prevId : plan.nextId;
+    if (!id) return false;
+    const post = currentReadPosts().find((row) => row && String(row.id) === id);
+    if (!post) return false;
+    openReadDetail(post);
+    return true;
+  }
+
+  function syncReadDetailNav() {
+    const plan = currentReadDetailNav();
+    const show = !!(readDetailId && plan.inList);
+    if (readPager) readPager.hidden = !show;
+    if (readPrevBtn) {
+      readPrevBtn.disabled = !plan.canPrev;
+      readPrevBtn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+    }
+    if (readNextBtn) {
+      readNextBtn.disabled = !plan.canNext;
+      readNextBtn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+    }
+    if (readNavPos) readNavPos.textContent = show ? plan.label : "";
+    if (readDetail) {
+      for (const btn of readDetail.querySelectorAll(".xvt-read-prev-btn")) {
+        btn.disabled = !plan.canPrev;
+        btn.setAttribute("aria-disabled", plan.canPrev ? "false" : "true");
+      }
+      for (const btn of readDetail.querySelectorAll(".xvt-read-next-btn")) {
+        btn.disabled = !plan.canNext;
+        btn.setAttribute("aria-disabled", plan.canNext ? "false" : "true");
+      }
+      for (const pos of readDetail.querySelectorAll(".xvt-read-nav-pos")) {
+        pos.textContent = show ? plan.label : "";
+      }
+    }
+  }
+
+  function buildReadDetailPager() {
+    const plan = currentReadDetailNav();
+    if (!plan.inList) return null;
+    const prev = el("button", {
+      class: "xvt-read-nav-btn xvt-read-prev-btn", type: "button", text: "Previous",
+      title: "Previous post", "aria-label": "Previous post"
+    });
+    const next = el("button", {
+      class: "xvt-read-nav-btn xvt-read-next-btn", type: "button", text: "Next",
+      title: "Next post", "aria-label": "Next post"
+    });
+    prev.disabled = !plan.canPrev;
+    next.disabled = !plan.canNext;
+    prev.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(-1);
+    });
+    next.addEventListener("click", (e) => {
+      e.preventDefault();
+      goReadDetailNav(1);
+    });
+    return el("div", { class: "xvt-read-detail-pager", "aria-label": "Read article navigation" }, [
+      prev,
+      el("div", { class: "xvt-read-nav-pos", text: plan.label }),
+      next
+    ]);
   }
 
   function mergeReadReplies(existing, incoming) {
@@ -6926,6 +7282,7 @@
       readDetail.replaceChildren();
     }
     if (readBackBar) readBackBar.hidden = true;
+    if (readPager) readPager.hidden = true;
   }
 
   function currentMosaicCards() {
@@ -7386,6 +7743,7 @@
       readBackBtn.title = label;
       readBackBtn.setAttribute("aria-label", label);
     }
+    syncReadDetailNav();
     if (featured && posts) featured.hidden = true;
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
@@ -7470,14 +7828,27 @@
     }
   }
 
+  function persistChromeMenusOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_CHROME_MENUS, flag); } catch { /* ignore */ }
+    ssSet(SS_CHROME_MENUS, !!open);
+    try { chrome.storage.local.set({ xvtChromeMenus: !!open }); } catch { /* ignore */ }
+  }
+
+  function readChromeMenusStored() {
+    let localValue = null;
+    try { localValue = localStorage.getItem(LS_CHROME_MENUS); } catch { localValue = null; }
+    return chromeMenusReadStored(localValue, ssGet(SS_CHROME_MENUS), chromeMenusExtensionStored);
+  }
+
   function setChromeMenusOpen(open, persistSession = true) {
     chromeMenusOpen = !!open;
-    if (persistSession) ssSet(SS_CHROME_MENUS, chromeMenusOpen);
+    if (persistSession) persistChromeMenusOpen(chromeMenusOpen);
     applyChromeMenus();
   }
 
   function restoreChromeMenus() {
-    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), ssGet(SS_CHROME_MENUS));
+    chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), readChromeMenusStored());
     applyChromeMenus();
   }
 
@@ -9061,6 +9432,7 @@
     if (mode !== "theater" || !watchQueue[index]) return;
     cancelUpNext();
     closeComments();
+    closeWatchCommentsPopup();
     const entry = watchQueue[index];
     watchIndex = index;
     saveQueue();
@@ -9103,6 +9475,7 @@
       items.set(entry.id, { id: entry.id, url: entry.url, handle: entry.handle, name: entry.name, caption: entry.text });
     }
     resetComments();
+    closeWatchCommentsPopup();
     lastPosterClick = 0;
     const live = revealTheaterArticle(article);
     if (!live || !live.isConnected) {
@@ -9666,13 +10039,33 @@
     attempt();
   }
 
+  function watchCommentsCount() {
+    const item = currentWatchItem();
+    const fromItem = item && Number(item.replies) || 0;
+    if (fromItem > 0) return fromItem;
+    if (watchCommentsReplies.length) return watchCommentsReplies.length;
+    return comments.size;
+  }
+
+  function updateWatchCommentsButton() {
+    if (!watchCommentsBtn) return;
+    const label = watchCommentsButtonLabel(watchCommentsCount());
+    const span = watchCommentsBtn.querySelector(".xvt-watch-comments-label");
+    if (span) span.textContent = label;
+    watchCommentsBtn.setAttribute("aria-label", label);
+    watchCommentsBtn.classList.toggle("xvt-active", watchCommentsPopupOpen);
+    watchCommentsBtn.setAttribute("aria-pressed", watchCommentsPopupOpen ? "true" : "false");
+  }
+
   function updateCommentsButton() {
-    if (!commentsBtn) return;
-    const n = comments.size;
-    commentsBtn.querySelector(".xvt-comments-btn-label").textContent = n ? `Comments (${n})` : "Comments";
-    commentsBtn.classList.toggle("xvt-active", commentsOpen);
-    commentsBtn.setAttribute("aria-pressed", commentsOpen ? "true" : "false");
-    if (commentsTitle) commentsTitle.textContent = n ? `Comments (${n})` : "Comments";
+    if (commentsBtn) {
+      const n = comments.size;
+      commentsBtn.querySelector(".xvt-comments-btn-label").textContent = n ? `Comments (${n})` : "Comments";
+      commentsBtn.classList.toggle("xvt-active", commentsOpen);
+      commentsBtn.setAttribute("aria-pressed", commentsOpen ? "true" : "false");
+      if (commentsTitle) commentsTitle.textContent = n ? `Comments (${n})` : "Comments";
+    }
+    updateWatchCommentsButton();
   }
 
   function toggleComments() {
@@ -9712,6 +10105,226 @@
     comments = new Map();
     if (commentsBody) commentsBody.replaceChildren();
     updateCommentsButton();
+  }
+
+  function currentWatchCommentsPost() {
+    const item = currentWatchItem() || {};
+    const article = currentTheaterArticle();
+    let liveText = "";
+    if (article) {
+      try {
+        const texts = tweetTextNodes(article, false);
+        if (texts.length) liveText = texts.map((node) => node.innerText || "").filter(Boolean).join("\n");
+      } catch { liveText = ""; }
+    }
+    return watchCommentsPostSnapshot({
+      id: item.id || theaterId,
+      url: item.url || currentPostUrl(),
+      handle: item.handle,
+      name: item.name,
+      avatar: item.avatar,
+      timeText: item.timeText,
+      captionFull: liveText || item.captionFull || "",
+      caption: item.caption,
+      text: item.text,
+      replies: item.replies
+    });
+  }
+
+  function watchCommentsPageTheme() {
+    let luminance = null;
+    try {
+      const bg = getComputedStyle(document.documentElement).backgroundColor || "";
+      const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?/i);
+      const alpha = m && m[4] != null ? Number(m[4]) : 1;
+      if (m && alpha > 0.2) luminance = (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255;
+    } catch { luminance = null; }
+    let prefersLight = false;
+    try { prefersLight = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches); } catch { prefersLight = false; }
+    return watchCommentsThemeName({ luminance: luminance, prefersLight: prefersLight });
+  }
+
+  function applyWatchCommentsChrome() {
+    if (!watchCommentsPopup) return;
+    const layout = watchCommentsPopupLayout(window.innerWidth);
+    const theme = watchCommentsPageTheme();
+    watchCommentsPopup.classList.toggle("xvt-sheet", layout === "sheet");
+    watchCommentsPopup.classList.toggle("xvt-overlay-fit", layout === "overlay");
+    watchCommentsPopup.classList.toggle("xvt-theme-light", theme === "light");
+    watchCommentsPopup.classList.toggle("xvt-theme-dark", theme === "dark");
+  }
+
+  function buildWatchCommentsReply(reply) {
+    const row = snapshotReadReply(reply);
+    if (!row) return null;
+    const item = el("div", { class: "xvt-watch-comments-reply", "data-xvt-reply-id": row.id });
+    const avatar = el("img", { class: "xvt-watch-comments-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
+    if (row.avatar) avatar.src = row.avatar;
+    else avatar.hidden = true;
+    const name = el("div", { class: "xvt-watch-comments-name", text: row.name || row.handle || "Reply" });
+    const meta = el("div", { class: "xvt-watch-comments-meta", text: [row.handle, row.timeText].filter(Boolean).join(" · ") });
+    item.append(el("header", { class: "xvt-watch-comments-reply-head" }, [avatar, el("div", { class: "xvt-watch-comments-who" }, [name, meta])]));
+    if (row.text) item.append(el("div", { class: "xvt-watch-comments-reply-text", text: row.text }));
+    const bits = [];
+    if (row.replies) bits.push(formatQuietCount(row.replies) + " replies");
+    if (row.likes) bits.push(formatQuietCount(row.likes) + " likes");
+    const open = el("a", {
+      class: "xvt-watch-comments-openx", href: row.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+    });
+    bindOpenOnXLink(open, row.url);
+    item.append(el("footer", { class: "xvt-watch-comments-reply-foot" }, [
+      bits.length ? el("div", { class: "xvt-watch-comments-metrics", text: bits.join(" · ") }) : null,
+      open
+    ]));
+    return item;
+  }
+
+  function renderWatchCommentsPopup() {
+    if (!watchCommentsScroll) return;
+    const post = currentWatchCommentsPost();
+    watchCommentsScroll.replaceChildren();
+    const caption = el("section", { class: "xvt-watch-comments-post" });
+    const avatar = el("img", { class: "xvt-watch-comments-avatar", alt: "", referrerpolicy: "no-referrer" });
+    if (post.avatar) avatar.src = post.avatar;
+    else avatar.hidden = true;
+    caption.append(el("header", { class: "xvt-watch-comments-post-head" }, [
+      avatar,
+      el("div", { class: "xvt-watch-comments-who" }, [
+        el("div", { class: "xvt-watch-comments-name", text: post.name || post.handle || "Post" }),
+        el("div", { class: "xvt-watch-comments-meta", text: [post.handle, post.timeText].filter(Boolean).join(" · ") })
+      ])
+    ]));
+    const body = el("div", { class: "xvt-watch-comments-caption" });
+    body.textContent = post.text || "";
+    caption.append(body);
+    watchCommentsScroll.append(caption);
+
+    const view = watchCommentsRepliesView({
+      loading: watchCommentsLoading,
+      error: watchCommentsError,
+      replies: watchCommentsReplies
+    });
+    if (watchCommentsTitle) {
+      watchCommentsTitle.textContent = watchCommentsReplies.length
+        ? watchCommentsButtonLabel(watchCommentsReplies.length)
+        : "Comments";
+    }
+    const list = el("section", { class: "xvt-watch-comments-replies", "aria-label": "Comments" });
+    if (view.kind !== "ready") {
+      list.append(el("div", { class: "xvt-watch-comments-status", text: view.title }));
+      if (view.sub) list.append(el("div", { class: "xvt-watch-comments-sub", text: view.sub }));
+      if (view.kind === "error" && post.url) {
+        const open = el("a", {
+          class: "xvt-watch-comments-openx", href: post.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
+        });
+        bindOpenOnXLink(open, post.url);
+        list.append(open);
+      }
+    } else {
+      for (const reply of watchCommentsReplies) {
+        const node = buildWatchCommentsReply(reply);
+        if (node) list.append(node);
+      }
+      if (watchCommentsCursor) {
+        const more = el("button", {
+          class: "xvt-btn xvt-watch-comments-more", type: "button",
+          text: watchCommentsLoading ? "Loading replies…" : "Load more",
+          title: "Load more replies"
+        });
+        more.disabled = !!watchCommentsLoading;
+        more.addEventListener("click", (e) => {
+          e.preventDefault();
+          loadWatchCommentsReplies(false);
+        });
+        list.append(more);
+      }
+    }
+    watchCommentsScroll.append(list);
+    if (watchCommentsOpenX) bindOpenOnXLink(watchCommentsOpenX, post.url);
+    updateWatchCommentsButton();
+  }
+
+  async function loadWatchCommentsReplies(reset) {
+    const post = currentWatchCommentsPost();
+    const id = post && post.id;
+    if (!id) return;
+    const token = ++watchCommentsToken;
+    if (reset) {
+      watchCommentsReplies = [];
+      watchCommentsCursor = "";
+      watchCommentsError = "";
+    }
+    watchCommentsLoading = true;
+    renderWatchCommentsPopup();
+    const plan = statsCommentTweetDetailPlan(id);
+    if (plan && watchCommentsCursor) plan.cursor = watchCommentsCursor;
+    let parsed = { replies: [], cursor: "" };
+    let failed = false;
+    if (plan) {
+      let detail = null;
+      try { detail = await gqlTimeline("TweetDetail", plan); } catch { detail = null; }
+      if (token !== watchCommentsToken) return;
+      if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300) {
+        parsed = readRepliesFromTweetDetail(detail.body, id);
+      } else {
+        failed = true;
+      }
+    } else {
+      failed = true;
+    }
+    if (!parsed.replies.length && !watchCommentsCursor) {
+      const conv = statsCommentConversationPlan(id);
+      if (conv) {
+        for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+          let search = null;
+          try { search = await gqlTimeline(op, conv); } catch { search = null; }
+          if (token !== watchCommentsToken) return;
+          if (search && search.httpStatus >= 200 && search.httpStatus < 300) {
+            const next = readRepliesFromTweetDetail(search.body, id);
+            if (next.replies.length) {
+              parsed = next;
+              failed = false;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (token !== watchCommentsToken) return;
+    watchCommentsReplies = mergeReadReplies(reset ? [] : watchCommentsReplies, parsed.replies);
+    watchCommentsCursor = parsed.cursor && parsed.cursor !== watchCommentsCursor ? parsed.cursor : "";
+    watchCommentsError = failed && !watchCommentsReplies.length ? "error" : "";
+    watchCommentsLoading = false;
+    renderWatchCommentsPopup();
+  }
+
+  function toggleWatchCommentsPopup() {
+    if (watchCommentsPopupOpen) closeWatchCommentsPopup();
+    else openWatchCommentsPopup();
+  }
+
+  function openWatchCommentsPopup() {
+    const plan = watchCommentsOpenPlan({ watching: mode === "theater" });
+    if (!plan.open || !watchCommentsPopup) return;
+    watchCommentsPopupOpen = true;
+    watchCommentsPopup.hidden = false;
+    watchCommentsPopup.setAttribute("aria-hidden", "false");
+    applyWatchCommentsChrome();
+    renderWatchCommentsPopup();
+    updateWatchCommentsButton();
+    if (plan.loadReplies) loadWatchCommentsReplies(true);
+  }
+
+  function closeWatchCommentsPopup() {
+    const plan = watchCommentsClosePlan();
+    watchCommentsPopupOpen = !!plan.open;
+    watchCommentsToken++;
+    watchCommentsLoading = false;
+    if (watchCommentsPopup) {
+      watchCommentsPopup.hidden = true;
+      watchCommentsPopup.setAttribute("aria-hidden", "true");
+    }
+    updateWatchCommentsButton();
   }
 
   function partsFromTweetText(root) {
@@ -11662,6 +12275,7 @@
     closeAppMenu();
     closeCreatorStudio();
     closeLibraryHelp();
+    closeWatchCommentsPopup();
     libraryOpen = true;
     libraryReturn = false;
     if (mode === "theater") {
@@ -13125,6 +13739,7 @@
     const shownCaption = data.id && translateShowing.get(data.id);
     paintWatchCaption(data, shownCaption);
     syncWatchTranslate(data);
+    updateWatchCommentsButton();
     theaterTitleText.textContent = data.name ? `${data.name}${data.handle ? " · " + data.handle : ""}` : "Theater";
     updateWatchPinBtn();
     syncQueueIndex();
@@ -13143,7 +13758,8 @@
       handle: bits.handle || ("@" + link.handle),
       avatar: bits.avatar,
       timeText: link.timeEl ? link.timeEl.textContent.trim() : "",
-      caption: text ? text.innerText.replace(/\s+/g, " ").trim() : ""
+      caption: text ? text.innerText.replace(/\s+/g, " ").trim() : "",
+      captionFull: text ? watchCommentsCaptionText(text.innerText || "") : ""
     };
   }
 
@@ -14289,6 +14905,7 @@
     if (!live || !live.isConnected) return null;
     mode = "theater";
     resetComments();
+    closeWatchCommentsPopup();
     lastPosterClick = 0;
     applyVisibility();
     markTheaterTarget(live);
@@ -14301,6 +14918,7 @@
   function enterTheaterFromPermalink(pending) {
     stopHarvest();
     resetComments();
+    closeWatchCommentsPopup();
     theaterId = pending.id;
     restoreQueue(pending.id);
     if (ssGet(SS_COMMENTS)) {
@@ -14363,6 +14981,7 @@
     mode = "grid";
     cancelUpNext();
     closeComments();
+    closeWatchCommentsPopup();
     resetComments();
     clearSoundTimers();
     // Pause X's video so sound doesn't keep playing behind the grid.
@@ -14801,9 +15420,11 @@
       xvtUpdateDismissed: "",
       xvtStudioPageSize: 30,
       xvtStudioTab: "content",
-      xvtAutoTranslate: false
+      xvtAutoTranslate: false,
+      xvtChromeMenus: null
     }, (s) => {
       enabled = s.xvtEnabled !== false;
+      if (s.xvtChromeMenus === true || s.xvtChromeMenus === false) chromeMenusExtensionStored = s.xvtChromeMenus;
       pinnedChannels = normalizePinned(s.xvtPinnedChannels);
       autoplay = s.xvtAutoplay !== false;
       setAutoTranslate(s.xvtAutoTranslate === true);
@@ -15010,6 +15631,18 @@
         backToReadList();
         return;
       }
+      const readNavAction = readDetailNavKeyAction({
+        key: e.key,
+        typing: isTyping(e.target),
+        modalOpen: readDetailModalOpen(),
+        detailOpen: viewMode === "read" && !!readDetailId
+      });
+      if (readNavAction === "prev" || readNavAction === "next") {
+        e.preventDefault();
+        e.stopPropagation();
+        goReadDetailNav(readNavAction === "prev" ? -1 : 1);
+        return;
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyV" || e.key === "v" || e.key === "V" || e.key === "√")) {
         e.preventDefault();
         // Debounce in case the extension shortcut command also fires.
@@ -15026,6 +15659,15 @@
         if (e.code === "KeyP") { e.preventDefault(); e.stopPropagation(); goQueue(-1); return; }
       }
       if (e.key === "Escape" && mode === "theater" && !isTyping(e.target)) {
+        const popupEscape = watchCommentsEscapePlan({
+          popupOpen: watchCommentsPopupOpen,
+          commentsOpen
+        });
+        if (popupEscape.closePopup && watchCommentsDismissPlan("escape").close) {
+          e.preventDefault();
+          closeWatchCommentsPopup();
+          return;
+        }
         const escapePlan = escapeWhileWatchingPlan({
           inFullscreen: !!documentFullscreenElement(),
           commentsOpen
