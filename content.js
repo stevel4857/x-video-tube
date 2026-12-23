@@ -3127,8 +3127,41 @@
     return (expanded ? "Hide " : "Show ") + noun;
   }
 
+  function mediaUrlKey(url) {
+    const raw = String(url || "").trim();
+    if (!/^https?:\/\//i.test(raw)) return "";
+    try {
+      const parsed = new URL(raw);
+      return (parsed.hostname + parsed.pathname).toLowerCase();
+    } catch {
+      return raw.split("#")[0].split("?")[0].toLowerCase();
+    }
+  }
+
+  function isVideoThumbUrl(url) {
+    return /(?:ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb|video_thumb)/i.test(String(url || ""));
+  }
+
+  function readGalleryPhotos(post) {
+    const posterKey = mediaUrlKey(post && post.videoPoster);
+    const photos = [];
+    const seen = new Set();
+    for (const src of Array.isArray(post && post.photos) ? post.photos : []) {
+      const url = String(src || "").trim();
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      photos.push(url);
+    }
+    return photos;
+  }
+
   function mediaCounts(post) {
-    const photos = Array.isArray(post && post.photos) ? post.photos.length : Math.max(0, Number(post && post.photoCount) || 0);
+    const photos = Array.isArray(post && post.photos)
+      ? readGalleryPhotos(post).length
+      : Math.max(0, Number(post && post.photoCount) || 0);
     const videos = post && (post.hasVideo || post.videoPoster || (Array.isArray(post.videos) && post.videos.length))
       ? Math.max(1, Array.isArray(post.videos) ? post.videos.length : 1)
       : Math.max(0, Number(post && post.videoCount) || 0);
@@ -3145,9 +3178,14 @@
     if (!/^\d{1,30}$/.test(id)) return null;
     const photos = [];
     const seenPhoto = new Set();
+    const posterKey = mediaUrlKey(raw.videoPoster);
     for (const src of Array.isArray(raw.photos) ? raw.photos : []) {
       const url = String(src || "").trim().slice(0, 500);
-      if (!/^https?:\/\//i.test(url) || seenPhoto.has(url)) continue;
+      if (!/^https?:\/\//i.test(url) || isVideoThumbUrl(url)) continue;
+      const key = mediaUrlKey(url) || url;
+      if (posterKey && key === posterKey) continue;
+      if (seenPhoto.has(key) || seenPhoto.has(url)) continue;
+      seenPhoto.add(key);
       seenPhoto.add(url);
       photos.push(url);
       if (photos.length >= 8) break;
@@ -5392,8 +5430,9 @@
     for (const img of $$('[data-testid="tweetPhoto"] img, a[data-engagement-action="media"] img, img[src*="pbs.twimg.com/media"]', root)) {
       if (skipQuote && inQuote(img, quoteRoot)) continue;
       if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
+      if (img.closest && img.closest('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]')) continue;
       const src = String(img.currentSrc || img.src || "").trim();
-      if (!/^https?:\/\//i.test(src) || seen.has(src)) continue;
+      if (!/^https?:\/\//i.test(src) || isVideoThumbUrl(src) || seen.has(src)) continue;
       seen.add(src);
       urls.push(src);
     }
@@ -5749,7 +5788,7 @@
       avatar: video.avatar,
       timeText: video.timeText,
       text: video.caption || "",
-      photos: video.poster && !video.duration ? [video.poster] : [],
+      photos: [],
       hasVideo: !!video.duration || !!video.poster,
       videoPoster: video.poster || "",
       duration: video.duration || "",
@@ -5807,7 +5846,7 @@
     wrap.append(toggle);
     if (!open) return wrap;
     const gallery = el("div", { class: "xvt-read-gallery" });
-    for (const src of post.photos || []) {
+    for (const src of readGalleryPhotos(post)) {
       gallery.append(el("img", {
         class: "xvt-read-photo", src: src, alt: "", loading: "lazy", referrerpolicy: "no-referrer"
       }));

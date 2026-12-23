@@ -15,7 +15,7 @@ function loadReadMode() {
   assert.ok(start !== -1 && end > start, "read mode policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, SS_VIEW_MODE };"
+    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
   )();
 }
 
@@ -63,6 +63,57 @@ test("media pills name photos and videos until the reader expands them", () => {
   assert.equal(api.mediaToggleLabel({ photos: 1, videos: 0 }, true), "Hide photo");
   assert.equal(api.mediaToggleLabel({ photos: 0, videos: 0 }, false), "");
   assert.deepEqual(api.mediaCounts({ photos: ["https://pbs.twimg.com/media/a.jpg"], hasVideo: true }), { photos: 1, videos: 1 });
+});
+
+test("video posters stay out of the Read photo gallery", () => {
+  const poster = "https://pbs.twimg.com/ext_tw_video_thumb/111/pu/img/frame.jpg";
+  const photo = "https://pbs.twimg.com/media/still.jpg?name=small";
+  const videoOnly = api.snapshotReadPost({
+    id: "333",
+    url: "https://x.com/ada/status/333",
+    handle: "@ada",
+    name: "Ada",
+    text: "Watch this",
+    photos: [poster, poster + "?name=small"],
+    hasVideo: true,
+    videoPoster: poster,
+    duration: "1:23"
+  });
+  assert.deepEqual(videoOnly.photos, []);
+  assert.equal(videoOnly.videoPoster, poster);
+  assert.deepEqual(api.mediaCounts(videoOnly), { photos: 0, videos: 1 });
+  assert.equal(api.mediaToggleLabel(api.mediaCounts(videoOnly), true), "Hide video");
+  assert.deepEqual(api.readGalleryPhotos({
+    photos: [poster, photo],
+    hasVideo: true,
+    videoPoster: poster
+  }), [photo]);
+
+  const mixed = api.snapshotReadPost({
+    id: "334",
+    url: "https://x.com/ada/status/334",
+    handle: "@ada",
+    photos: [photo, poster, "https://pbs.twimg.com/media/still.jpg?name=large", "https://pbs.twimg.com/media/other.jpg"],
+    hasVideo: true,
+    videoPoster: poster
+  });
+  assert.deepEqual(mixed.photos, [photo, "https://pbs.twimg.com/media/other.jpg"]);
+  assert.deepEqual(api.mediaCounts(mixed), { photos: 2, videos: 1 });
+  assert.equal(api.isVideoThumbUrl(poster), true);
+  assert.equal(api.isVideoThumbUrl(photo), false);
+  assert.equal(api.mediaUrlKey(photo), "pbs.twimg.com/media/still.jpg");
+
+  const mediaUi = content.slice(content.indexOf("function buildReadMedia"), content.indexOf("function buildQuoteCard"));
+  assert.match(mediaUi, /readGalleryPhotos\(post\)/);
+  assert.match(mediaUi, /class: "xvt-btn xvt-read-play"/);
+  assert.match(mediaUi, /Play video/);
+  assert.match(content, /img\.closest && img\.closest\('\[data-testid="videoPlayer"\]/);
+  assert.match(content, /isVideoThumbUrl\(src\)/);
+  assert.match(css, /\.xvt-read-play\s*\{[^}]*background:\s*#c62828/);
+  assert.match(css, /\.xvt-read-play\s*\{[^}]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-read-play:hover/);
+  assert.match(css, /\.xvt-read-play:focus-visible/);
+  assert.match(mobile, /\.xvt-read-play/);
 });
 
 test("quote posts, long-form titles, and https photos survive a snapshot", () => {

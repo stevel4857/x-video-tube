@@ -2334,7 +2334,42 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   background: #1a1a1a;
 }
 .xvt-read-video { display: grid; gap: 10px; }
-.xvt-read-play { justify-self: start; }
+.xvt-read-play {
+  justify-self: start;
+  background: #c62828;
+  color: #ffffff;
+  font-weight: 600;
+  border: 1px solid #c62828;
+  min-height: 40px;
+  padding: 8px 16px;
+}
+.xvt-read-play:hover {
+  background: #b71c1c;
+  border-color: #b71c1c;
+  color: #ffffff;
+}
+.xvt-read-play:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px #0f0f0f, 0 0 0 6px #c62828;
+  color: #ffffff;
+}
+.xvt-read-play:active {
+  background: #9a1b1b;
+  border-color: #9a1b1b;
+  color: #ffffff;
+}
+@media (prefers-color-scheme: light) {
+  .xvt-read-play {
+    background: #c62828;
+    color: #ffffff;
+    border-color: #b71c1c;
+  }
+  .xvt-read-play:hover,
+  .xvt-read-play:focus-visible {
+    color: #ffffff;
+  }
+}
 .xvt-read-foot {
   display: flex;
   flex-wrap: wrap;
