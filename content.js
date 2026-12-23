@@ -3042,6 +3042,84 @@
     return !phone;
   }
   /* CHROME_MENUS_END */
+
+  /* TWEET_DOM_START */
+  function xStatusHost(hostname) {
+    const host = String(hostname || "").toLowerCase().replace(/\.$/, "");
+    return host === "x.com" || host.endsWith(".x.com") || host === "twitter.com" || host.endsWith(".twitter.com");
+  }
+
+  function statusFromHref(href) {
+    const raw = String(href || "").trim();
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw, "https://x.com");
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+      if (parsed.hostname && !xStatusHost(parsed.hostname)) return null;
+      const path = parsed.pathname || "";
+      const named = path.match(/\/([^/]+)\/status(?:es)?\/(\d+)(?:\/|$)/i);
+      if (named && named[1].toLowerCase() !== "i") {
+        return {
+          handle: named[1],
+          id: named[2],
+          url: "https://x.com/" + named[1] + "/status/" + named[2]
+        };
+      }
+      const bare = path.match(/\/status(?:es)?\/(\d+)(?:\/|$)/i);
+      if (!bare) return null;
+      return { handle: "i", id: bare[1], url: "https://x.com/i/status/" + bare[1] };
+    } catch {
+      return null;
+    }
+  }
+
+  function studioTimelineOps() {
+    return ["UserMedia", "UserTweets", "UserOriginalsTimeline", "SearchTimeline"];
+  }
+
+  function studioTimelineShouldFallback(state) {
+    const videos = Number(state && state.videoCount) || 0;
+    if (videos > 0) return false;
+    const status = state && state.httpStatus;
+    if (status == null || status === 0) return true;
+    if (status === 400 || status === 403 || status === 404 || status === 422) return true;
+    if (status >= 200 && status < 300) return true;
+    return status >= 400;
+  }
+
+  function studioVideoFromHarvestItem(item, handle) {
+    if (!item || typeof item !== "object") return null;
+    const id = String(item.id || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const want = String(handle || "").replace(/^@+/, "").trim().toLowerCase();
+    const got = String(item.handle || "").replace(/^@+/, "").trim().toLowerCase();
+    if (want && got && got !== want) return null;
+    const views = item.views == null || item.views === "" ? null : Number(item.views);
+    const likes = item.likes == null || item.likes === "" ? null : Number(item.likes);
+    return {
+      id: id,
+      url: item.url || ("https://x.com/" + (got || "i") + "/status/" + id),
+      handle: got ? "@" + got : "",
+      name: item.name || "",
+      text: item.caption || item.text || "",
+      poster: item.poster || "",
+      avatar: item.avatar || "",
+      duration: item.duration || "",
+      date: item.timeText || "",
+      time: Date.parse(item.datetime || "") || 0,
+      views: Number.isFinite(views) ? views : null,
+      likes: Number.isFinite(likes) ? likes : null,
+      reposts: null,
+      replies: null,
+      quotes: null,
+      bookmarks: null,
+      engagements: Number.isFinite(likes) ? likes : null,
+      engagementRate: null,
+      downloadUrl: "",
+      mediaKind: "mp4"
+    };
+  }
+  /* TWEET_DOM_END */
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -3130,6 +3208,7 @@
       const parsed = new URL(raw, "https://x.com");
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return raw;
       if (!isOpenOnXHost(parsed.hostname)) return raw;
+      if (!/\/status(?:es)?\/\d+(?:\/|$)/.test(parsed.pathname || "")) return raw;
       parsed.searchParams.set("xvt", "native");
       return parsed.toString();
     } catch {
@@ -3245,13 +3324,55 @@
     return href;
   }
 
+  function signedInChromePresent() {
+    if (studioTwidUserId(document.cookie)) return true;
+    return !!(
+      $('[data-testid="SideNav_AccountSwitcher_Button"]') ||
+      $('[data-testid="AppTabBar_Profile_Link"]') ||
+      $('[data-testid="DashButton_ProfileIcon_Link"]') ||
+      $('a[aria-label="Profile"][href^="/"]') ||
+      $('a[href="/i/bookmarks"]') ||
+      $('a[href="/notifications"]')
+    );
+  }
+
+  function loginChromePresent() {
+    if ($('[data-testid="loginButton"]')) return true;
+    const labels = $$("a, button").slice(0, 80);
+    return labels.some((node) => {
+      const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+      return /^(sign in|log in)$/i.test(text);
+    });
+  }
+
   // Pages where an overlay would get in the way (DMs, settings, compose, login).
   function pageAllowed() {
     const p = location.pathname;
     if (/^\/(messages|settings|i\/chat|i\/premium|compose|login|logout|signup|account|i\/flow|jobs|tos|privacy)/.test(p)) return false;
-    if ($('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]')) return false;
+    if (loginChromePresent() && !signedInChromePresent()) return false;
     if (nativePostBypass()) return false;
     return true;
+  }
+
+  function tweetArticles(root) {
+    const scope = root || document;
+    const found = [];
+    const seen = new Set();
+    const nodes = $$('article[data-testid="tweet"], article', scope);
+    for (const article of nodes) {
+      if (!article || seen.has(article)) continue;
+      if (article.closest("#xvt-overlay, #xvt-studio, #xvt-comments-drawer, #xvt-help-modal")) continue;
+      const parentArticle = article.parentElement && article.parentElement.closest("article");
+      if (parentArticle) continue;
+      if (article.getAttribute("data-testid") !== "tweet" && !permalinkOf(article)) continue;
+      seen.add(article);
+      found.push(article);
+    }
+    return found;
+  }
+
+  function firstTweetArticle() {
+    return tweetArticles()[0] || null;
   }
 
   // ---------------------------------------------------------------- DOM refs
@@ -4255,46 +4376,37 @@
   }
 
   // ---------------------------------------------------------------- scraping
-  const VIDEO_SEL = '[data-testid="videoPlayer"], [data-testid="videoComponent"], video, [data-testid="previewInterstitial"]';
+  const VIDEO_SEL = '[data-testid="videoPlayer"], [data-testid="videoComponent"], video, [data-testid="previewInterstitial"], [aria-label="Video"]';
   const THUMB_SEL = 'img[src*="video_thumb"], img[src*="amplify_video_thumb"], img[src*="ext_tw_video_thumb"], img[src*="tweet_video_thumb"]';
 
   function isPromoted(article) {
     if (article.closest('[data-testid="placementTracking"]')) return true;
     // "Ad" / "Promoted" label near the header
     return $$("span", article).some((s) => {
-      if (s.closest('[data-testid="tweetText"]')) return false;
+      if (s.closest('[data-testid="tweetText"], .whitespace-pre-wrap')) return false;
       const t = s.textContent.trim();
       return t === "Ad" || t === "Promoted";
     });
   }
 
-  function permalinkOf(article) {
-    // Prefer the timestamp link, which always points at this post itself.
-    const timeEl = $("time", article);
-    let a = timeEl ? timeEl.closest('a[href*="/status/"]') : null;
-    if (!a) a = $('a[href*="/status/"]', article);
-    if (!a) return null;
-    const href = a.getAttribute("href") || "";
-    const m = href.match(STATUS_RE);
-    if (!m) return null;
-    return { handle: m[1], id: m[2], url: `https://x.com/${m[1]}/status/${m[2]}`, timeEl };
+  function tweetTextNodes(article, skipQuote) {
+    const quoteRoot = skipQuote ? quoteRootOf(article) : null;
+    const legacy = $$('[data-testid="tweetText"]', article).filter((node) => !skipQuote || !inQuote(node, quoteRoot));
+    if (legacy.length) return legacy;
+    return $$('.whitespace-pre-wrap[dir="auto"], [id$="-text"]', article).filter((node) => {
+      if (skipQuote && inQuote(node, quoteRoot)) return false;
+      if (node.closest("article") !== article) return false;
+      return true;
+    });
   }
 
-  function extract(article) {
-    if (!article.querySelector(VIDEO_SEL)) return null;
-    if (isPromoted(article)) return null;
-    const link = permalinkOf(article);
-    if (!link) return null;
-
-    // Author. A parent span's text includes the @handle, so only leaf text counts.
-    // The handle is not copied into the name; the card shows it once when there
-    // is no separate display name.
-    let name = "", handle = link.handle ? "@" + String(link.handle).replace(/^@+/, "") : "", avatar = "";
-    const userBlock = $('[data-testid="User-Name"]', article);
+  function tweetUserBits(article, fallbackHandle) {
+    let name = "", handle = fallbackHandle ? "@" + String(fallbackHandle).replace(/^@+/, "") : "", avatar = "";
+    const userBlock = $('[data-testid="User-Name"]', article) || $(".x-middot-group", article);
     if (userBlock) {
       const texts = [];
-      for (const node of $$("span, a", userBlock)) {
-        if (node.querySelector("span, a")) continue;
+      for (const node of $$("span, a, div", userBlock)) {
+        if (node.querySelector("span, a, div")) continue;
         const text = (node.textContent || "").replace(/\s+/g, " ").trim();
         if (text && text !== "·") texts.push(text);
       }
@@ -4307,8 +4419,51 @@
       });
       name = plain || "";
     }
-    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]', article);
+    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, [data-post-avatar="true"] img, img[src*="profile_images"]', article);
     if (avatarImg) avatar = avatarImg.src;
+    return { name, handle, avatar };
+  }
+
+  function engagementNode(article, kind) {
+    const legacy = {
+      like: '[data-testid="like"], [data-testid="unlike"]',
+      reply: '[data-testid="reply"]',
+      retweet: '[data-testid="retweet"], [data-testid="unretweet"]',
+      views: 'a[href*="/analytics"]'
+    };
+    return $(legacy[kind] || "", article) || $('[data-engagement-action="' + (kind === "views" ? "generic" : kind) + '"]', article);
+  }
+
+  function permalinkOf(article) {
+    if (!article) return null;
+    const timeEl = $("time", article) || $('[id$="-time"]', article);
+    const wrap = article.closest("[data-href]");
+    const hrefs = [];
+    if (wrap) hrefs.push(wrap.getAttribute("data-href") || "");
+    if (timeEl) {
+      const timed = timeEl.closest("a[href]") || (timeEl.matches && timeEl.matches("a[href]") ? timeEl : null);
+      if (timed) hrefs.push(timed.getAttribute("href") || "");
+      if (timeEl.getAttribute) hrefs.push(timeEl.getAttribute("href") || "");
+    }
+    for (const a of $$('a[href*="/status/"]', article)) hrefs.push(a.getAttribute("href") || "");
+    for (const href of hrefs) {
+      const parsed = statusFromHref(href);
+      if (parsed) return { handle: parsed.handle, id: parsed.id, url: parsed.url, timeEl };
+    }
+    return null;
+  }
+
+  function extract(article) {
+    if (!article.querySelector(VIDEO_SEL)) return null;
+    if (isPromoted(article)) return null;
+    const link = permalinkOf(article);
+    if (!link) return null;
+
+    // Author. A parent span's text includes the @handle, so only leaf text counts.
+    // The handle is not copied into the name; the card shows it once when there
+    // is no separate display name.
+    const author = tweetUserBits(article, link.handle);
+    let name = author.name, handle = author.handle, avatar = author.avatar;
 
     // Timestamp
     let timeText = "", datetime = "";
@@ -4320,7 +4475,7 @@
     // Caption: this post's own text; fall back to a quoted post's text.
     let caption = "";
     let postLang = article.getAttribute("lang") || "";
-    const texts = $$('[data-testid="tweetText"]', article);
+    const texts = tweetTextNodes(article, false);
     if (texts.length) {
       caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" · ");
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
@@ -4339,14 +4494,14 @@
 
     // Duration / GIF badge
     let duration = "";
-    const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article) || article;
+    const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
     const durMatch = $$("span, div", player).map((n) => n.childElementCount === 0 ? n.textContent.trim() : "")
       .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
     if (durMatch) duration = durMatch;
 
     // Engagement (for the "Most Popular" featured card)
-    const likes = readCount($('[data-testid="like"], [data-testid="unlike"]', article));
-    const views = readCount($('a[href*="/analytics"]', article));
+    const likes = readCount(engagementNode(article, "like"));
+    const views = readCount(engagementNode(article, "views"));
 
     return {
       likes, views,
@@ -4358,7 +4513,9 @@
 
   function quoteRootOf(article) {
     return $('[data-testid="quoteTweet"]', article)
-      || $$('div[role="link"]', article).find((node) => node !== article && $('[data-testid="User-Name"]', node) && ($('[data-testid="tweetText"]', node) || $("time", node)))
+      || $('[data-slot="embedded-tweet-frame"]', article)
+      || $$("article", article).find((node) => node !== article)
+      || $$('div[role="link"]', article).find((node) => node !== article && ($('[data-testid="User-Name"]', node) || $(".x-middot-group", node)) && ($('[data-testid="tweetText"]', node) || $(".whitespace-pre-wrap", node) || $("time", node) || node.getAttribute("data-href")))
       || null;
   }
 
@@ -4397,7 +4554,7 @@
   function photoUrls(root, quoteRoot, skipQuote) {
     const urls = [];
     const seen = new Set();
-    for (const img of $$('[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media"]', root)) {
+    for (const img of $$('[data-testid="tweetPhoto"] img, a[data-engagement-action="media"] img, img[src*="pbs.twimg.com/media"]', root)) {
       if (skipQuote && inQuote(img, quoteRoot)) continue;
       if (!skipQuote && quoteRoot && !quoteRoot.contains(img) && root !== quoteRoot) continue;
       const src = String(img.currentSrc || img.src || "").trim();
@@ -4433,26 +4590,8 @@
     const link = permalinkOf(article);
     if (!link) return null;
 
-    let name = "", handle = link.handle ? "@" + String(link.handle).replace(/^@+/, "") : "", avatar = "";
-    const userBlock = $('[data-testid="User-Name"]', article);
-    if (userBlock) {
-      const texts = [];
-      for (const node of $$("span, a", userBlock)) {
-        if (node.querySelector("span, a")) continue;
-        const text = (node.textContent || "").replace(/\s+/g, " ").trim();
-        if (text && text !== "·") texts.push(text);
-      }
-      const at = texts.find((text) => text.startsWith("@"));
-      if (at) handle = at.split(/\s/)[0];
-      const handleKeyName = handle.replace(/^@+/, "").toLowerCase();
-      const plain = texts.find((text) => {
-        if (text.startsWith("@")) return false;
-        return text.replace(/^@+/, "").toLowerCase() !== handleKeyName;
-      });
-      name = plain || "";
-    }
-    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, img[src*="profile_images"]', article);
-    if (avatarImg) avatar = avatarImg.src;
+    const author = tweetUserBits(article, link.handle);
+    let name = author.name, handle = author.handle, avatar = author.avatar;
 
     let timeText = "", datetime = "";
     if (link.timeEl) {
@@ -4463,7 +4602,7 @@
     const quoteRoot = quoteRootOf(article);
     const titleEl = $('[data-testid="twitter-article-title"]', article) || (article.querySelector("h1") && $('[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="twitterArticleReadView"]', article) ? article.querySelector("h1") : null);
     const longBody = $('[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"], [data-testid="twitterArticleReadView"]', article);
-    const texts = $$('[data-testid="tweetText"]', article).filter((node) => !inQuote(node, quoteRoot));
+    const texts = tweetTextNodes(article, true);
     let text = "";
     let parts = [];
     if (longBody) {
@@ -4476,7 +4615,7 @@
     const title = titleEl ? preservePostText(titleEl.innerText || titleEl.textContent || "") : "";
 
     const photos = photoUrls(article, quoteRoot, true);
-    const videoRoot = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], video', article);
+    const videoRoot = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"], video', article);
     const hasVideo = !!(videoRoot && !inQuote(videoRoot, quoteRoot));
     let videoPoster = "";
     const v = $("video[poster]", article);
@@ -4487,7 +4626,7 @@
     }
     let duration = "";
     if (hasVideo) {
-      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article) || article;
+      const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
       const durMatch = $$("span, div", player).map((n) => n.childElementCount === 0 ? n.textContent.trim() : "")
         .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
       if (durMatch) duration = durMatch;
@@ -4495,11 +4634,10 @@
 
     let quote = null;
     if (quoteRoot) {
-      const qUser = $('[data-testid="User-Name"]', quoteRoot);
-      const qTexts = qUser ? $$("span, a", qUser).map((n) => (n.textContent || "").trim()).filter(Boolean) : [];
-      const qHandle = qTexts.find((t) => t.startsWith("@")) || "";
-      const qName = qTexts.find((t) => t && !t.startsWith("@") && t !== "·") || "";
-      const qTextEl = $('[data-testid="tweetText"]', quoteRoot);
+      const qBits = tweetUserBits(quoteRoot, "");
+      const qHandle = qBits.handle || "";
+      const qName = qBits.name || "";
+      const qTextEl = tweetTextNodes(quoteRoot, false)[0] || null;
       quote = {
         name: qName,
         handle: qHandle,
@@ -4509,9 +4647,9 @@
       };
     }
 
-    const replies = readCount($('[data-testid="reply"]', article));
-    const reposts = readCount($('[data-testid="retweet"], [data-testid="unretweet"]', article));
-    const likes = readCount($('[data-testid="like"], [data-testid="unlike"]', article));
+    const replies = readCount(engagementNode(article, "reply"));
+    const reposts = readCount(engagementNode(article, "retweet"));
+    const likes = readCount(engagementNode(article, "like"));
     const reply = replyMeta(article);
     const postLang = (texts[0] && texts[0].getAttribute("lang")) || article.getAttribute("lang") || "";
 
@@ -4542,7 +4680,7 @@
     let added = 0;
     let readAdded = 0;
     let mosaicAdded = 0;
-    for (const article of $$('article[data-testid="tweet"]')) {
+    for (const article of tweetArticles()) {
       let data;
       try { data = extract(article); } catch { data = null; }
       if (data) {
@@ -4590,7 +4728,8 @@
         }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
-      const cards = mosaicCardsFromPost(read);
+      let cards = [];
+      try { cards = mosaicCardsFromPost(read); } catch { cards = []; }
       for (const card of cards) {
         const prevCard = mosaicItems.get(card.id);
         if (!prevCard) {
@@ -5419,7 +5558,8 @@
   function detectMyHandleFromDom() {
     const profileLink = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
       || document.querySelector('a[data-testid="DashButton_ProfileIcon_Link"]')
-      || document.querySelector('a[aria-label="Profile"][href^="/"]');
+      || document.querySelector('a[aria-label="Profile"][href^="/"]')
+      || document.querySelector('[data-post-avatar="true"] a[href^="/"]');
     if (profileLink) {
       const handle = studioDomHandleFromProfileHref(profileLink.getAttribute("href") || "");
       if (handle) return rememberMyHandle(handle);
@@ -5447,13 +5587,20 @@
   }
 
   async function fetchXAccountJson(path) {
-    const res = await fetch("https://x.com" + path, {
-      method: "GET",
-      credentials: "include",
-      headers: xAccountHeaders()
-    });
-    if (!res.ok) return null;
-    try { return await res.json(); } catch { return null; }
+    const urls = ["https://x.com" + path];
+    if (path.indexOf("/i/api/") === 0) urls.push("https://api.x.com" + path.replace(/^\/i\/api/, ""));
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          credentials: "include",
+          headers: xAccountHeaders()
+        });
+        if (!res.ok) continue;
+        try { return await res.json(); } catch { return null; }
+      } catch { /* try the other host */ }
+    }
+    return null;
   }
 
   async function fetchSignedInHandle() {
@@ -5599,7 +5746,7 @@
       }
       const status = last && last.httpStatus;
       if (status >= 200 && status < 300) return last;
-      if (status && status !== 404 && status !== 400 && status !== 422) return last;
+      if (status && status !== 404 && status !== 403 && status !== 400 && status !== 422) return last;
     }
     return last;
   }
@@ -5614,7 +5761,7 @@
       withBirdwatchNotes: false,
       withVoice: true
     };
-    for (const name of ["UserMedia", "UserTweets"]) {
+    for (const name of ["UserMedia", "UserTweets", "UserOriginalsTimeline"]) {
       const res = await gqlTimeline(name, variables);
       const videos = studioVideosFromTimeline(res && res.body, handle);
       if (videos.length) return videos;
@@ -5920,23 +6067,28 @@
     const q = String(term || "").trim();
     if (!q) return [];
     try { discoverXFolderOps(); } catch { /* ignore */ }
-    const url = "https://x.com/i/api/1.1/search/typeahead.json?" + new URLSearchParams({
+    const query = new URLSearchParams({
       q: q,
       src: "search_box",
       result_type: "users"
     });
-    const res = await fetch(url, {
-      method: "GET",
-      credentials: "include",
-      headers: {
-        authorization: "Bearer " + (xBearer || X_WEB_BEARER),
-        "x-csrf-token": readCt0(),
-        "x-twitter-auth-type": "OAuth2Session",
-        "x-twitter-active-user": "yes",
-        accept: "application/json"
-      }
-    });
-    if (!res.ok) return [];
+    const headers = {
+      authorization: "Bearer " + (xBearer || X_WEB_BEARER),
+      "x-csrf-token": readCt0(),
+      "x-twitter-auth-type": "OAuth2Session",
+      "x-twitter-active-user": "yes",
+      accept: "application/json"
+    };
+    let res = null;
+    for (const url of [
+      "https://x.com/i/api/1.1/search/typeahead.json?" + query,
+      "https://api.x.com/1.1/search/typeahead.json?" + query
+    ]) {
+      try { res = await fetch(url, { method: "GET", credentials: "include", headers }); }
+      catch { res = null; }
+      if (res && res.ok) break;
+    }
+    if (!res || !res.ok) return [];
     let body = null;
     try { body = await res.json(); } catch { body = null; }
     return channelMatchesFromTypeahead(body);
@@ -6258,7 +6410,7 @@
         localStorage.setItem("xvtEnabled", "1");
         // Only a signed-in page should keep covering later navigations.
         // The account switcher is absent on the logged-out login screen.
-        if ($('[data-testid="SideNav_AccountSwitcher_Button"]')) localStorage.setItem("xvtCover", "1");
+        if (signedInChromePresent()) localStorage.setItem("xvtCover", "1");
       } catch { /* ignore */ }
       try { if (window.__xvtArmAppCover) window.__xvtArmAppCover(); } catch { /* ignore */ }
       return;
@@ -6268,7 +6420,7 @@
     try { localStorage.setItem("xvtEnabled", enabled ? "1" : "0"); } catch { /* ignore */ }
     const loginScreen = !pageAllowed() && (
       /^\/(login|logout|signup|i\/flow|account)/.test(location.pathname) ||
-      (!!$('[data-testid="loginButton"]') && !$('[data-testid="SideNav_AccountSwitcher_Button"]'))
+      (loginChromePresent() && !signedInChromePresent())
     );
     if (loginScreen) {
       try { localStorage.removeItem("xvtCover"); } catch { /* ignore */ }
@@ -7473,7 +7625,7 @@
     const want = String(theaterId);
     if (String(currentStatusId() || "") === want) return true;
     // Fallback: the post shown in Watch Stage is the focal post of this page.
-    const focal = $('article[data-testid="tweet"]');
+    const focal = firstTweetArticle();
     if (focal && currentStatusId()) {
       const link = permalinkOf(focal);
       if (link && String(link.id) === want) return true;
@@ -7681,23 +7833,15 @@
     if (!link) return null;
     if (link.id === theaterId) return null;            // the focal post itself
     if (isPromoted(article)) return null;
-    let name = link.handle, handle = "@" + link.handle, avatar = "";
-    const userBlock = $('[data-testid="User-Name"]', article);
-    if (userBlock) {
-      const spans = $$("span", userBlock).map((x) => x.textContent.trim()).filter(Boolean);
-      name = spans.find((t) => !t.startsWith("@") && t !== "·") || link.handle;
-      const h = spans.find((t) => t.startsWith("@"));
-      if (h) handle = h;
-    }
-    const avatarImg = $('img[src*="profile_images"]', article);
-    if (avatarImg) avatar = avatarImg.src;
+    const bits = tweetUserBits(article, link.handle);
+    let name = bits.name || link.handle, handle = bits.handle || ("@" + link.handle), avatar = bits.avatar;
     const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
-    const textEl = $('[data-testid="tweetText"]', article);
+    const textEl = tweetTextNodes(article, true)[0] || null;
     const parts = textEl ? partsFromTweetText(textEl) : [];
     const text = parts.length
       ? parts.map((part) => part.text || "").join("").replace(/\n{3,}/g, "\n\n").trim()
       : (textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "");
-    const hasMedia = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"]');
+    const hasMedia = !!article.querySelector('video, [data-testid="videoPlayer"], [data-testid="tweetPhoto"], [aria-label="Video"], a[data-engagement-action="media"]');
     const count = (sel) => {
       const n = $(sel, article);
       if (!n) return "";
@@ -7710,8 +7854,8 @@
       key: link.id || `${handle}|${text}`,
       id: link.id, url: link.url, handle: link.handle,
       name, displayHandle: handle, avatar, timeText, text, parts, hasMedia,
-      likes: count('[data-testid="like"], [data-testid="unlike"]'),
-      replies: count('[data-testid="reply"]')
+      likes: count('[data-testid="like"], [data-testid="unlike"], [data-engagement-action="like"]'),
+      replies: count('[data-testid="reply"], [data-engagement-action="reply"]')
     };
   }
 
@@ -7719,7 +7863,7 @@
     commentsScanQueued = false;
     if (mode !== "theater" || !onStatusPageForTheater()) { updateCommentsButton(); return; }
     let added = 0;
-    const articles = $$('article[data-testid="tweet"]');
+    const articles = tweetArticles();
     // Skip the focal article (the one holding the Watch Stage player) as well.
     const focal = currentTheaterArticle();
     for (const article of articles) {
@@ -7792,17 +7936,13 @@
     if (!link) return null;
     let name = link.handle;
     let handle = link.handle;
-    const userBlock = $('[data-testid="User-Name"]', article);
-    if (userBlock) {
-      const spans = $$("span", userBlock).map((node) => node.textContent.trim()).filter(Boolean);
-      name = spans.find((text) => !text.startsWith("@") && text !== "·") || link.handle;
-      const tagged = spans.find((text) => text.startsWith("@"));
-      if (tagged) handle = tagged;
-    }
+    const bits = tweetUserBits(article, link.handle);
+    name = bits.name || link.handle;
+    handle = bits.handle || handle;
     const timeText = link.timeEl ? link.timeEl.textContent.trim() : "";
-    const textEl = $('[data-testid="tweetText"]', article);
+    const textEl = tweetTextNodes(article, true)[0] || null;
     const text = textEl ? textEl.innerText.replace(/\n{3,}/g, "\n\n").trim() : "";
-    const likeNode = $('[data-testid="like"], [data-testid="unlike"]', article);
+    const likeNode = engagementNode(article, "like");
     let likes = "";
     if (likeNode) {
       const label = likeNode.getAttribute("aria-label") || "";
@@ -7825,7 +7965,7 @@
 
   function scanStatsComments() {
     statsCommentsScanQueued = false;
-    const articles = $$('article[data-testid="tweet"]');
+    const articles = tweetArticles();
     if (!articles.length) return;
     const focalId = currentStatusId() || (mode === "theater" ? String(theaterId || "") : "");
     let focalIndex = -1;
@@ -7987,7 +8127,7 @@
 
   function findCommentArticle(r) {
     if (!r || !r.id) return null;
-    for (const article of $$('article[data-testid="tweet"]')) {
+    for (const article of tweetArticles()) {
       const link = permalinkOf(article);
       if (link && String(link.id) === String(r.id)) return article;
     }
@@ -7996,7 +8136,7 @@
 
   function likeInfo(article) {
     const unlike = $('[data-testid="unlike"]', article);
-    const like = unlike || $('[data-testid="like"]', article);
+    const like = unlike || $('[data-testid="like"]', article) || $('[data-engagement-action="like"]', article);
     if (!like) return null;
     const label = like.getAttribute("aria-label") || "";
     const m = label.match(/([\d.,]+\s*[KMB]?)/i);
@@ -8294,12 +8434,13 @@
   const X_FOLDER_OPS = {
     BookmarkFoldersSlice: ["i78YDd0Tza-dV4SYs58kRg"],
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
-    Bookmarks: ["qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
+    Bookmarks: ["fjf5b5Lu82lYMSBRhppK2g", "qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
-    UserByRestId: ["tD8zKvQzwY3kdx5yz6YmOw", "GazOglcBZj37aC2iLjJ5hg", "xf3jd90KKBCUxdlI_tNHZw"],
-    UserMedia: ["VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
-    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
-    SearchTimeline: ["BYppgupFFS2yqVmmRNjlsw"],
+    UserByRestId: ["mxaYWwt52eAb6OAzYHMVzg", "tD8zKvQzwY3kdx5yz6YmOw", "GazOglcBZj37aC2iLjJ5hg", "xf3jd90KKBCUxdlI_tNHZw"],
+    UserMedia: ["QWOimofaocjeRda7Tm5pNA", "VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
+    UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "D6z-FJI2pKuwEeYYxVIGbg", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
+    UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q"],
+    SearchTimeline: ["vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
@@ -8379,24 +8520,35 @@
       accept: "application/json"
     };
     const featureSet = features || X_GQL_FEATURES;
-    let url = "https://x.com/i/api/graphql/" + id + "/" + name;
     const init = { method: method || "GET", credentials: "include", headers };
+    let query = "";
     if ((method || "GET") === "GET") {
       const params = {
         variables: JSON.stringify(variables || {}),
         features: JSON.stringify(featureSet)
       };
       if (fieldToggles) params.fieldToggles = JSON.stringify(fieldToggles);
-      url += "?" + new URLSearchParams(params);
+      query = "?" + new URLSearchParams(params);
     } else {
       const body = { variables: variables || {}, features: featureSet, queryId: id };
       if (fieldToggles) body.fieldToggles = fieldToggles;
       init.body = JSON.stringify(body);
     }
-    const res = await fetch(url, init);
-    let body = null;
-    try { body = await res.json(); } catch { body = null; }
-    return { httpStatus: res.status, body };
+    const hosts = ["https://x.com/i/api/graphql/", "https://api.x.com/graphql/"];
+    let last = { httpStatus: 0, body: null };
+    for (const host of hosts) {
+      try {
+        const res = await fetch(host + id + "/" + name + query, init);
+        let body = null;
+        try { body = await res.json(); } catch { body = null; }
+        last = { httpStatus: res.status, body };
+      } catch {
+        last = { httpStatus: 0, body: null };
+      }
+      if (last.httpStatus >= 200 && last.httpStatus < 300) return last;
+      if (last.httpStatus && last.httpStatus !== 403 && last.httpStatus !== 404) return last;
+    }
+    return last;
   }
 
   async function gql(name, variables, method) {
@@ -8406,7 +8558,7 @@
       try { last = await gqlOnce(id, name, variables, method); }
       catch { last = { httpStatus: 0, body: null }; }
       last = Object.assign({}, last, { operation: name, queryId: id, variables: variables || {} });
-      if (last.httpStatus !== 404) {
+      if (last.httpStatus !== 404 && last.httpStatus !== 403) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
         return last;
       }
@@ -9569,7 +9721,7 @@
 
   function articleByIdMap() {
     const map = new Map();
-    for (const article of $$('article[data-testid="tweet"]')) {
+    for (const article of tweetArticles()) {
       const link = permalinkOf(article);
       if (link && link.id && !map.has(link.id)) map.set(link.id, article);
     }
@@ -10039,7 +10191,7 @@
 
   // ---------------------------------------------------------------- theater
   function findArticleById(id) {
-    for (const article of $$('article[data-testid="tweet"]')) {
+    for (const article of tweetArticles()) {
       const link = permalinkOf(article);
       if (link && link.id === id) return article;
     }
@@ -10214,7 +10366,10 @@
     if (!article) return null;
     return $('[data-testid="videoPlayer"]', article)
       || $('[data-testid="videoComponent"]', article)
-      || $('[data-testid="previewInterstitial"]', article);
+      || $('[data-testid="previewInterstitial"]', article)
+      || $('[aria-label="Video"]', article)
+      || ($("video", article) && $("video", article).parentElement)
+      || null;
   }
 
   function articleNeedsScroll(article) {
@@ -10248,7 +10403,7 @@
       if (n !== article) n.removeAttribute("data-xvt-theater-target");
     });
     article.setAttribute("data-xvt-theater-target", "1");
-    const cell = article.closest('[data-testid="cellInnerDiv"]');
+    const cell = article.closest('[data-testid="cellInnerDiv"]') || article.closest("li") || article.parentElement;
     $$("[data-xvt-theater-cell]").forEach((n) => {
       if (n !== cell) n.removeAttribute("data-xvt-theater-cell");
     });
@@ -10310,7 +10465,7 @@
   function currentTheaterArticle() {
     const t = $("[data-xvt-theater-target]");
     if (t && t.isConnected) return t;
-    return (theaterId && findArticleById(theaterId)) || (currentStatusId() ? $('article[data-testid="tweet"]') : null);
+    return (theaterId && findArticleById(theaterId)) || (currentStatusId() ? firstTweetArticle() : null);
   }
 
   function fillWatchMeta(article) {
@@ -10345,14 +10500,12 @@
   function extractAny(article) {
     const link = permalinkOf(article);
     if (!link) return null;
-    const userBlock = $('[data-testid="User-Name"]', article);
-    const spans = userBlock ? $$("span", userBlock).map((x) => x.textContent.trim()).filter(Boolean) : [];
-    const avatarImg = $('img[src*="profile_images"]', article);
-    const text = $('[data-testid="tweetText"]', article);
+    const bits = tweetUserBits(article, link.handle);
+    const text = tweetTextNodes(article, true)[0] || null;
     return {
-      name: spans.find((t) => !t.startsWith("@") && t !== "·") || link.handle,
-      handle: spans.find((t) => t.startsWith("@")) || "@" + link.handle,
-      avatar: avatarImg ? avatarImg.src : "",
+      name: bits.name || link.handle,
+      handle: bits.handle || ("@" + link.handle),
+      avatar: bits.avatar,
       timeText: link.timeEl ? link.timeEl.textContent.trim() : "",
       caption: text ? text.innerText.replace(/\s+/g, " ").trim() : ""
     };
@@ -10362,7 +10515,7 @@
   function clearSoundTimers() { soundTimers.forEach(clearTimeout); soundTimers = []; }
 
   function findUnmuteButton(article) {
-    const scope = $('[data-testid="videoPlayer"], [data-testid="videoComponent"]', article) || article;
+    const scope = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
     return $$('button, [role="button"]', scope).find((b) => {
       const label = (b.getAttribute("aria-label") || "").toLowerCase();
       return label.includes("unmute") || label.includes("audio is muted") || label.includes("turn on sound");
@@ -10372,7 +10525,7 @@
   function findPlayButton(article) {
     if (!article) return null;
     const inThisPost = (node) => {
-      const owner = node.closest('article[data-testid="tweet"]');
+      const owner = node.closest("article");
       return !owner || owner === article;
     };
     const labeled = $$('button, [role="button"]', article).find((b) => inThisPost(b) && isPlayLabel(b.getAttribute("aria-label")));
@@ -10680,7 +10833,7 @@
     if (mode !== "theater" || !theaterId) return;
     const current = $("[data-xvt-theater-target]");
     if (current && current.isConnected) { markTheaterTarget(current); return; }
-    const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? $('article[data-testid="tweet"]') : null);
+    const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? firstTweetArticle() : null);
     if (article) markTheaterTarget(article);
   }
 
@@ -11259,46 +11412,64 @@
     studioFollowers = profile.followers;
     const videos = [];
     const seen = new Set();
-    let cursor = "";
-    let op = "UserMedia";
-    for (let page = 0; page < 8; page++) {
-      if (token !== studioToken) return;
-      const variables = {
-        userId: profile.userId,
-        count: 20,
-        includePromotedContent: false,
-        withVoice: true,
-        withV2Timeline: true
-      };
-      if (cursor) variables.cursor = cursor;
-      let res = null;
-      try { res = await gql(op, variables, "GET"); } catch { res = null; }
-      if (page === 0 && res && (res.httpStatus === 404 || res.httpStatus === 422) && op === "UserMedia") {
-        op = "UserTweets";
-        page -= 1;
-        continue;
-      }
-      if (!res || res.httpStatus >= 400 || res.httpStatus === 0) {
-        if (!videos.length) {
-          studioStatus = "error";
-          studioError = "Could not load posts from X.";
-          renderCreatorStudio();
-          return;
-        }
-        break;
-      }
-      for (const video of studioVideosFromTimeline(res.body, studioHandle)) {
-        if (seen.has(video.id)) continue;
+    const takeVideos = (list) => {
+      for (const video of list || []) {
+        if (!video || seen.has(video.id)) continue;
         seen.add(video.id);
         videos.push(video);
       }
-      const next = nextBookmarkCursor(res.body);
-      if (!next || next === cursor) break;
-      cursor = next;
+    };
+    let lastStatus = 0;
+    for (const op of studioTimelineOps()) {
+      if (token !== studioToken) return;
+      let cursor = "";
+      let opVideos = 0;
+      let opFailed = false;
+      for (let page = 0; page < 8; page++) {
+        if (token !== studioToken) return;
+        const variables = op === "SearchTimeline" ? {
+          rawQuery: "from:" + studioHandle + " filter:native_video",
+          count: 20,
+          querySource: "typed_query",
+          product: "Latest"
+        } : {
+          userId: profile.userId,
+          count: 20,
+          includePromotedContent: false,
+          withClientEventToken: false,
+          withBirdwatchNotes: false,
+          withVoice: true,
+          withV2Timeline: true
+        };
+        if (cursor) variables.cursor = cursor;
+        let res = null;
+        try { res = await gqlTimeline(op, variables); } catch { res = null; }
+        lastStatus = res && res.httpStatus || 0;
+        const batch = studioVideosFromTimeline(res && res.body, studioHandle);
+        if (!res || lastStatus >= 400 || lastStatus === 0) {
+          opFailed = page === 0;
+          break;
+        }
+        takeVideos(batch);
+        opVideos += batch.length;
+        const next = nextBookmarkCursor(res.body);
+        if (!next || next === cursor) break;
+        cursor = next;
+      }
+      if (opVideos > 0) break;
+      if (!studioTimelineShouldFallback({ httpStatus: lastStatus, videoCount: opVideos }) && !opFailed) break;
+    }
+    if (!videos.length) {
+      try { scan(); } catch { /* keep going with whatever the page already collected */ }
+      for (const item of items.values()) takeVideos([studioVideoFromHarvestItem(item, studioHandle)]);
     }
     if (token !== studioToken) return;
     studioVideos = videos;
-    studioStatus = videos.length ? "ready" : "empty";
+    if (videos.length) studioStatus = "ready";
+    else if (lastStatus >= 400 || lastStatus === 0) {
+      studioStatus = "error";
+      studioError = "Could not load posts from X.";
+    } else studioStatus = "empty";
     renderCreatorStudio();
   }
 
@@ -11367,7 +11538,7 @@
     let tries = 0;
     const timer = setInterval(() => {
       tries++;
-      const article = findArticleById(theaterId) || $('article[data-testid="tweet"]');
+      const article = findArticleById(theaterId) || firstTweetArticle();
       if (article) {
         clearInterval(timer);
         if (noteIfUnavailable(article, tries)) return;

@@ -473,7 +473,8 @@ html.xvt-theater [data-xvt-theater-cell] { opacity: 1 !important; }
 html.xvt-theater [data-xvt-theater-target] { scroll-margin-top: 68px; }
 
 /* On a post's own page, dim replies below the main post */
-html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]) { opacity: 0.25; }
+html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]),
+html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
 
 @media (max-width: 900px) {
   .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
