@@ -40,6 +40,84 @@ const STATUS = `<!DOCTYPE html>
 </article>
 </body></html>`;
 
+const BOOKMARKS_GQL = {
+  data: {
+    bookmark_timeline_v2: {
+      timeline: {
+        instructions: [{
+          entries: [
+            {
+              entryId: "tweet-444",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "444",
+                      legacy: {
+                        full_text: "A bookmarked film",
+                        extended_entities: {
+                          media: [{
+                            type: "video",
+                            media_url_https: "https://pbs.twimg.com/media/film.jpg",
+                            video_info: { duration_millis: 42000 }
+                          }]
+                        }
+                      },
+                      core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada Lovelace" } } } }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              entryId: "tweet-555",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "555",
+                      legacy: { full_text: "A bookmarked article about compilers" },
+                      core: { user_results: { result: { legacy: { screen_name: "grace", name: "Grace Hopper" } } } }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }]
+      }
+    }
+  }
+};
+
+const FOLDERS_GQL = {
+  data: {
+    viewer: {
+      user_results: {
+        result: {
+          bookmark_collections_slice: {
+            items: [
+              { id: "10", name: "AI Film", color: "Pink" },
+              { id: "11", name: "Health" }
+            ]
+          }
+        }
+      }
+    }
+  }
+};
+
+function graphqlResponse(url) {
+  const path = url.pathname;
+  if (path.includes("/Bookmarks")) {
+    return new Response(JSON.stringify(BOOKMARKS_GQL), { headers: { "content-type": "application/json" } });
+  }
+  if (path.includes("/BookmarkFoldersSlice")) {
+    return new Response(JSON.stringify(FOLDERS_GQL), { headers: { "content-type": "application/json" } });
+  }
+  return new Response(JSON.stringify({ data: {} }), { headers: { "content-type": "application/json" } });
+}
+
 function install() {
   const opened = [];
   global.__xvtOpenedExternal = opened;
@@ -64,13 +142,21 @@ function install() {
       secure: true,
       httpOnly: true
     });
+    await ses.cookies.set({
+      url: "https://x.com/",
+      name: "ct0",
+      value: "smoke-csrf",
+      path: "/",
+      secure: true
+    });
     const probe = await probeRealX();
     console.log("real x.com content script before fallback:", probe);
     global.__xvtRealProbe = probe;
     ses.protocol.handle("https", (request) => {
       const url = new URL(request.url);
       const host = url.hostname.toLowerCase();
-      if (host === "x.com" || host === "twitter.com") {
+      if (host === "x.com" || host === "twitter.com" || host === "api.x.com") {
+        if (url.pathname.includes("/graphql/")) return graphqlResponse(url);
         const html = /\/status\/111/.test(url.pathname) || /\/status\/222/.test(url.pathname) ? STATUS : HOME;
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
@@ -233,6 +319,26 @@ async function runSmoke(win) {
     return !!(btn && btn.dataset.xvtSmokeId === "keep" && btn.isConnected);
   })()`);
   assert(folderStable, "library folder buttons stayed in place");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const lib = document.getElementById("xvt-library");
+    if (!lib || lib.hidden) return false;
+    const count = (lib.querySelector(".xvt-library-count") || {}).textContent || "";
+    const cards = [...lib.querySelectorAll(".xvt-library-card")].map((n) => n.getAttribute("data-xvt-library-key"));
+    return count === "2 items" && cards.includes("b:444") && cards.includes("b:555");
+  })()`), 8000, "library all includes X Bookmarks");
+  await wc.executeJavaScript(`document.querySelector('.xvt-library-filter[data-filter="videos"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const cards = [...document.querySelectorAll("#xvt-library .xvt-library-card")].map((n) => n.getAttribute("data-xvt-library-key"));
+    return cards.length === 1 && cards[0] === "b:444";
+  })()`), 4000, "library videos includes bookmarked videos");
+  await wc.executeJavaScript(`document.querySelector('.xvt-library-filter[data-filter="posts"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const cards = [...document.querySelectorAll("#xvt-library .xvt-library-card")].map((n) => n.getAttribute("data-xvt-library-key"));
+    return cards.length === 1 && cards[0] === "b:555";
+  })()`), 4000, "library posts includes bookmarked posts");
+  await wc.executeJavaScript(`document.querySelector('.xvt-library-filter[data-filter="bookmarks"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`document.querySelectorAll("#xvt-library .xvt-library-card").length === 2`), 4000, "library X Bookmarks tab");
+  await wc.executeJavaScript(`document.querySelector('.xvt-library-filter[data-filter="all"]').click()`);
   await wc.executeJavaScript(`document.querySelector(".xvt-library-back").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-library").hidden === true`), 4000, "library close");
 

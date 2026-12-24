@@ -18,7 +18,7 @@ function loadLibraryMode() {
   assert.ok(start !== -1 && end > start, "library mode policy block missing");
   const body = content.slice(featuresStart + "/* XVT_FEATURES_START */".length, featuresEnd);
   return new Function(
-    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, libraryLocalFolders, libraryXBookmarkFolders, libraryFolderSections, libraryXFolderOpenPlan, libraryLocalFolderFilterPlan, libraryFolderRenderSig, libraryFolderRenderPlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
+    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, unifyLibraryItems, libraryViewItems, libraryUnifiedCount, libraryFilterNeedsBookmarks, libraryBookmarkIsVideo, libraryViewEmptyPlan, rememberLibraryBookmarkItem, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, libraryLocalFolders, libraryXBookmarkFolders, libraryFolderSections, libraryXFolderOpenPlan, libraryLocalFolderFilterPlan, libraryFolderRenderSig, libraryFolderRenderPlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
   )();
 }
 
@@ -202,6 +202,8 @@ test("X Bookmarks parse live posts and signed-out Library shows an Open on X pro
   assert.equal(api.libraryOpenAction({ kind: "video" }), "watch-stage");
   assert.equal(api.libraryOpenAction({ kind: "post" }), "read-detail");
   assert.equal(api.libraryOpenAction({ kind: "pinned" }), "mosaic-lightbox");
+  assert.equal(api.libraryOpenAction({ kind: "bookmark", duration: "1:02", hasVideo: true }), "watch-stage");
+  assert.equal(api.libraryOpenAction({ kind: "bookmark" }), "read-detail");
   assert.equal(api.libraryReturnLabel("read"), "Back to Read");
   assert.equal(api.libraryStoragePlan().server, false);
   assert.equal(api.LIBRARY_TAGS_STORE, "xvtLibraryTags");
@@ -310,6 +312,172 @@ test("Library folder buttons stay put when the folder list and active state are 
   assert.match(render, /libraryFolderRenderSig/);
   assert.match(render, /libraryFolderRenderPlan/);
   assert.match(render, /if \(!libraryFolderRenderPlan\(libraryFolders\.dataset\.sig, sig\)\.rebuild\) return;/);
+});
+
+function sampleBookmarks() {
+  return [
+    {
+      key: "b:444",
+      id: "444",
+      kind: "bookmark",
+      source: "x",
+      handle: "@ada",
+      name: "Ada Lovelace",
+      text: "A bookmarked film",
+      duration: "0:42",
+      hasVideo: true,
+      local: false,
+      tags: []
+    },
+    {
+      key: "b:555",
+      id: "555",
+      kind: "bookmark",
+      source: "x",
+      handle: "@grace",
+      name: "Grace Hopper",
+      text: "A bookmarked article about compilers",
+      duration: "",
+      hasVideo: false,
+      local: false,
+      tags: []
+    },
+    {
+      key: "b:111",
+      id: "111",
+      kind: "bookmark",
+      source: "x",
+      handle: "@ada",
+      name: "Ada Lovelace",
+      text: "A short film about engines",
+      duration: "1:02",
+      hasVideo: true,
+      local: false,
+      tags: []
+    }
+  ];
+}
+
+test("Library All, Videos, and Posts unify local saves with X Bookmarks", () => {
+  const sources = { items: { 111: "watch", 222: "read" }, updatedAt: 0 };
+  const localItems = api.collectLibraryItems({
+    library: savedLibrary(),
+    mosaicLibrary: pinnedLibrary(),
+    tags: { items: {}, updatedAt: 0 },
+    sources: sources
+  });
+  const bookmarks = sampleBookmarks();
+  const unified = api.unifyLibraryItems(localItems, bookmarks);
+  assert.equal(api.libraryLocalCount(localItems), 3);
+  assert.equal(api.libraryUnifiedCount(localItems, bookmarks), 5);
+  assert.equal(unified.length, 5);
+  assert.equal(unified.filter((item) => item.id === "111").length, 1);
+  assert.equal(unified.find((item) => item.id === "111").local, true);
+
+  const allItems = api.libraryViewItems({ filter: "all", localItems: localItems, bookmarks: bookmarks });
+  assert.equal(api.filterLibraryItems(allItems, { filter: "all" }).length, 5);
+  assert.deepEqual(
+    api.filterLibraryItems(api.libraryViewItems({ filter: "videos", localItems: localItems, bookmarks: bookmarks }), { filter: "videos" }).map((item) => item.id).sort(),
+    ["111", "444"]
+  );
+  assert.deepEqual(
+    api.filterLibraryItems(api.libraryViewItems({ filter: "posts", localItems: localItems, bookmarks: bookmarks }), { filter: "posts" }).map((item) => item.id).sort(),
+    ["222", "555"]
+  );
+  assert.equal(api.filterLibraryItems(api.libraryViewItems({ filter: "pinned", localItems: localItems, bookmarks: bookmarks }), { filter: "pinned" }).length, 1);
+  assert.deepEqual(
+    api.filterLibraryItems(api.libraryViewItems({ filter: "bookmarks", localItems: localItems, bookmarks: bookmarks }), { filter: "bookmarks" }).map((item) => item.id),
+    ["444", "555", "111"]
+  );
+
+  assert.equal(api.libraryBookmarkIsVideo(bookmarks[0]), true);
+  assert.equal(api.libraryBookmarkIsVideo(bookmarks[1]), false);
+  assert.equal(api.filterLibraryItems(allItems, { filter: "all", query: "bookmarked film" })[0].id, "444");
+  assert.equal(api.filterLibraryItems(allItems, { filter: "videos", query: "Ada" }).length, 2);
+  assert.equal(api.filterLibraryItems(allItems, { filter: "posts", query: "bookmarked article" })[0].id, "555");
+  assert.equal(api.libraryFilterNeedsBookmarks("all"), true);
+  assert.equal(api.libraryFilterNeedsBookmarks("videos"), true);
+  assert.equal(api.libraryFilterNeedsBookmarks("posts"), true);
+  assert.equal(api.libraryFilterNeedsBookmarks("bookmarks"), true);
+  assert.equal(api.libraryFilterNeedsBookmarks("pinned"), false);
+
+  const folderOnly = api.libraryViewItems({
+    filter: "all",
+    localItems: localItems.filter((item) => item.id === "111"),
+    bookmarks: bookmarks,
+    localFolderActive: true
+  });
+  assert.deepEqual(folderOnly.map((item) => item.id), ["111"]);
+
+  const remembered = api.rememberLibraryBookmarkItem(bookmarks, video);
+  assert.equal(remembered[0].id, "111");
+  assert.equal(remembered[0].kind, "bookmark");
+  assert.equal(remembered.filter((item) => item.id === "111").length, 1);
+});
+
+test("Library waits for X Bookmarks instead of flashing an empty Videos or Posts state", () => {
+  const loading = api.libraryViewEmptyPlan({
+    filter: "videos",
+    visibleCount: 0,
+    signedIn: true,
+    bookmarksStatus: "loading",
+    localCount: 0
+  });
+  assert.equal(loading.show, true);
+  assert.equal(loading.copy.title, "Loading X Bookmarks…");
+
+  const idle = api.libraryViewEmptyPlan({
+    filter: "posts",
+    visibleCount: 0,
+    signedIn: true,
+    bookmarksStatus: "idle",
+    localCount: 0
+  });
+  assert.equal(idle.copy.title, "Loading X Bookmarks…");
+
+  const emptyVideos = api.libraryViewEmptyPlan({
+    filter: "videos",
+    visibleCount: 0,
+    signedIn: true,
+    bookmarksStatus: "empty",
+    localCount: 0
+  });
+  assert.equal(emptyVideos.copy.title, "No saved videos yet");
+  assert.match(emptyVideos.copy.sub, /bookmark a video on X/);
+
+  const emptyPosts = api.libraryViewEmptyPlan({
+    filter: "posts",
+    visibleCount: 0,
+    signedIn: false,
+    bookmarksStatus: "signed-out",
+    localCount: 0
+  });
+  assert.equal(emptyPosts.copy.title, "No saved posts yet");
+  assert.match(api.libraryEmptyCopy("posts").sub, /bookmark a post on X/);
+
+  const search = api.libraryViewEmptyPlan({
+    filter: "all",
+    visibleCount: 0,
+    query: "zzz",
+    signedIn: true,
+    bookmarksStatus: "ready"
+  });
+  assert.equal(search.copy.title, "No matching items");
+
+  const bookmarksSignedOut = api.libraryViewEmptyPlan({
+    filter: "bookmarks",
+    visibleCount: 0,
+    signedIn: false,
+    bookmarksStatus: "signed-out"
+  });
+  assert.equal(bookmarksSignedOut.copy.title, "Sign in to load X Bookmarks");
+
+  assert.match(content, /function openLibrary\(/);
+  assert.match(content.slice(content.indexOf("function openLibrary("), content.indexOf("function librarySignedIn(")), /loadLibraryBookmarks\(\)/);
+  assert.doesNotMatch(content.slice(content.indexOf("function openLibrary("), content.indexOf("function librarySignedIn(")), /if \(libraryFilter === "bookmarks"\) loadLibraryBookmarks\(\)/);
+  assert.match(content, /libraryUnifiedCount\(/);
+  assert.match(content, /libraryViewItems\(/);
+  assert.match(content, /noteLibraryBookmarkSaved\(/);
 });
 
 test("Library lives in the pulldown menu and keeps Watch, Read, and Mosaic uncluttered", () => {

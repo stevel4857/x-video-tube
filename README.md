@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.9**
+Current version: **1.8.10**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -14,15 +14,15 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.9. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
+Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.10. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
 
-- **Chrome and Edge**: extension version **1.8.9**. Unzip `x-video-tube-chrome-edge-1.8.9.zip` from the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
-- **Firefox**: `x-video-tube-firefox-1.8.9.xpi` on that same desktop release. It is the Firefox package of 1.8.9.
-- **Windows installer**: [X-Video-Tube-Setup-1.8.9.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-Setup-1.8.9.exe) on the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop).
-- **Windows portable**: [X-Video-Tube-1.8.9-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9-portable.exe) on that same release.
-- **macOS**: [X-Video-Tube-1.8.9.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
-- **Linux**: [X-Video-Tube-1.8.9.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9.AppImage) on that same release.
-- **Android**: [X-Video-Tube-1.8.9.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-android/X-Video-Tube-1.8.9.apk) on the [v1.8.9 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-android).
+- **Chrome and Edge**: extension version **1.8.10**. Unzip `x-video-tube-chrome-edge-1.8.10.zip` from the [v1.8.10 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.10-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Firefox**: `x-video-tube-firefox-1.8.10.xpi` on that same desktop release. It is the Firefox package of 1.8.10.
+- **Windows installer**: [X-Video-Tube-Setup-1.8.10.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.10-desktop/X-Video-Tube-Setup-1.8.10.exe) on the [v1.8.10 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.10-desktop).
+- **Windows portable**: [X-Video-Tube-1.8.10-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.10-desktop/X-Video-Tube-1.8.10-portable.exe) on that same release.
+- **macOS**: [X-Video-Tube-1.8.10.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.10-desktop/X-Video-Tube-1.8.10.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
+- **Linux**: [X-Video-Tube-1.8.10.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.10-desktop/X-Video-Tube-1.8.10.AppImage) on that same release.
+- **Android**: [X-Video-Tube-1.8.10.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.10-android/X-Video-Tube-1.8.10.apk) on the [v1.8.10 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.10-android).
 
 The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
 
@@ -32,11 +32,11 @@ X Video Tube can run as a native window for Windows, Linux, and macOS. It loads 
 
 ### Download
 
-Installers for 1.8.9 are on the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop):
+Installers for 1.8.10 are on the [v1.8.10 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.10-desktop):
 
-- Windows: `X-Video-Tube-Setup-1.8.9.exe` and `X-Video-Tube-1.8.9-portable.exe`
-- Linux: `X-Video-Tube-1.8.9.AppImage`
-- macOS: `X-Video-Tube-1.8.9.dmg` (universal)
+- Windows: `X-Video-Tube-Setup-1.8.10.exe` and `X-Video-Tube-1.8.10-portable.exe`
+- Linux: `X-Video-Tube-1.8.10.AppImage`
+- macOS: `X-Video-Tube-1.8.10.dmg` (universal)
 
 These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
 
