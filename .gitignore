@@ -10,6 +10,7 @@ desktop.ini
 
 # Packages / build output
 *.zip
+*.xpi
 *.crx
 *.pem
 *.apk

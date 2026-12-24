@@ -1,8 +1,8 @@
 {
   "name": "x-video-tube",
   "productName": "X Video Tube",
-  "version": "1.8.11",
-  "description": "Desktop app for X Video Tube. Turns x.com into a YouTube-style, video-only viewer.",
+  "version": "1.8.12",
+  "description": "Desktop app for MorphX. Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall).",
   "main": "main.js",
   "private": true,
   "author": "Steve Luiting",
@@ -123,7 +123,7 @@
       ],
       "icon": "build/icons",
       "category": "AudioVideo",
-      "synopsis": "YouTube-style video viewer for X",
+      "synopsis": "Watch, Read, and Mosaic views for X",
       "artifactName": "X-Video-Tube-${version}.${ext}"
     },
     "mac": {
