@@ -9,14 +9,65 @@ const css = fs.readFileSync(path.join(root, "content.css"), "utf8");
 const mobile = fs.readFileSync(path.join(root, "android/app/src/main/assets/xvt-mobile.css"), "utf8");
 
 function loadReadMode() {
+  const helpersStart = content.indexOf("  const LINK_RESERVED");
+  const helpersEnd = content.indexOf("  function pinnedAvatarUrl");
   const marker = "/* READ_MODE_START */";
   const start = content.indexOf(marker);
   const end = content.indexOf("/* READ_MODE_END */");
+  assert.ok(helpersStart !== -1 && helpersEnd > helpersStart, "link helper block missing");
   assert.ok(start !== -1 && end > start, "read mode policy block missing");
+  const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
   )();
+}
+
+function mockNode(tag, attrs, children) {
+  const node = {
+    nodeType: 1,
+    tagName: String(tag || "div").toUpperCase(),
+    childNodes: [],
+    hidden: !!(attrs && attrs.hidden),
+    alt: attrs && attrs.alt || "",
+    getAttribute(name) {
+      if (!attrs || attrs[name] == null) return null;
+      return String(attrs[name]);
+    },
+    querySelector(sel) {
+      return mockQuery(node, sel)[0] || null;
+    },
+    querySelectorAll(sel) {
+      return mockQuery(node, sel);
+    },
+    closest() { return null; }
+  };
+  const kids = Array.isArray(children) ? children : (children == null ? [] : [children]);
+  for (const child of kids) {
+    if (typeof child === "string") node.childNodes.push({ nodeType: 3, textContent: child });
+    else if (child) node.childNodes.push(child);
+  }
+  Object.defineProperty(node, "textContent", {
+    get() {
+      return node.childNodes.map((child) => child.nodeType === 3 ? child.textContent : child.textContent).join("");
+    }
+  });
+  return node;
+}
+
+function mockQuery(root, sel) {
+  const found = [];
+  const wantShowMore = sel === '[data-testid="tweet-text-show-more-link"]';
+  const walk = (node) => {
+    if (!node || node.nodeType !== 1) return;
+    if (wantShowMore && node.getAttribute("data-testid") === "tweet-text-show-more-link") found.push(node);
+    if (sel === "button, [role='button'], [role='link'], span, a") {
+      if (/^(BUTTON|SPAN|A)$/.test(node.tagName) || node.getAttribute("role") === "button" || node.getAttribute("role") === "link") found.push(node);
+    }
+    for (const child of node.childNodes) walk(child);
+  };
+  walk(root);
+  return found;
 }
 
 const api = loadReadMode();
@@ -50,9 +101,88 @@ test("Watch is the default mode and Read remains a session choice", () => {
 test("Read mode keeps line breaks and drops only extra blank lines", () => {
   assert.equal(api.preservePostText("Hello\r\nworld\n\n\nAgain  "), "Hello\nworld\n\nAgain");
   assert.equal(api.preservePostText("  keep indent?"), "keep indent?");
+  assert.equal(api.preservePostText("MorphX (\nhttps://\nusemorphx.com)—a cleaner way"), "MorphX (\nhttps://usemorphx.com)—a cleaner way");
   const snap = api.snapshotReadPost(textPost);
   assert.equal(snap.text, "First line\nSecond line");
   assert.equal(snap.longform, false);
+});
+
+test("long note_tweet text wins over the truncated legacy preview", () => {
+  const preview = "Been shipping fast on MorphX (https://t.co/xwUwvjRsNQ)—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.\n\nWhat just landed (v1.7 → v1.8.9):\n\nWatch: clean video stage, slide-over comments, 1-click Copy link\nRead: distraction-free sans-serif post";
+  const full = "Been shipping fast on MorphX (https://t.co/FD3adKeTI5)—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.\n\nWhat just landed (v1.7 → v1.8.9):\n\nWatch: clean video stage, slide-over comments, 1-click Copy link\nRead: distraction-free sans-serif post reader + in-app replies\n• Mosaic: masonry photo wall + Pin to Mosaic collections\n\nBuilt for people who actually live on X.";
+  const tweet = {
+    rest_id: "2136161905257709785",
+    legacy: {
+      full_text: preview,
+      entities: { urls: [{ url: "https://t.co/xwUwvjRsNQ", expanded_url: "https://usemorphx.com", display_url: "usemorphx.com" }] }
+    },
+    note_tweet: {
+      note_tweet_results: {
+        result: {
+          text: full,
+          entity_set: { urls: [{ url: "https://t.co/FD3adKeTI5", expanded_url: "https://usemorphx.com", display_url: "usemorphx.com" }] }
+        }
+      }
+    }
+  };
+  assert.equal(api.tweetFullText(tweet), full);
+  assert.match(api.tweetDisplayText(tweet), /https:\/\/usemorphx\.com/);
+  assert.match(api.readTweetText(tweet), /reader \+ in-app replies/);
+  assert.match(api.readTweetText(tweet), /• Mosaic: masonry photo wall/);
+  assert.equal(api.readTweetText(tweet).includes("\n\nWhat just landed"), true);
+  assert.ok(api.tweetFullText(tweet).length > 280);
+  assert.equal(api.tweetFullText({ legacy: { full_text: "short post" } }), "short post");
+  assert.equal(api.readTextLooksTruncated(preview), true);
+  assert.equal(api.readTextLooksTruncated("short post"), false);
+
+  const detail = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [{
+          entries: [{
+            entryId: "tweet-2136161905257709785",
+            content: { itemContent: { tweet_results: { result: tweet } } }
+          }]
+        }]
+      }
+    }
+  };
+  const focal = api.readFocalFromTweetDetail(detail, "2136161905257709785");
+  assert.equal(focal.id, "2136161905257709785");
+  assert.match(focal.text, /Built for people who actually live on X\./);
+  assert.match(focal.text, /https:\/\/usemorphx\.com/);
+  assert.equal(focal.text.includes("https://t.co/"), false);
+});
+
+test("Read DOM extraction keeps nested X URL spans inline and preserves bullets", () => {
+  const tweetText = mockNode("div", { "data-testid": "tweetText" }, [
+    "Been shipping fast on MorphX (",
+    mockNode("a", { href: "https://t.co/FD3adKeTI5", title: "https://usemorphx.com" }, [
+      mockNode("span", {}, ["https://"]),
+      mockNode("span", {}, ["usemorphx.com"])
+    ]),
+    ")—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.\n\nWhat just landed (v1.7 → v1.8.9):\n\n• Watch: clean video stage, slide-over comments, 1-click Copy link\n• Read: distraction-free sans-serif post"
+  ]);
+  const article = mockNode("article", {}, [
+    tweetText,
+    mockNode("button", { "data-testid": "tweet-text-show-more-link" }, ["Show more"])
+  ]);
+  const text = api.readPlainTextFromNode(tweetText);
+  assert.equal(text.includes("https://\n"), false);
+  assert.match(text, /\(https:\/\/usemorphx\.com\)—a cleaner way/);
+  assert.match(text, /• Watch: clean video stage/);
+  assert.match(text, /• Read: distraction-free sans-serif post/);
+  assert.equal(text.includes("Show more"), false);
+  assert.equal(api.articleReadTruncated(article), true);
+  const parts = api.readPartsFromNode(tweetText);
+  const link = parts.find((part) => part.kind === "url");
+  assert.equal(link.url, "https://usemorphx.com");
+  assert.equal(link.text, "https://usemorphx.com");
+  assert.match(content, /function tweetFullText\(/);
+  assert.match(content, /note_tweet/);
+  assert.match(content, /readPlainTextFromNode/);
+  assert.match(content, /hydrateReadPostText/);
+  assert.match(content, /tweet-text-show-more-link/);
 });
 
 test("media pills name photos and videos until the reader expands them", () => {
@@ -226,6 +356,7 @@ test("Read detail loads TweetDetail replies and can page or fall back", () => {
   assert.equal(api.readRepliesCopy("empty").title, "No replies yet");
   assert.equal(api.readRepliesCopy("error").title, "Replies couldn't be loaded");
   assert.match(content, /gqlTimeline\("TweetDetail"/);
+  assert.match(content, /readFocalFromTweetDetail/);
   assert.match(content, /statsCommentTweetDetailPlan/);
   assert.match(content, /statsCommentConversationPlan/);
   assert.match(content, /text: "Load more"/);

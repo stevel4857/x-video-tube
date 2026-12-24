@@ -21,6 +21,21 @@ const HOME = `<!DOCTYPE html>
   <div data-testid="videoComponent"><video></video><span>0:09</span></div>
   <div data-testid="like" aria-label="2 Likes"></div>
 </article>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Steve Knows</span><span>@stevenknowsweb</span></div>
+  <a href="/stevenknowsweb/status/666"><time datetime="2026-12-24T18:07:40.000Z">24s</time></a>
+  <div data-testid="tweetText" style="white-space:pre-wrap">
+    <span>Been shipping fast on MorphX (</span>
+    <a href="https://t.co/FD3adKeTI5" title="https://usemorphx.com"><span style="display:block">https://</span><span style="display:block">usemorphx.com</span></a>
+    <span>)—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.
+
+What just landed (v1.7 → v1.8.9):
+
+• Watch: clean video stage, slide-over comments, 1-click Copy link
+• Read: distraction-free sans-serif post</span>
+  </div>
+  <button data-testid="tweet-text-show-more-link" type="button">Show more</button>
+</article>
 </body></html>`;
 
 const STATUS = `<!DOCTYPE html>
@@ -107,6 +122,44 @@ const FOLDERS_GQL = {
   }
 };
 
+const LONG_NOTE = "Been shipping fast on MorphX (https://t.co/FD3adKeTI5)—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.\n\nWhat just landed (v1.7 → v1.8.9):\n\n• Watch: clean video stage, slide-over comments, 1-click Copy link\n• Read: distraction-free sans-serif post reader + in-app replies\n• Mosaic: masonry photo wall + Pin to Mosaic collections\n\nBuilt for people who actually live on X.";
+
+const TWEET_DETAIL_GQL = {
+  data: {
+    threaded_conversation_with_injections_v2: {
+      instructions: [{
+        entries: [{
+          entryId: "tweet-666",
+          content: {
+            itemContent: {
+              tweet_results: {
+                result: {
+                  rest_id: "666",
+                  legacy: {
+                    full_text: "Been shipping fast on MorphX (https://t.co/FD3adKeTI5)—a cleaner way to use X across Windows, macOS, Linux, Android, Chrome, and Firefox.\n\nWhat just landed (v1.7 → v1.8.9):\n\n• Watch: clean video stage, slide-over comments, 1-click Copy link\n• Read: distraction-free sans-serif post",
+                    conversation_id_str: "666"
+                  },
+                  note_tweet: {
+                    note_tweet_results: {
+                      result: {
+                        text: LONG_NOTE,
+                        entity_set: {
+                          urls: [{ url: "https://t.co/FD3adKeTI5", expanded_url: "https://usemorphx.com", display_url: "usemorphx.com" }]
+                        }
+                      }
+                    }
+                  },
+                  core: { user_results: { result: { legacy: { screen_name: "stevenknowsweb", name: "Steve Knows" } } } }
+                }
+              }
+            }
+          }
+        }]
+      }]
+    }
+  }
+};
+
 function graphqlResponse(url) {
   const path = url.pathname;
   if (path.includes("/Bookmarks")) {
@@ -114,6 +167,9 @@ function graphqlResponse(url) {
   }
   if (path.includes("/BookmarkFoldersSlice")) {
     return new Response(JSON.stringify(FOLDERS_GQL), { headers: { "content-type": "application/json" } });
+  }
+  if (path.includes("/TweetDetail")) {
+    return new Response(JSON.stringify(TWEET_DETAIL_GQL), { headers: { "content-type": "application/json" } });
   }
   return new Response(JSON.stringify({ data: {} }), { headers: { "content-type": "application/json" } });
 }
@@ -341,6 +397,22 @@ async function runSmoke(win) {
   await wc.executeJavaScript(`document.querySelector('.xvt-library-filter[data-filter="all"]').click()`);
   await wc.executeJavaScript(`document.querySelector(".xvt-library-back").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-library").hidden === true`), 4000, "library close");
+
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Read") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const body = [...document.querySelectorAll(".xvt-read-article .xvt-read-body")].map((n) => n.textContent).join("\\n");
+    return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.");
+  })()`), 8000, "read list shows full long post");
+  await wc.executeJavaScript(`document.querySelector('.xvt-read-article[data-xvt-read-id="666"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const detail = document.querySelector(".xvt-read-detail-post .xvt-read-body");
+    const text = detail ? detail.textContent : "";
+    return text.includes("(https://usemorphx.com)") && text.includes("reader + in-app replies") && text.includes("Built for people who actually live on X.") && !/https:\\/\\/\\s*\\n/.test(text);
+  })()`), 8000, "read detail shows full long post");
+  await wc.executeJavaScript(`([...document.querySelectorAll("button, a")].find((n) => n.textContent === "Back to Read") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`), 4000, "back to read list");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Watch") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`document.querySelectorAll(".xvt-card").length >= 1`), 4000, "watch mode after read");
 
   await delay(700);
   await keyAltV(wc);
