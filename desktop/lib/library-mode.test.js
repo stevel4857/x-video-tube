@@ -18,7 +18,7 @@ function loadLibraryMode() {
   assert.ok(start !== -1 && end > start, "library mode policy block missing");
   const body = content.slice(featuresStart + "/* XVT_FEATURES_START */".length, featuresEnd);
   return new Function(
-    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
+    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, libraryLocalFolders, libraryXBookmarkFolders, libraryFolderSections, libraryXFolderOpenPlan, libraryLocalFolderFilterPlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
   )();
 }
 
@@ -107,6 +107,7 @@ test("filters, search, and tags narrow the local Library", () => {
   assert.deepEqual(api.filterLibraryItems(items, { filter: "videos" }).map((item) => item.id), ["111"]);
   assert.deepEqual(api.filterLibraryItems(items, { filter: "posts" }).map((item) => item.id), ["222"]);
   assert.equal(api.filterLibraryItems(items, { filter: "pinned" }).length, 1);
+  assert.equal(api.libraryEmptyCopy("folder").title, "No items in this folder");
   assert.equal(api.filterLibraryItems(items, { filter: "all" }).length, 3);
   assert.equal(api.filterLibraryItems(items, { query: "engines" })[0].id, "111");
   assert.equal(api.filterLibraryItems(items, { query: "Grace" })[0].id, "222");
@@ -204,6 +205,81 @@ test("X Bookmarks parse live posts and signed-out Library shows an Open on X pro
   assert.equal(api.libraryReturnLabel("read"), "Back to Read");
   assert.equal(api.libraryStoragePlan().server, false);
   assert.equal(api.LIBRARY_TAGS_STORE, "xvtLibraryTags");
+});
+
+test("Library shows local folders and X Bookmark folders without cluttering unsigned or free accounts", () => {
+  const cats = savedLibrary().categories;
+  const local = api.libraryLocalFolders(cats);
+  assert.deepEqual(local.map((folder) => folder.name), ["Films", "Notes"]);
+
+  const unsigned = api.libraryFolderSections({
+    categories: cats,
+    signedIn: false,
+    folderMode: true,
+    folders: [{ id: "10", name: "AIFilm", color: "#f91880" }]
+  });
+  assert.equal(unsigned.showLocal, true);
+  assert.equal(unsigned.showX, false);
+  assert.deepEqual(unsigned.xBookmarks, []);
+  assert.equal(unsigned.localTitle, "Local Folders");
+
+  const free = api.libraryFolderSections({
+    categories: cats,
+    signedIn: true,
+    folderMode: false,
+    folders: [{ id: "10", name: "AIFilm" }]
+  });
+  assert.equal(free.showX, true);
+  assert.deepEqual(free.xBookmarks.map((folder) => folder.name), ["All Bookmarks"]);
+  assert.equal(free.xTitle, "X Bookmarks");
+
+  const premium = api.libraryFolderSections({
+    categories: cats,
+    signedIn: true,
+    folderMode: true,
+    folders: [
+      { id: "10", name: "AIFilm", color: "#f91880" },
+      { id: "11", name: "Health" }
+    ]
+  });
+  assert.deepEqual(premium.xBookmarks.map((folder) => folder.name), ["All Bookmarks", "AIFilm", "Health"]);
+  assert.equal(premium.xBookmarks[1].kind, "folder");
+  assert.equal(premium.xBookmarks[1].id, "10");
+
+  const emptyLocal = api.libraryFolderSections({ categories: [], signedIn: false });
+  assert.equal(emptyLocal.showLocal, false);
+  assert.equal(emptyLocal.showX, false);
+
+  assert.deepEqual(api.libraryXFolderOpenPlan("all", ""), {
+    open: true, closeLibrary: true, viewMode: "watch", kind: "all", folderId: ""
+  });
+  assert.deepEqual(api.libraryXFolderOpenPlan("folder", "10"), {
+    open: true, closeLibrary: true, viewMode: "watch", kind: "folder", folderId: "10"
+  });
+  assert.equal(api.libraryXFolderOpenPlan("folder", "").open, false);
+  assert.deepEqual(api.libraryLocalFolderFilterPlan("films", cats), { folderId: "films", active: true });
+  assert.deepEqual(api.libraryLocalFolderFilterPlan("missing", cats), { folderId: "", active: false });
+
+  const filmsOnly = api.collectLibraryItems({
+    library: savedLibrary(),
+    mosaicLibrary: pinnedLibrary(),
+    tags: { items: {}, updatedAt: 0 },
+    sources: { items: { 111: "watch", 222: "read" }, updatedAt: 0 },
+    categoryId: "films"
+  });
+  assert.deepEqual(filmsOnly.map((item) => item.id), ["111"]);
+
+  assert.match(content, /function renderLibraryFolders\(/);
+  assert.match(content, /function openLibraryXFolder\(/);
+  assert.match(content, /text: sections.localTitle/);
+  assert.match(content, /text: sections.xTitle/);
+  assert.match(content, /openBookmarkList\(plan.kind, plan.folderId\)/);
+  assert.match(content, /ensureXFolders\(\)\.then/);
+  assert.match(css, /\.xvt-library-folders/);
+  assert.match(css, /\.xvt-library-folder/);
+  assert.match(mobile, /\.xvt-library-folder/);
+  const folderUi = content.slice(content.indexOf("function renderLibraryFolders"), content.indexOf("function unsaveLibraryItem"));
+  assert.doesNotMatch(folderUi, /YouTube|Pinterest|TikTok|Reddit/i);
 });
 
 test("Library lives in the pulldown menu and keeps Watch, Read, and Mosaic uncluttered", () => {
