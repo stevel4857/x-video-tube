@@ -401,13 +401,15 @@ async function runSmoke(win) {
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Read") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const body = [...document.querySelectorAll(".xvt-read-article .xvt-read-body")].map((n) => n.textContent).join("\\n");
-    return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.");
+    const link = [...document.querySelectorAll(".xvt-read-article .xvt-read-body a.xvt-text-link")].find((n) => (n.getAttribute("href") || "").indexOf("usemorphx.com") !== -1);
+    return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.") && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
   })()`), 8000, "read list shows full long post");
   await wc.executeJavaScript(`document.querySelector('.xvt-read-article[data-xvt-read-id="666"]').click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const detail = document.querySelector(".xvt-read-detail-post .xvt-read-body");
     const text = detail ? detail.textContent : "";
-    return text.includes("(https://usemorphx.com)") && text.includes("reader + in-app replies") && text.includes("Built for people who actually live on X.") && !/https:\\/\\/\\s*\\n/.test(text);
+    const link = detail && detail.querySelector("a.xvt-text-link");
+    return text.includes("(https://usemorphx.com)") && text.includes("reader + in-app replies") && text.includes("Built for people who actually live on X.") && !/https:\\/\\/\\s*\\n/.test(text) && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
   })()`), 8000, "read detail shows full long post");
   await wc.executeJavaScript(`([...document.querySelectorAll("button, a")].find((n) => n.textContent === "Back to Read") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`), 4000, "back to read list");

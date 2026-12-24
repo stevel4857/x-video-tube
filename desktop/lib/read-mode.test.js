@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
   )();
 }
 
@@ -152,6 +152,39 @@ test("long note_tweet text wins over the truncated legacy preview", () => {
   assert.match(focal.text, /Built for people who actually live on X\./);
   assert.match(focal.text, /https:\/\/usemorphx\.com/);
   assert.equal(focal.text.includes("https://t.co/"), false);
+  const linked = api.linkifyPlain(focal.text);
+  const focalLink = linked.find((part) => part.kind === "url");
+  assert.equal(focalLink.url, "https://usemorphx.com");
+  assert.equal(focalLink.text, "https://usemorphx.com");
+  assert.equal(linked.some((part) => part.kind === "text" && part.text.indexOf(")—a") !== -1), true);
+});
+
+test("Read linkify stops URLs before unmatched closers, dashes, and trailing punctuation", () => {
+  const cases = [
+    ["Been shipping fast on MorphX (https://usemorphx.com)—a cleaner way", "https://usemorphx.com", ")—a"],
+    ["Been shipping fast on MorphX (http://usemorphx.com)—a cleaner way", "http://usemorphx.com", ")—a"],
+    ["See https://usemorphx.com.", "https://usemorphx.com", "."],
+    ["See https://usemorphx.com, then home", "https://usemorphx.com", ","],
+    ["See https://usemorphx.com; next", "https://usemorphx.com", ";"],
+    ["See https://usemorphx.com: details", "https://usemorphx.com", ":"],
+    ["See https://usemorphx.com!", "https://usemorphx.com", "!"],
+    ["See https://usemorphx.com?", "https://usemorphx.com", "?"],
+    ["See https://usemorphx.com] later", "https://usemorphx.com", "]"],
+    ["See https://usemorphx.com} later", "https://usemorphx.com", "}"],
+    ["See https://usemorphx.com–next", "https://usemorphx.com", "–next"]
+  ];
+  for (const [src, url, trail] of cases) {
+    const parts = api.linkifyPlain(src);
+    const link = parts.find((part) => part.kind === "url");
+    assert.equal(link.url, url, src);
+    assert.equal(link.text, url, src);
+    assert.equal(parts.map((part) => part.text).join(""), src);
+    assert.equal(parts.some((part) => part.kind === "text" && part.text.indexOf(trail) !== -1), true, src);
+  }
+  const wiki = api.linkifyPlain("Read https://en.wikipedia.org/wiki/Foo_(bar) today");
+  assert.equal(wiki.find((part) => part.kind === "url").url, "https://en.wikipedia.org/wiki/Foo_(bar)");
+  assert.match(content, /function trimLinkedUrl\(/);
+  assert.match(content, /fillRichText\(container, list\)/);
 });
 
 test("Read DOM extraction keeps nested X URL spans inline and preserves bullets", () => {

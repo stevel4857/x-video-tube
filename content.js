@@ -2916,6 +2916,25 @@
     return { kind: "text", text: shown || raw };
   }
 
+  function trimLinkedUrl(raw) {
+    const src = String(raw || "");
+    const closers = { ")": "(", "]": "[", "}": "{" };
+    const openers = { "(": ")", "[": "]", "{": "}" };
+    const stack = [];
+    let end = 0;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src.charAt(i);
+      if (ch === "—" || ch === "–") break;
+      if (openers[ch]) stack.push(ch);
+      else if (closers[ch]) {
+        if (stack.length && stack[stack.length - 1] === closers[ch]) stack.pop();
+        else break;
+      }
+      end = i + 1;
+    }
+    return src.slice(0, end).replace(/[.,;:!?]+$/g, "");
+  }
+
   function linkifyPlain(text) {
     const src = String(text || "");
     const re = /https?:\/\/[^\s]+|[@#][A-Za-z0-9_]{1,50}/g;
@@ -2924,16 +2943,17 @@
     let match;
     while ((match = re.exec(src))) {
       if (match.index > last) parts.push({ kind: "text", text: src.slice(last, match.index) });
-      const token = match[0].replace(/[),.;!?]+$/, "");
-      const trail = match[0].slice(token.length);
-      if (/^https?:\/\//i.test(token)) parts.push({ kind: "url", url: token, text: token });
+      const raw = match[0];
+      const token = /^https?:\/\//i.test(raw) ? trimLinkedUrl(raw) : raw.replace(/[),.;!?]+$/, "");
+      const trail = raw.slice(token.length);
+      if (/^https?:\/\/\S+/i.test(token)) parts.push({ kind: "url", url: token, text: token });
       else if (token.charAt(0) === "@" && token.length > 1 && token.length <= 16) {
         parts.push({ kind: "mention", handle: token.slice(1), text: token });
       } else if (token.charAt(0) === "#" && token.length > 1) {
         parts.push({ kind: "hashtag", tag: token.slice(1), text: token });
-      } else parts.push({ kind: "text", text: match[0] });
-      if (trail && token !== match[0]) parts.push({ kind: "text", text: trail });
-      last = match.index + match[0].length;
+      } else parts.push({ kind: "text", text: raw });
+      if (trail && token !== raw) parts.push({ kind: "text", text: trail });
+      last = match.index + raw.length;
     }
     if (last < src.length) parts.push({ kind: "text", text: src.slice(last) });
     return parts;
@@ -7236,24 +7256,9 @@
 
   function fillReadText(container, post, parts) {
     if (!container) return;
-    const list = Array.isArray(parts) && parts.length ? parts : null;
-    if (list) {
-      fillRichText(container, list);
-      container.style.whiteSpace = "pre-wrap";
-      return;
-    }
-    container.replaceChildren();
-    const text = preservePostText(post && (post.title ? post.text : post.text) || "");
-    const chunks = text.split(/(https?:\/\/[^\s]+)/g);
-    for (const chunk of chunks) {
-      if (/^https?:\/\//i.test(chunk)) {
-        container.append(el("a", {
-          class: "xvt-text-link", href: chunk, target: "_blank", rel: "noopener noreferrer", text: chunk
-        }));
-      } else if (chunk) {
-        container.append(document.createTextNode(chunk));
-      }
-    }
+    const text = preservePostText(post && post.text || "");
+    const list = Array.isArray(parts) && parts.length ? parts : linkifyPlain(text);
+    fillRichText(container, list);
     container.style.whiteSpace = "pre-wrap";
   }
 
