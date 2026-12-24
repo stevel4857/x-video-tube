@@ -78,7 +78,7 @@ test("the duplicate bottom Comments button and centered popup are gone", () => {
   assert.doesNotMatch(content, /toggleWatchCommentsPopup/);
   assert.doesNotMatch(content, /WATCH_COMMENTS_POPUP/);
   assert.doesNotMatch(content, /title: "Full comments"/);
-  assert.match(content, /watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn\]/);
+  assert.match(content, /watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn\]/);
   assert.doesNotMatch(content, /watchRemoveBtn, watchCommentsBtn/);
   assert.doesNotMatch(css, /xvt-watch-comments/);
   assert.doesNotMatch(mobile, /xvt-watch-comments/);

@@ -79,6 +79,7 @@
   const iconSearch = () => svg(["M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"]);
   const iconFolder = () => svg(["M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"]);
   const iconBookmark = () => svg(["M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z"]);
+  const iconLink = () => svg(["M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"]);
   const iconMoon = () => svg(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"]);
 
   function svgNode(tag, attrs, kids) {
@@ -4751,6 +4752,23 @@
     if (!local.some((folder) => folder.id === id)) return { folderId: "", active: false };
     return { folderId: id, active: true };
   }
+
+  function libraryFolderRenderSig(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const sections = libraryFolderSections(next);
+    const active = String(next.activeLocal || "").trim();
+    return [
+      sections.showLocal ? "1" : "0",
+      sections.showX ? "1" : "0",
+      active,
+      sections.local.map((folder) => folder.id + ":" + folder.name).join(","),
+      sections.xBookmarks.map((folder) => folder.id + ":" + folder.name + ":" + (folder.color || "")).join(",")
+    ].join("|");
+  }
+
+  function libraryFolderRenderPlan(prevSig, nextSig) {
+    return { rebuild: String(prevSig || "") !== String(nextSig || "") };
+  }
   /* LIBRARY_MODE_END */
 
   /* CHROME_MENUS_START */
@@ -5336,7 +5354,8 @@
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
-  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn;
+  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn;
+  let watchShareCopiedTimer = 0;
 
   function menuButton() {
     const btn = el("button", {
@@ -6068,7 +6087,16 @@
       const item = currentWatchItem();
       if (item) removeKnownBookmark(item);
     });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn]);
+    watchShareBtn = el("button", {
+      id: "xvt-watch-share", class: "xvt-watch-action xvt-watch-share", type: "button",
+      "aria-label": "Copy link", title: "Copy link"
+    }, [iconLink(), el("span", { class: "xvt-watch-action-label", text: "Copy link" })]);
+    watchShareBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      copyWatchPostLink();
+    });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -6639,6 +6667,8 @@
       bindFullscreenPauseGuard(stageVideo());
       if (fullscreenGuard) applyFullscreenGuard();
       syncWatchActions();
+      if (watchMeta && !watchMeta.isConnected) document.documentElement.append(watchMeta);
+      syncWatchMetaFullscreen();
     }
     syncCardActions();
     syncAppCover(enabled && pageAllowed() && mode === "grid");
@@ -8873,6 +8903,7 @@
     theaterBar.classList.toggle("xvt-visible", mode === "theater");
     watchBackdrop.classList.toggle("xvt-visible", mode === "theater");
     watchMeta.classList.toggle("xvt-visible", mode === "theater");
+    if (mode !== "theater") syncWatchMetaFullscreen();
     if (mode !== "theater") { soundPill.hidden = true; soundPillWanted = false; }
     else soundPill.hidden = !soundPillWanted;
     document.documentElement.classList.toggle("xvt-overlay-on", showOverlay);
@@ -10063,6 +10094,7 @@
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Autoplay" }), el("span", { class: "xvt-help-desc", text: "When Autoplay is ON, an Up Next card appears at the end of a video and plays the next one after 3 seconds" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Home" }), el("span", { class: "xvt-help-desc", text: "The top-left logo returns to the Home video grid and clears Watch Stage, search, and a saved category" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Like" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Like uses X's own like button. The heart turns red while the post is liked" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Copy link" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Copy link copies the current video's X post URL. The label briefly changes to Copied" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Saved" }), el("span", { class: "xvt-help-desc", text: "Create categories, save a video into one or more of them, and filter the grid. Export and Import keep a JSON backup" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Bookmark on X" }), el("span", { class: "xvt-help-desc", text: "Bookmarks the video on X. After it lands, Add to folder lists your Bookmarks folders. Not now leaves it bookmarked" })])
     ]);
@@ -12302,14 +12334,19 @@
 
   function renderLibraryFolders() {
     if (!libraryFolders) return;
-    const sections = libraryFolderSections({
+    const folderState = {
       categories: library.categories,
       signedIn: librarySignedIn(),
       folderMode: xFolderMode,
-      folders: xFolders
-    });
-    libraryFolders.replaceChildren();
+      folders: xFolders,
+      activeLocal: libraryLocalFolder
+    };
+    const sections = libraryFolderSections(folderState);
+    const sig = libraryFolderRenderSig(folderState);
     libraryFolders.hidden = !sections.showLocal && !sections.showX;
+    if (!libraryFolderRenderPlan(libraryFolders.dataset.sig, sig).rebuild) return;
+    libraryFolders.dataset.sig = sig;
+    libraryFolders.replaceChildren();
     if (sections.showLocal) {
       const local = el("section", { class: "xvt-library-folder-section", "aria-label": sections.localTitle });
       local.append(el("h3", { class: "xvt-library-folder-title", text: sections.localTitle }));
@@ -13412,6 +13449,75 @@
       watchSaveBtn.title = on ? "Saved in a category" : "Save to a category";
       watchSaveBtn.setAttribute("aria-pressed", on ? "true" : "false");
     }
+    if (watchShareBtn && watchShareBtn.dataset.copied !== "1") paintWatchShareButton(false);
+  }
+
+  function currentWatchShareUrl() {
+    const item = currentWatchItem();
+    return canonicalWatchPostUrl({
+      url: item && item.url,
+      handle: item && item.handle,
+      id: (item && item.id) || theaterId,
+      fallbackUrl: currentPostUrl()
+    });
+  }
+
+  function paintWatchShareButton(copied) {
+    if (!watchShareBtn) return;
+    const label = watchShareButtonLabel(copied);
+    watchShareBtn.dataset.copied = copied ? "1" : "0";
+    watchShareBtn.classList.toggle("xvt-copied", !!copied);
+    watchShareBtn.setAttribute("aria-label", label);
+    watchShareBtn.title = label;
+    const span = watchShareBtn.querySelector(".xvt-watch-action-label");
+    if (span) span.textContent = label;
+  }
+
+  function flashWatchShareCopied() {
+    paintWatchShareButton(true);
+    if (watchShareCopiedTimer) clearTimeout(watchShareCopiedTimer);
+    watchShareCopiedTimer = setTimeout(() => {
+      watchShareCopiedTimer = 0;
+      paintWatchShareButton(false);
+    }, 1600);
+  }
+
+  function copyTextFallback(text) {
+    try {
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.setAttribute("readonly", "");
+      field.setAttribute("aria-hidden", "true");
+      field.style.position = "fixed";
+      field.style.left = "-9999px";
+      field.style.top = "0";
+      document.documentElement.append(field);
+      field.focus();
+      field.select();
+      const ok = document.execCommand("copy");
+      field.remove();
+      return !!ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function copyWatchPostLink() {
+    const url = currentWatchShareUrl();
+    if (!url) {
+      showBookmarkToast("Couldn't copy that link.");
+      return;
+    }
+    let copied = false;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      } catch { copied = false; }
+    }
+    if (!copied) copied = copyTextFallback(url);
+    if (copied) flashWatchShareCopied();
+    else showBookmarkToast("Couldn't copy that link.");
   }
 
   function toggleWatchLike() {
@@ -13602,6 +13708,36 @@
     // Any click on that button, or on the bottom-right control corner, exits.
     if (state.targetIsExit || state.hitExitControl || state.hitCornerButton) return { exit: true, stopEvent: true };
     return { exit: false, stopEvent: false };
+  }
+
+  function canonicalWatchPostUrl(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const candidates = [next.url, next.fallbackUrl];
+    for (const raw of candidates) {
+      const text = String(raw || "").trim();
+      if (!text) continue;
+      try {
+        const parsed = new URL(text, "https://x.com");
+        const path = parsed.pathname || "";
+        const named = path.match(/\/([^/]+)\/status(?:es)?\/(\d+)(?:\/|$)/i);
+        if (named && named[1].toLowerCase() !== "i") {
+          return "https://x.com/" + named[1] + "/status/" + named[2];
+        }
+        const bare = path.match(/\/status(?:es)?\/(\d+)(?:\/|$)/i);
+        if (bare) return "https://x.com/i/status/" + bare[1];
+      } catch { /* try the next candidate */ }
+    }
+    const handle = String(next.handle || "").replace(/^@+/, "").trim();
+    const id = String(next.id || "").trim();
+    if (/^[A-Za-z0-9_]{1,15}$/.test(handle) && /^\d{1,30}$/.test(id)) {
+      return "https://x.com/" + handle + "/status/" + id;
+    }
+    if (/^\d{1,30}$/.test(id)) return "https://x.com/i/status/" + id;
+    return "";
+  }
+
+  function watchShareButtonLabel(copied) {
+    return copied ? "Copied" : "Copy link";
   }
   /* WATCH_STAGE_POLICY_END */
 
@@ -14066,6 +14202,26 @@
     resumeFullscreenPlayback();
     applyFullscreenGuard();
     ensureFullscreenKeeper();
+    syncWatchMetaFullscreen();
+  }
+
+  function documentFullscreenHost() {
+    const fs = documentFullscreenElement();
+    if (!fs || fs === document.documentElement || fs === document.body) return null;
+    if (String(fs.tagName || "").toUpperCase() === "VIDEO") return null;
+    return fs;
+  }
+
+  function syncWatchMetaFullscreen() {
+    if (!watchMeta) return;
+    const host = mode === "theater" ? documentFullscreenHost() : null;
+    if (host) {
+      if (watchMeta.parentNode !== host) host.appendChild(watchMeta);
+      watchMeta.classList.add("xvt-in-fullscreen");
+      return;
+    }
+    if (watchMeta.parentNode !== document.documentElement) document.documentElement.appendChild(watchMeta);
+    watchMeta.classList.remove("xvt-in-fullscreen");
   }
 
   function noteFullscreenGesture(e) {
@@ -14987,6 +15143,7 @@
     } catch { /* ignore */ }
     soundPillWanted = false;
     theaterId = null;
+    syncWatchMetaFullscreen();
     clearTheaterMarks();
     ssDel(SS_RETURN);
     ssDel(SS_PENDING);

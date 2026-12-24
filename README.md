@@ -2,7 +2,7 @@
 
 ![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.8**
+Current version: **1.8.9**
 
 A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
 
@@ -14,15 +14,15 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.8. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
+Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.9. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
 
-- **Chrome and Edge**: extension version **1.8.8**. Unzip `x-video-tube-chrome-edge-1.8.8.zip` from the [v1.8.8 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.8-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
-- **Firefox**: `x-video-tube-firefox-1.8.8.xpi` on that same desktop release. It is the Firefox package of 1.8.8.
-- **Windows installer**: [X-Video-Tube-Setup-1.8.8.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.8-desktop/X-Video-Tube-Setup-1.8.8.exe) on the [v1.8.8 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.8-desktop).
-- **Windows portable**: [X-Video-Tube-1.8.8-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.8-desktop/X-Video-Tube-1.8.8-portable.exe) on that same release.
-- **macOS**: [X-Video-Tube-1.8.8.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.8-desktop/X-Video-Tube-1.8.8.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
-- **Linux**: [X-Video-Tube-1.8.8.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.8-desktop/X-Video-Tube-1.8.8.AppImage) on that same release.
-- **Android**: [X-Video-Tube-1.8.8.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.8-android/X-Video-Tube-1.8.8.apk) on the [v1.8.8 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.8-android).
+- **Chrome and Edge**: extension version **1.8.9**. Unzip `x-video-tube-chrome-edge-1.8.9.zip` from the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Firefox**: `x-video-tube-firefox-1.8.9.xpi` on that same desktop release. It is the Firefox package of 1.8.9.
+- **Windows installer**: [X-Video-Tube-Setup-1.8.9.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-Setup-1.8.9.exe) on the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop).
+- **Windows portable**: [X-Video-Tube-1.8.9-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9-portable.exe) on that same release.
+- **macOS**: [X-Video-Tube-1.8.9.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
+- **Linux**: [X-Video-Tube-1.8.9.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-desktop/X-Video-Tube-1.8.9.AppImage) on that same release.
+- **Android**: [X-Video-Tube-1.8.9.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.9-android/X-Video-Tube-1.8.9.apk) on the [v1.8.9 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-android).
 
 The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
 
@@ -32,11 +32,11 @@ X Video Tube can run as a native window for Windows, Linux, and macOS. It loads 
 
 ### Download
 
-Installers for 1.8.8 are on the [v1.8.8 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.8-desktop):
+Installers for 1.8.9 are on the [v1.8.9 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.9-desktop):
 
-- Windows: `X-Video-Tube-Setup-1.8.8.exe` and `X-Video-Tube-1.8.8-portable.exe`
-- Linux: `X-Video-Tube-1.8.8.AppImage`
-- macOS: `X-Video-Tube-1.8.8.dmg` (universal)
+- Windows: `X-Video-Tube-Setup-1.8.9.exe` and `X-Video-Tube-1.8.9-portable.exe`
+- Linux: `X-Video-Tube-1.8.9.AppImage`
+- macOS: `X-Video-Tube-1.8.9.dmg` (universal)
 
 These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
 
@@ -62,8 +62,9 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 - **Next / Previous + Autoplay (v1.5.0):** Watch Stage has **‹ Prev** and **Next ›** buttons that move through the videos from the grid you were browsing, plus an **Autoplay: ON / OFF** switch (on by default, remembered). **Shift+N** plays the next video and **Shift+P** the previous one. With Autoplay on, an **Up Next** card appears when a video ends and plays the next one after 3 seconds, with **Play Now** and **Cancel** buttons.
 - **Home logo:** The top-left mark is the X Video Tube logo. Click it to return to the Home video grid. That leaves Watch Stage, clears the search box, and clears a saved-category filter. On a search, a profile, or a post page it opens Home.
 - **Like:** Watch Stage's bottom bar has a **Like** button. It presses X's own like control on that post. The heart stays red while the post is liked, including after you switch videos.
+- **Copy link:** Watch Stage's bottom bar has a **Copy link** button. It copies the current video's X post URL. The label briefly changes to **Copied**.
 - **Saved categories:** Create folders with **+ Category**, save a video into one or more of them from its card or from Watch Stage, and click a folder to filter the grid. **Export** and **Import** keep a JSON backup. The library is stored in `chrome.storage.sync` when it fits, and in `chrome.storage.local` otherwise.
-- **Library folders:** Open **Library** to see **Local Folders** next to **X Bookmarks**. Local folders filter the saved items in Library. **All Bookmarks** and each named X bookmark folder open that folder's existing Bookmarks feed. Accounts without X bookmark folders still see local Library folders, with no extra error block.
+- **Library folders:** Open **Library** to see **Local Folders** next to **X Bookmarks**. Local folders filter the saved items in Library. **All Bookmarks** and each named X bookmark folder open that folder's existing Bookmarks feed. Accounts without X bookmark folders still see local Library folders, with no extra error block. Folder buttons stay in place while the folder list is unchanged, so a click lands on the first try.
 - **Bookmark on X:** **Bookmark on X** on a card and in Watch Stage presses X's own bookmark control, so X Premium bookmark folders stay in X's bookmark flow.
 - **? Help button (v1.4.3):** A **? Help** button in the top bar opens a help window with clickable search examples (each one runs that video search) and a list of shortcuts and tips.
 - **Tip heart:** A red heart in the top bar opens the same tip page as **Leave a tip** in the **☰** menu. Hover or focus shows **Leave a tip**. The menu item stays in place.
