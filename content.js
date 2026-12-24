@@ -4248,12 +4248,67 @@
     return LIBRARY_FILTERS.indexOf(filter) === -1 ? "all" : filter;
   }
 
+  function libraryBookmarkIsVideo(item) {
+    if (!item) return false;
+    if (item.hasVideo) return true;
+    return !!libraryClip(item.duration, 16);
+  }
+
+  function libraryItemPostId(item) {
+    if (!item) return "";
+    if (item.kind === "pinned") return String(item.postId || "").trim();
+    return String(item.id || "").trim();
+  }
+
+  function unifyLibraryItems(localItems, bookmarks) {
+    const items = [];
+    const seenKeys = new Set();
+    const seenPosts = new Set();
+    for (const item of Array.isArray(localItems) ? localItems : []) {
+      if (!item || !item.key || seenKeys.has(item.key)) continue;
+      seenKeys.add(item.key);
+      items.push(item);
+      if (item.kind === "pinned") continue;
+      const postId = libraryItemPostId(item);
+      if (postId) seenPosts.add(postId);
+    }
+    for (const item of Array.isArray(bookmarks) ? bookmarks : []) {
+      if (!item) continue;
+      const postId = libraryItemPostId(item);
+      if (postId && seenPosts.has(postId)) continue;
+      const key = item.key || (postId ? "b:" + postId : "");
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      if (postId) seenPosts.add(postId);
+      items.push(item);
+    }
+    return items;
+  }
+
+  function libraryFilterNeedsBookmarks(filter) {
+    return normalizeLibraryFilter(filter) !== "pinned";
+  }
+
+  function libraryViewItems(input) {
+    const state = input && typeof input === "object" ? input : {};
+    const filter = normalizeLibraryFilter(state.filter);
+    const localItems = Array.isArray(state.localItems) ? state.localItems : [];
+    const bookmarks = Array.isArray(state.bookmarks) ? state.bookmarks : [];
+    if (filter === "bookmarks") return bookmarks.slice();
+    if (state.localFolderActive) return localItems.slice();
+    return unifyLibraryItems(localItems, bookmarks);
+  }
+
+  function libraryUnifiedCount(localItems, bookmarks) {
+    return unifyLibraryItems(localItems, bookmarks).length;
+  }
+
   function libraryItemMatchesFilter(item, filter) {
     const next = normalizeLibraryFilter(filter);
     if (!item) return false;
-    if (next === "all") return item.kind !== "bookmark";
-    if (next === "videos") return item.kind === "video";
-    if (next === "posts") return item.kind === "post";
+    if (next === "all") return true;
+    if (next === "videos") return item.kind === "video" || (item.kind === "bookmark" && libraryBookmarkIsVideo(item));
+    if (next === "posts") return item.kind === "post" || (item.kind === "bookmark" && !libraryBookmarkIsVideo(item));
     if (next === "pinned") return item.kind === "pinned";
     if (next === "bookmarks") return item.kind === "bookmark";
     return true;
@@ -4293,15 +4348,43 @@
     return (Array.isArray(items) ? items : []).filter((item) => item && item.local).length;
   }
 
+  function libraryViewEmptyPlan(input) {
+    const state = input && typeof input === "object" ? input : {};
+    const filter = normalizeLibraryFilter(state.filter);
+    const visibleCount = Number(state.visibleCount) || 0;
+    if (visibleCount > 0) return { show: false, copy: null };
+    if (state.query || state.tag) return { show: true, copy: libraryEmptyCopy("search") };
+    const needsBookmarks = libraryFilterNeedsBookmarks(filter) && !state.localFolderActive;
+    const status = String(state.bookmarksStatus || "");
+    if (filter === "bookmarks") {
+      const access = libraryBookmarkAccessPlan({
+        signedIn: !!state.signedIn,
+        loading: status === "loading" || status === "idle",
+        unavailable: status === "unavailable",
+        count: Number(state.bookmarkCount) || 0
+      });
+      if (access.status !== "ready") return { show: true, copy: access.copy };
+      return { show: true, copy: libraryEmptyCopy("bookmarks-empty") };
+    }
+    if (needsBookmarks && state.signedIn && (status === "loading" || status === "idle")) {
+      return { show: true, copy: libraryEmptyCopy("bookmarks-loading") };
+    }
+    if (state.localFolderActive) return { show: true, copy: libraryEmptyCopy("folder") };
+    if (needsBookmarks && status === "unavailable" && !(Number(state.localCount) > 0)) {
+      return { show: true, copy: libraryEmptyCopy("bookmarks-unavailable") };
+    }
+    return { show: true, copy: libraryEmptyCopy(filter === "all" ? "empty" : filter) };
+  }
+
   function libraryEmptyCopy(kind) {
     if (kind === "search") {
       return { title: "No matching items", sub: "Try another search, filter, or tag." };
     }
     if (kind === "videos") {
-      return { title: "No saved videos yet", sub: "Save a video from Watch and it will show up here." };
+      return { title: "No saved videos yet", sub: "Save a video from Watch, or bookmark a video on X, and it will show up here." };
     }
     if (kind === "posts") {
-      return { title: "No saved posts yet", sub: "Save a post from Read and it will show up here." };
+      return { title: "No saved posts yet", sub: "Save a post from Read, or bookmark a post on X, and it will show up here." };
     }
     if (kind === "pinned") {
       return { title: "No pinned images yet", sub: "Pin an image in Mosaic and it will show up here." };
@@ -4333,15 +4416,48 @@
     }
     return {
       title: "Your Library is empty",
-      sub: "Save videos in Watch, save posts in Read, or pin images in Mosaic. They all gather here."
+      sub: "Save videos in Watch, save posts in Read, pin images in Mosaic, or bookmark posts on X. They all gather here."
     };
   }
 
   function libraryOpenAction(item) {
     if (!item) return "none";
     if (item.kind === "pinned") return "mosaic-lightbox";
-    if (item.kind === "post" || (item.kind === "bookmark" && !item.duration)) return "read-detail";
+    if (item.kind === "post") return "read-detail";
+    if (item.kind === "bookmark") return libraryBookmarkIsVideo(item) ? "watch-stage" : "read-detail";
     return "watch-stage";
+  }
+
+  function libraryBookmarkFromSavedItem(video) {
+    const snap = snapshotVideo(video);
+    if (!snap) return null;
+    const handle = String(snap.handle || "").replace(/^@+/, "");
+    const duration = snap.duration || "";
+    return {
+      key: "b:" + snap.id,
+      id: snap.id,
+      kind: "bookmark",
+      source: "x",
+      url: snap.url || ("https://x.com/" + (handle || "i") + "/status/" + snap.id),
+      handle: handle ? "@" + handle : "",
+      name: snap.name || handle,
+      text: snap.caption || "",
+      image: snap.poster || "",
+      avatar: snap.avatar || "",
+      timeText: snap.timeText || "",
+      duration: duration,
+      photos: [],
+      hasVideo: !!duration,
+      local: false,
+      tags: []
+    };
+  }
+
+  function rememberLibraryBookmarkItem(bookmarks, video) {
+    const item = libraryBookmarkFromSavedItem(video);
+    const list = Array.isArray(bookmarks) ? bookmarks.slice() : [];
+    if (!item) return list;
+    return [item].concat(list.filter((row) => row && row.id !== item.id));
   }
 
   function libraryReturnLabel(viewMode) {
@@ -4666,7 +4782,7 @@
       sections: [
         {
           heading: "What's here",
-          text: "Videos you save in Watch, posts you save in Read, images you pin in Mosaic, your local folders, and X Bookmarks with named folders when they are available on your account."
+          text: "Videos you save in Watch, posts you save in Read, images you pin in Mosaic, your local folders, and X Bookmarks. All, Videos, and Posts include matching X Bookmarks, and named folders appear when they are available on your account."
         },
         {
           heading: "Stored on this device",
@@ -5278,6 +5394,8 @@
   let librarySources = emptyLibrarySources();
   let libraryBookmarks = [];
   let libraryBookmarksStatus = "idle";
+  let libraryBookmarksLoad = null;
+  let libraryBookmarksReload = false;
   let libraryRoot = null;
   let libraryBody = null;
   let librarySearchField = null;
@@ -12009,6 +12127,7 @@
     if (refresh.dropId) bookmarkCache.folders.delete(refresh.dropId);
     if (refresh.reload) openBookmarkList("folder", refresh.dropId);
     tell("Saved to " + folder.name + ".");
+    noteLibraryBookmarkSaved(item);
     return true;
   }
 
@@ -12036,6 +12155,8 @@
     if (bookmarksBanner) bookmarksBanner.hidden = true;
     renderBookmarks();
     setSavedNote("Moved saved videos into X folders.");
+    libraryBookmarksStatus = "idle";
+    if (libraryOpen) loadLibraryBookmarks();
   }
 
   function renderSavedBar() {
@@ -12237,8 +12358,11 @@
       libraryBackBtn.title = label;
       libraryBackBtn.setAttribute("aria-label", label);
     }
+    if (librarySignedIn() && (libraryBookmarksStatus === "idle" || libraryBookmarksStatus === "signed-out")) {
+      libraryBookmarksStatus = "loading";
+    }
     renderLibrary(true);
-    if (libraryFilter === "bookmarks") loadLibraryBookmarks();
+    loadLibraryBookmarks();
     ensureXFolders().then(() => {
       if (libraryOpen) renderLibrary(true);
     }).catch(() => {});
@@ -12249,44 +12373,79 @@
   }
 
   async function loadLibraryBookmarks() {
-    if (!librarySignedIn()) {
-      libraryBookmarks = [];
-      libraryBookmarksStatus = "signed-out";
+    if (libraryBookmarksLoad) {
+      libraryBookmarksReload = true;
+      return libraryBookmarksLoad;
+    }
+    libraryBookmarksLoad = (async () => {
+      if (!librarySignedIn()) {
+        libraryBookmarks = [];
+        libraryBookmarksStatus = "signed-out";
+        if (libraryOpen) renderLibrary(true);
+        return;
+      }
+      libraryBookmarksStatus = "loading";
       if (libraryOpen) renderLibrary(true);
-      return;
-    }
-    libraryBookmarksStatus = "loading";
-    if (libraryOpen) renderLibrary(true);
-    const posts = [];
-    const seen = new Set();
-    let cursor = "";
-    let failed = false;
-    try { discoverXFolderOps(); } catch { /* ignore */ }
-    for (let page = 0; page < 8; page++) {
-      let res = null;
-      try { res = await bookmarkRequest("all", "", cursor); } catch { res = null; }
-      const status = res ? res.httpStatus : 0;
-      if (status < 200 || status >= 300) {
-        failed = page === 0;
-        break;
+      const posts = [];
+      const seen = new Set();
+      let cursor = "";
+      let failed = false;
+      try { discoverXFolderOps(); } catch { /* ignore */ }
+      for (let page = 0; page < 8; page++) {
+        let res = null;
+        try { res = await bookmarkRequest("all", "", cursor); } catch { res = null; }
+        const status = res ? res.httpStatus : 0;
+        if (status < 200 || status >= 300) {
+          failed = page === 0;
+          break;
+        }
+        const parsed = libraryBookmarksFromTimeline(res && res.body);
+        for (const post of parsed.posts) {
+          if (!post || seen.has(post.id)) continue;
+          seen.add(post.id);
+          posts.push(post);
+        }
+        const next = parsed.cursor || "";
+        if (!next || next === cursor) break;
+        cursor = next;
       }
-      const parsed = libraryBookmarksFromTimeline(res && res.body);
-      for (const post of parsed.posts) {
-        if (!post || seen.has(post.id)) continue;
-        seen.add(post.id);
-        posts.push(post);
+      libraryBookmarks = posts;
+      libraryBookmarksStatus = failed ? "unavailable" : (posts.length ? "ready" : "empty");
+      if (libraryOpen) renderLibrary(true);
+    })();
+    try {
+      await libraryBookmarksLoad;
+    } finally {
+      libraryBookmarksLoad = null;
+      if (libraryBookmarksReload) {
+        libraryBookmarksReload = false;
+        loadLibraryBookmarks();
       }
-      const next = parsed.cursor || "";
-      if (!next || next === cursor) break;
-      cursor = next;
     }
-    libraryBookmarks = posts;
-    libraryBookmarksStatus = failed ? "unavailable" : (posts.length ? "ready" : "empty");
+  }
+
+  function noteLibraryBookmarkSaved(item) {
+    libraryBookmarks = rememberLibraryBookmarkItem(libraryBookmarks, item);
+    if (libraryBookmarksStatus !== "loading") {
+      libraryBookmarksStatus = libraryBookmarks.length ? "ready" : libraryBookmarksStatus;
+    }
+    if (libraryOpen) {
+      renderLibrary(true);
+      loadLibraryBookmarks();
+    } else {
+      libraryBookmarksStatus = "idle";
+    }
+  }
+
+  function noteLibraryBookmarkRemoved(id) {
+    const clean = String(id || "").trim();
+    if (!clean) return;
+    libraryBookmarks = libraryBookmarks.filter((row) => row && row.id !== clean);
+    if (libraryBookmarksStatus === "ready" && !libraryBookmarks.length) libraryBookmarksStatus = "empty";
     if (libraryOpen) renderLibrary(true);
   }
 
-  function currentLibraryItems() {
-    if (libraryFilter === "bookmarks") return libraryBookmarks.slice();
+  function currentLibraryLocalItems() {
     const folderPlan = libraryLocalFolderFilterPlan(libraryLocalFolder, library.categories);
     libraryLocalFolder = folderPlan.folderId;
     return collectLibraryItems({
@@ -12295,6 +12454,16 @@
       tags: libraryTags,
       sources: librarySources,
       categoryId: folderPlan.active ? folderPlan.folderId : "*"
+    });
+  }
+
+  function currentLibraryItems() {
+    const folderPlan = libraryLocalFolderFilterPlan(libraryLocalFolder, library.categories);
+    return libraryViewItems({
+      filter: libraryFilter,
+      localItems: currentLibraryLocalItems(),
+      bookmarks: libraryBookmarks,
+      localFolderActive: folderPlan.active
     });
   }
 
@@ -12466,15 +12635,20 @@
       class: "xvt-library-card xvt-library-" + item.kind,
       "data-xvt-library-key": item.key
     });
+    const openAction = libraryOpenAction(item);
+    const mediaLabel = openAction === "watch-stage" ? "Play in Watch" : openAction === "mosaic-lightbox" ? "Open image" : "Open in Read";
     const media = el("button", {
       class: "xvt-library-media", type: "button",
-      title: item.kind === "video" ? "Play in Watch" : item.kind === "pinned" ? "Open image" : "Open in Read",
-      "aria-label": item.kind === "video" ? "Play in Watch" : item.kind === "pinned" ? "Open image" : "Open in Read"
+      title: mediaLabel,
+      "aria-label": mediaLabel
     });
     if (item.image) {
       media.append(el("img", { src: item.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }));
     } else {
-      media.append(el("span", { class: "xvt-library-kind", text: item.kind === "video" ? "Video" : item.kind === "pinned" ? "Pinned" : item.kind === "bookmark" ? "Bookmark" : "Post" }));
+      const kindLabel = item.kind === "video" || (item.kind === "bookmark" && libraryBookmarkIsVideo(item))
+        ? "Video"
+        : item.kind === "pinned" ? "Pinned" : item.kind === "bookmark" ? "Bookmark" : "Post";
+      media.append(el("span", { class: "xvt-library-kind", text: kindLabel }));
     }
     media.addEventListener("click", (e) => {
       e.preventDefault();
@@ -12579,18 +12753,24 @@
       sources: librarySources,
       categoryId: folderPlan.active ? folderPlan.folderId : "*"
     });
-    const sourceItems = libraryFilter === "bookmarks" ? libraryBookmarks.slice() : localItems;
-    const visible = filterLibraryItems(sourceItems, {
-      filter: libraryFilter === "bookmarks" ? "bookmarks" : libraryFilter,
-      query: libraryQuery,
-      tag: libraryFilter === "bookmarks" ? "" : libraryTagFilter
-    });
-    const count = libraryLocalCount(collectLibraryItems({
+    const allLocalItems = folderPlan.active ? collectLibraryItems({
       library: library,
       mosaicLibrary: mosaicLibrary,
       tags: libraryTags,
       sources: librarySources
-    }));
+    }) : localItems;
+    const sourceItems = libraryViewItems({
+      filter: libraryFilter,
+      localItems: localItems,
+      bookmarks: libraryBookmarks,
+      localFolderActive: folderPlan.active
+    });
+    const visible = filterLibraryItems(sourceItems, {
+      filter: libraryFilter,
+      query: libraryQuery,
+      tag: libraryFilter === "bookmarks" ? "" : libraryTagFilter
+    });
+    const count = libraryUnifiedCount(allLocalItems, libraryBookmarks);
     const countEl = libraryRoot.querySelector(".xvt-library-count");
     if (countEl) countEl.textContent = count === 1 ? "1 item" : count + " items";
     const chips = libraryRoot.querySelector(".xvt-library-filters");
@@ -12629,38 +12809,32 @@
     libraryBody.dataset.sig = sig;
     libraryBody.replaceChildren();
 
-    if (libraryFilter === "bookmarks") {
-      const plan = libraryBookmarkAccessPlan({
-        signedIn: librarySignedIn(),
-        loading: libraryBookmarksStatus === "loading",
-        unavailable: libraryBookmarksStatus === "unavailable",
-        count: libraryBookmarks.length
-      });
-      if (plan.status !== "ready") {
-        const empty = el("div", { class: "xvt-library-empty" }, [
-          el("div", { class: "xvt-library-empty-title", text: plan.copy.title }),
-          el("div", { class: "xvt-library-empty-sub", text: plan.copy.sub })
-        ]);
-        if (plan.copy.href) {
-          const link = el("a", {
-            class: "xvt-library-open", href: plan.copy.href, target: "_blank", rel: "noopener noreferrer",
-            text: plan.copy.action || "Open on X"
-          });
-          bindOpenOnXLink(link, plan.copy.href);
-          empty.append(link);
-        }
-        libraryBody.append(empty);
-        return;
-      }
-    }
-
     if (!visible.length) {
-      const kind = libraryQuery || libraryTagFilter ? "search" : (libraryLocalFolder && libraryFilter !== "bookmarks" ? "folder" : (libraryFilter === "all" ? "empty" : libraryFilter));
-      const copy = libraryEmptyCopy(kind === "bookmarks" ? "bookmarks-empty" : kind);
-      libraryBody.append(el("div", { class: "xvt-library-empty" }, [
+      const plan = libraryViewEmptyPlan({
+        filter: libraryFilter,
+        visibleCount: visible.length,
+        query: libraryQuery,
+        tag: libraryFilter === "bookmarks" ? "" : libraryTagFilter,
+        localFolderActive: folderPlan.active,
+        bookmarksStatus: libraryBookmarksStatus,
+        signedIn: librarySignedIn(),
+        bookmarkCount: libraryBookmarks.length,
+        localCount: localItems.length
+      });
+      const copy = plan.copy || libraryEmptyCopy("empty");
+      const empty = el("div", { class: "xvt-library-empty" }, [
         el("div", { class: "xvt-library-empty-title", text: copy.title }),
         el("div", { class: "xvt-library-empty-sub", text: copy.sub })
-      ]));
+      ]);
+      if (copy.href) {
+        const link = el("a", {
+          class: "xvt-library-open", href: copy.href, target: "_blank", rel: "noopener noreferrer",
+          text: copy.action || "Open on X"
+        });
+        bindOpenOnXLink(link, copy.href);
+        empty.append(link);
+      }
+      libraryBody.append(empty);
       return;
     }
     const gridEl = el("div", { class: "xvt-library-grid" });
@@ -12783,8 +12957,11 @@
       });
       btn.addEventListener("click", () => {
         libraryFilter = pair[0];
-        if (libraryFilter === "bookmarks") loadLibraryBookmarks();
-        else renderLibrary(true);
+        if (libraryFilterNeedsBookmarks(libraryFilter) && (libraryBookmarksStatus === "idle" || libraryBookmarksStatus === "signed-out" || libraryBookmarksStatus === "unavailable")) {
+          loadLibraryBookmarks();
+        } else {
+          renderLibrary(true);
+        }
       });
       filters.append(btn);
     }
@@ -13316,6 +13493,7 @@
     }
     removedBookmarkIds.add(id);
     dropCachedBookmark(id);
+    noteLibraryBookmarkRemoved(id);
     syncCardActions();
     if (mode === "theater") syncWatchActions();
     return true;
@@ -13347,6 +13525,7 @@
       }
       removedBookmarkIds.delete(id);
       addedBookmarkIds.add(id);
+      noteLibraryBookmarkSaved(item);
       syncCardActions();
       if (mode === "theater") syncWatchActions();
       await showFolderOffer(anchor, item);
