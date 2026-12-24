@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, fullscreenPauseGuardPlan, exitFullscreenClickPlan };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, fullscreenPauseGuardPlan, exitFullscreenClickPlan, canonicalWatchPostUrl, watchShareButtonLabel };"
   )();
 }
 
@@ -482,4 +482,35 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.equal(policy.exitFullscreenClickPlan({ inFullscreen: false, hitExitControl: true }).exit, false);
   assert.match(content, /leaveFullscreenFromClick\s*\(/);
   assert.match(content, /exitFullscreen\s*\|\|\s*document\.webkitExitFullscreen/);
+});
+
+test("Watch Stage Copy link uses the canonical X post URL and a Copied label", () => {
+  assert.equal(
+    policy.canonicalWatchPostUrl({ url: "https://x.com/ada/status/111?xvt=theater" }),
+    "https://x.com/ada/status/111"
+  );
+  assert.equal(
+    policy.canonicalWatchPostUrl({ url: "https://twitter.com/ada/status/111#frag" }),
+    "https://x.com/ada/status/111"
+  );
+  assert.equal(
+    policy.canonicalWatchPostUrl({ handle: "@grace", id: "222" }),
+    "https://x.com/grace/status/222"
+  );
+  assert.equal(policy.canonicalWatchPostUrl({ id: "333" }), "https://x.com/i/status/333");
+  assert.equal(policy.canonicalWatchPostUrl({}), "");
+  assert.equal(policy.watchShareButtonLabel(false), "Copy link");
+  assert.equal(policy.watchShareButtonLabel(true), "Copied");
+  assert.match(content, /id: "xvt-watch-share"/);
+  assert.match(content, /text: "Copy link"/);
+  assert.match(content, /watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn/);
+  assert.match(fnBody(content, "copyWatchPostLink"), /navigator\.clipboard\.writeText/);
+  assert.match(fnBody(content, "copyWatchPostLink"), /copyTextFallback/);
+  assert.match(fnBody(content, "copyWatchPostLink"), /canonicalWatchPostUrl|currentWatchShareUrl/);
+  assert.match(fnBody(content, "flashWatchShareCopied"), /Copied|watchShareButtonLabel/);
+  assert.match(fnBody(content, "syncWatchMetaFullscreen"), /xvt-in-fullscreen/);
+  assert.match(css, /#xvt-watch-share/);
+  assert.match(css, /#xvt-watch-meta\.xvt-in-fullscreen/);
+  const ui = content.slice(content.indexOf("watchShareBtn = el"), content.indexOf("watchShareBtn = el") + 700);
+  assert.doesNotMatch(ui, /YouTube|Pinterest|TikTok|Reddit/i);
 });

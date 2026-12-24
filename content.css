@@ -690,7 +690,29 @@ html.xvt-theater body { padding-top: 0 !important; }
 .xvt-watch-save.xvt-on { background: #f1f1f1; color: #0f0f0f; }
 .xvt-watch-bookmark.xvt-on,
 .xvt-watch-bookmark.xvt-on svg { color: #1d9bf0; fill: #1d9bf0; }
+.xvt-watch-share.xvt-copied { background: #f1f1f1; color: #0f0f0f; }
 .xvt-watch-action.xvt-unavailable { opacity: 0.55; }
+#xvt-watch-meta.xvt-in-fullscreen,
+html.xvt-theater [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen,
+html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: auto !important;
+  bottom: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  max-height: none !important;
+  min-height: 64px;
+  z-index: 2147483646 !important;
+  padding: 10px 16px;
+  background: rgba(15, 15, 15, 0.92);
+  pointer-events: auto;
+  display: flex !important;
+  align-items: center !important;
+}
+#xvt-watch-meta.xvt-in-fullscreen * { pointer-events: auto; }
+#xvt-watch-share .xvt-watch-action-label { display: inline; }
 .xvt-watch-action[hidden] { display: none !important; }
 @media (max-width: 720px) {
   .xvt-watch-action-label { display: none; }
@@ -766,6 +788,14 @@ html.xvt-theater-active [data-xvt-stage-inner="1"] {
   margin: 0 !important;
   aspect-ratio: auto !important;
   inset: 0 !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen,
+html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen {
+  inset: auto 0 0 0 !important;
+  top: auto !important;
+  height: auto !important;
+  max-height: none !important;
+  padding: 10px 16px !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"] video,
 html.xvt-theater-active [data-xvt-stage-player="1"] video {
@@ -1714,7 +1744,7 @@ button.xvt-text-link { display: inline; }
 }
 
 @media (max-width: 599px) {
-  :root { --xvt-stage-bottom: 168px; }
+  :root { --xvt-stage-bottom: 196px; }
   .xvt-pinned-bar > .xvt-pinned-label { display: none; }
   .xvt-pin-add-long { display: none; }
   .xvt-pin-add-short { display: inline; }

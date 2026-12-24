@@ -18,7 +18,7 @@ function loadLibraryMode() {
   assert.ok(start !== -1 && end > start, "library mode policy block missing");
   const body = content.slice(featuresStart + "/* XVT_FEATURES_START */".length, featuresEnd);
   return new Function(
-    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, libraryLocalFolders, libraryXBookmarkFolders, libraryFolderSections, libraryXFolderOpenPlan, libraryLocalFolderFilterPlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
+    body + "\nreturn { emptyLibrary, createCategory, toggleVideoInCategory, emptyMosaicLibrary, createMosaicCollection, pinMosaicItem, mosaicCardsFromPost, collectLibraryItems, filterLibraryItems, libraryLocalCount, addLibraryTag, removeLibraryTag, tagsForLibraryItem, allLibraryTagNames, setLibrarySource, exportMorphxLibrary, importMorphxLibrary, libraryExportFilename, libraryBookmarksFromTimeline, libraryBookmarkAccessPlan, libraryOpenAction, libraryReturnLabel, libraryEmptyCopy, libraryHelpCopy, libraryHelpTogglePlan, libraryStoragePlan, libraryLocalFolders, libraryXBookmarkFolders, libraryFolderSections, libraryXFolderOpenPlan, libraryLocalFolderFilterPlan, libraryFolderRenderSig, libraryFolderRenderPlan, LIBRARY_TAGS_STORE, LIBRARY_SOURCES_STORE };"
   )();
 }
 
@@ -280,6 +280,36 @@ test("Library shows local folders and X Bookmark folders without cluttering unsi
   assert.match(mobile, /\.xvt-library-folder/);
   const folderUi = content.slice(content.indexOf("function renderLibraryFolders"), content.indexOf("function unsaveLibraryItem"));
   assert.doesNotMatch(folderUi, /YouTube|Pinterest|TikTok|Reddit/i);
+});
+
+test("Library folder buttons stay put when the folder list and active state are unchanged", () => {
+  const state = {
+    categories: savedLibrary().categories,
+    signedIn: true,
+    folderMode: true,
+    folders: [{ id: "10", name: "AIFilm", color: "#f91880" }],
+    activeLocal: "films"
+  };
+  const first = api.libraryFolderRenderSig(state);
+  const again = api.libraryFolderRenderSig({
+    categories: savedLibrary().categories,
+    signedIn: true,
+    folderMode: true,
+    folders: [{ id: "10", name: "AIFilm", color: "#f91880" }],
+    activeLocal: "films"
+  });
+  assert.equal(first, again);
+  assert.equal(api.libraryFolderRenderPlan(first, again).rebuild, false);
+  assert.equal(api.libraryFolderRenderPlan("", first).rebuild, true);
+  assert.equal(api.libraryFolderRenderPlan(first, api.libraryFolderRenderSig({ ...state, activeLocal: "" })).rebuild, true);
+  assert.equal(api.libraryFolderRenderPlan(first, api.libraryFolderRenderSig({
+    ...state,
+    folders: [{ id: "10", name: "AIFilm", color: "#f91880" }, { id: "11", name: "Health" }]
+  })).rebuild, true);
+  const render = content.slice(content.indexOf("function renderLibraryFolders"), content.indexOf("function unsaveLibraryItem"));
+  assert.match(render, /libraryFolderRenderSig/);
+  assert.match(render, /libraryFolderRenderPlan/);
+  assert.match(render, /if \(!libraryFolderRenderPlan\(libraryFolders\.dataset\.sig, sig\)\.rebuild\) return;/);
 });
 
 test("Library lives in the pulldown menu and keeps Watch, Read, and Mosaic uncluttered", () => {

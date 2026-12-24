@@ -643,7 +643,7 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(content, /placeFloatingMenu\(/);
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
   assert.match(css, /\.xvt-menu-sheet/);
-  assert.match(css, /--xvt-stage-bottom: 168px/);
+  assert.match(css, /--xvt-stage-bottom: 196px/);
   assert.match(css, /\.xvt-search-row/);
   assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
   assert.match(content, /xvt-bookmarks-folders/);
@@ -1104,7 +1104,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.8.8");
+  assert.equal(manifest.version, "1.8.9");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);
   assert.match(content, /text: "Download zip"/);

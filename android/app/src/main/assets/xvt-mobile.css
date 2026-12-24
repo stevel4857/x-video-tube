@@ -397,7 +397,7 @@ html.xvt-theater #xvt-theater-bar {
 }
 
 @media (max-width: 599px) {
-  :root { --xvt-stage-bottom: 168px; }
+  :root { --xvt-stage-bottom: 196px; }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
     overflow: hidden;
@@ -410,6 +410,9 @@ html.xvt-theater #xvt-theater-bar {
    would make Remove bookmark look like the bookmark button. */
 #xvt-watch-remove .xvt-watch-action-label { display: inline; }
 #xvt-watch-remove { padding: 8px 12px; }
+#xvt-watch-share .xvt-watch-action-label { display: inline; }
+#xvt-watch-share { padding: 8px 12px; }
+#xvt-watch-meta.xvt-in-fullscreen { min-height: 64px; }
 .xvt-watch-actions { min-width: 0; }
 .xvt-studio-tab,
 .xvt-studio-page-btn,

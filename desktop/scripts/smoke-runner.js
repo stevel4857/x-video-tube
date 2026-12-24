@@ -152,6 +152,7 @@ async function runSmoke(win) {
       commentsButtons: document.querySelectorAll(".xvt-comments-btn").length,
       watchCommentsPopup: !!document.getElementById("xvt-watch-comments-popup"),
       watchCommentsBtn: !!document.getElementById("xvt-watch-comments"),
+      watchShareBtn: !!document.getElementById("xvt-watch-share"),
       autoplay: text(".xvt-autoplay-btn"),
       theater: !!document.getElementById("xvt-theater-bar"),
       upNext: !!document.getElementById("xvt-upnext")
@@ -163,6 +164,7 @@ async function runSmoke(win) {
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
   assert(shell.commentsButtons === 1, "one top-bar Comments button");
   assert(!shell.watchCommentsPopup && !shell.watchCommentsBtn, "duplicate Watch comments popup is gone");
+  assert(shell.watchShareBtn, "Watch Stage Copy link button");
   assert(shell.autoplay === "Autoplay: ON", "autoplay default, got " + shell.autoplay);
 
   await openHelpFromMenu(wc);
@@ -189,6 +191,11 @@ async function runSmoke(win) {
 
   await wc.executeJavaScript(`document.querySelector(".xvt-card").click()`);
   await waitFor(() => wc.executeJavaScript(`document.documentElement.classList.contains("xvt-theater") && document.getElementById("xvt-theater-bar").classList.contains("xvt-visible") && !!document.querySelector("[data-xvt-stage-player]")`), 8000, "watch stage");
+  await waitFor(() => wc.executeJavaScript(`!!document.getElementById("xvt-watch-share")`), 4000, "copy link button");
+  await wc.executeJavaScript(`document.getElementById("xvt-watch-share").click()`);
+  await waitFor(() => wc.executeJavaScript(`(document.querySelector("#xvt-watch-share .xvt-watch-action-label") || {}).textContent === "Copied"`), 4000, "copy link confirmation");
+  const copied = await wc.executeJavaScript(`navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : ""`);
+  if (copied) assert(copied === "https://x.com/ada/status/111", "copied canonical post url, got " + copied);
 
   await wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").textContent === "Autoplay: OFF"`), 4000, "autoplay off");
@@ -213,6 +220,19 @@ async function runSmoke(win) {
     const folders = [...lib.querySelectorAll(".xvt-library-folder")].map((n) => n.textContent);
     return titles.includes("X Bookmarks") && folders.includes("All Bookmarks");
   })()`), 8000, "library folders");
+  const folderNode = await wc.executeJavaScript(`(() => {
+    const btn = document.querySelector(".xvt-library-folder");
+    if (!btn) return false;
+    btn.dataset.xvtSmokeId = "keep";
+    return true;
+  })()`);
+  assert(folderNode, "library folder button");
+  await delay(1600);
+  const folderStable = await wc.executeJavaScript(`(() => {
+    const btn = document.querySelector(".xvt-library-folder");
+    return !!(btn && btn.dataset.xvtSmokeId === "keep" && btn.isConnected);
+  })()`);
+  assert(folderStable, "library folder buttons stayed in place");
   await wc.executeJavaScript(`document.querySelector(".xvt-library-back").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-library").hidden === true`), 4000, "library close");
 
