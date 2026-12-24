@@ -1,12 +1,12 @@
-# X Video Tube
+# MorphX: Watch, Read & Mosaic Views for X
 
-![X Video Tube video grid](screenshots/x-video-tube-grid.jpg)
+![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.11**
+Current version: **1.8.12**
 
-A small, free Manifest V3 browser extension for **Chrome** and **Edge** that turns [x.com](https://x.com) into a YouTube-style, **video-only** viewer with a one-click toggle.
+Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.
 
-MorphX is the future brand name. The website is [usemorphx.com](https://usemorphx.com). It is not live yet.
+MorphX is a free Manifest V3 browser extension for **Chrome**, **Edge**, and **Firefox**. Switch between focused modes in one click, or toggle back to regular x.com anytime. The website is [usemorphx.com](https://usemorphx.com).
 
 No build step, no API keys, no tracking, no cost. Plain JavaScript and CSS.
 
@@ -14,17 +14,17 @@ The same files also run as a desktop app and as an Android app. See [Desktop App
 
 ## Downloads
 
-Chrome and Edge use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.11. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
+Chrome, Edge, and Firefox use the extension. Desktop and Android are separate releases, built from the same `main` branch as extension 1.8.12. The menu shows the version. Library is in the menu and gathers saved videos, saved posts, Mosaic pins, local folders, and X Bookmark folders on this device.
 
-- **Chrome and Edge**: extension version **1.8.11**. Unzip `x-video-tube-chrome-edge-1.8.11.zip` from the [v1.8.11 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.11-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
-- **Firefox**: `x-video-tube-firefox-1.8.11.xpi` on that same desktop release. It is the Firefox package of 1.8.11.
-- **Windows installer**: [X-Video-Tube-Setup-1.8.11.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.11-desktop/X-Video-Tube-Setup-1.8.11.exe) on the [v1.8.11 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.11-desktop).
-- **Windows portable**: [X-Video-Tube-1.8.11-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.11-desktop/X-Video-Tube-1.8.11-portable.exe) on that same release.
-- **macOS**: [X-Video-Tube-1.8.11.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.11-desktop/X-Video-Tube-1.8.11.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
-- **Linux**: [X-Video-Tube-1.8.11.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.11-desktop/X-Video-Tube-1.8.11.AppImage) on that same release.
-- **Android**: [X-Video-Tube-1.8.11.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.11-android/X-Video-Tube-1.8.11.apk) on the [v1.8.11 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.11-android).
+- **Chrome and Edge**: extension version **1.8.12**. Unzip `x-video-tube-chrome-edge-1.8.12.zip` from the [v1.8.12 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.12-desktop) and load the folder that contains `manifest.json` with **Load unpacked**. Steps are in [Install](#install-load-unpacked).
+- **Firefox**: `x-video-tube-firefox-1.8.12.xpi` on that same desktop release. It is the Firefox package of 1.8.12.
+- **Windows installer**: [X-Video-Tube-Setup-1.8.12.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.12-desktop/X-Video-Tube-Setup-1.8.12.exe) on the [v1.8.12 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.12-desktop).
+- **Windows portable**: [X-Video-Tube-1.8.12-portable.exe](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.12-desktop/X-Video-Tube-1.8.12-portable.exe) on that same release.
+- **macOS**: [X-Video-Tube-1.8.12.dmg](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.12-desktop/X-Video-Tube-1.8.12.dmg) (universal, Apple silicon and Intel) on that same release. The build is unsigned. If macOS blocks it, right-click the app and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
+- **Linux**: [X-Video-Tube-1.8.12.AppImage](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.12-desktop/X-Video-Tube-1.8.12.AppImage) on that same release.
+- **Android**: [X-Video-Tube-1.8.12.apk](https://github.com/stevel4857/x-video-tube/releases/download/v1.8.12-android/X-Video-Tube-1.8.12.apk) on the [v1.8.12 Android release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.12-android).
 
-The project website is [usemorphx.com](https://usemorphx.com) (MorphX). It is not live yet.
+The project website is [usemorphx.com](https://usemorphx.com) (MorphX).
 
 ## Desktop App
 
@@ -32,11 +32,11 @@ X Video Tube can run as a native window for Windows, Linux, and macOS. It loads 
 
 ### Download
 
-Installers for 1.8.11 are on the [v1.8.11 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.11-desktop):
+Installers for 1.8.12 are on the [v1.8.12 desktop release](https://github.com/stevel4857/x-video-tube/releases/tag/v1.8.12-desktop):
 
-- Windows: `X-Video-Tube-Setup-1.8.11.exe` and `X-Video-Tube-1.8.11-portable.exe`
-- Linux: `X-Video-Tube-1.8.11.AppImage`
-- macOS: `X-Video-Tube-1.8.11.dmg` (universal)
+- Windows: `X-Video-Tube-Setup-1.8.12.exe` and `X-Video-Tube-1.8.12-portable.exe`
+- Linux: `X-Video-Tube-1.8.12.AppImage`
+- macOS: `X-Video-Tube-1.8.12.dmg` (universal)
 
 These builds are unsigned. On Windows, SmartScreen may say Windows protected your PC. Choose **More info -> Run anyway**. On macOS, if the app is blocked, right-click it and choose Open. If it is still blocked, open System Settings, Privacy and Security, and choose Open Anyway.
 
@@ -75,12 +75,12 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 
 - **Share Channel link (v1.3.2):** Click **Share Channel** to copy a direct link to your own video channel (or whichever creator's channel you're browsing) to send to anyone.
 - **My Channel button (v1.3.1):** One-click **My Channel** button in the top bar automatically detects your logged-in X handle and shows all of your own posted videos.
-- **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a YouTube-style video-only channel showing all their X videos.
+- **Clickable creator channels (v1.3):** Click any creator's name or avatar on a video card (or in the Watch bar) to open a video-only channel showing all their X videos.
 
 - **Watch, Read, and Mosaic** – a switch in the top bar moves between **Watch** (the video grid), **Read** (a centered article list of posts, threads, and long-form notes), and **Mosaic** (a masonry wall of photo posts already loaded by X). Photos and video stay tucked behind a Show pill in Read until you tap it. Click a Read post or **View replies** to open it with comments in the app, then **Back to Read** to return to the list. Read shows the full text of long posts, including line breaks, and keeps links on one line. In Mosaic, click an image to read that post in the app, use the magnifying glass to view it full size, or **Pin to Mosaic** to save it in a local collection. **Back to Mosaic** returns to the same Live or Pinned wall. Live and Pinned switch between the feed wall and those collections. The choice lasts for the session and starts on Watch. **Back to Normal X** still leaves the overlay.
 - **Video Mode toggle** – one click (floating "Video Tube" button, the grid's "Back to Normal X" button, or the toolbar popup) switches between the video grid and normal X. Your choice is saved in `chrome.storage.local`. Video Mode is on by default.
 - **Keyboard shortcut** – `Alt+V` toggles Video Mode on X. `Esc` leaves Theater view.
-- **YouTube-style grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.
+- **Watch video grid overlay** – a dark, responsive 3–4 column grid of video cards showing the thumbnail, duration badge, creator avatar, name, @handle, caption and timestamp.
 - **Doesn't break X's virtualized timeline** – X's own timeline keeps rendering and loading underneath the overlay. The extension only reads post details; it never moves, clones or re-parents X's React-managed DOM nodes and never hides timeline cells.
 - **Video-only filtering** – collects posts containing X's video player (`videoPlayer`, `videoComponent`, `<video>`, or a video preview interstitial) and skips promoted/ad posts.
 - **Theater view** – clicking a card plays that post with X's **own native player** (v1.2 makes this a full-window watch stage, see below). X's left and right sidebars are hidden, the column width cap is lifted, and the video starts playing automatically when the browser allows it. A **⛶ Fullscreen** button in the Theater bar plays it fullscreen. If X has already recycled the post out of the page, the extension opens the post's permalink in Theater view instead. No embedded iframes, so playback works exactly as on X.
@@ -89,14 +89,14 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 
 ### New in v1.2
 
-- **Full-window YouTube-style watch stage** – clicking a video card opens a dark watch stage that covers all of X. X's own player is placed fixed between a top bar (← Back to Video Grid, creator badge, ⛶ Fullscreen, Open on X) and a bottom info bar showing the caption, creator avatar, name, @handle and time, like YouTube's watch page. The extension neutralizes the transforms and clipping that X's virtualized timeline puts on the post's wrappers, so the player can fill the window. No X nodes are moved or re-parented, and everything is restored when you go back to the grid.
+- **Full-window Watch stage** – clicking a video card opens a dark watch stage that covers all of X. X's own player is placed fixed between a top bar (← Back to Video Grid, creator badge, ⛶ Fullscreen, Open on X) and a bottom info bar showing the caption, creator avatar, name, @handle and time. The extension neutralizes the transforms and clipping that X's virtualized timeline puts on the post's wrappers, so the player can fill the window. No X nodes are moved or re-parented, and everything is restored when you go back to the grid.
 - **Sound on automatically** – the click on the card unmutes the video (including X's own Unmute button, so X's player state matches) and starts playback with sound, then re-checks at 250 ms and 700 ms in case X re-mutes it. If the browser blocks sound, for example when a recycled video opens on its own post page, the video starts muted and a **🔊 Click for Sound** button appears over the player.
 
 ### New in v1.1
 
 - **Auto-fill on load** – when Video Mode opens (on page load or after switching feeds), if fewer than 16 videos have been collected, the extension gently scrolls X's feed underneath (about 2,200 px every 750 ms, at most 12 steps, stopping after 3 steps with no new videos) until the grid has 16 videos. A small status pill shows progress, e.g. `Loading videos... (9/16)`, with a **Stop** button. Auto-fill also stops when you click a video or turn Video Mode off.
 - **Smarter Load More** – **Load More Videos** (or reaching the bottom of the grid) keeps scrolling gently until it finds at least 8 new videos (at most 10 steps, stopping after 3 empty steps), showing `Loading more... (+3)` and a **Stop** option.
-- **Topic chips** – a scrollable YouTube-style chip row with one-click video-only feeds: Trending, AI & Tech, Film & VFX, Music, Space & Science, Funny, and Documentary. The chip for the feed you're on is highlighted.
+- **Topic chips** – a scrollable chip row with one-click video-only feeds: Trending, AI & Tech, Film & VFX, Music, Space & Science, Funny, and Documentary. The chip for the feed you're on is highlighted.
 - **Featured row** – once at least 2 videos are collected, a large 2-column row at the top shows **MOST POPULAR** (most views, or likes if views aren't shown) and **MOST RECENT** (newest post time). Those two aren't repeated in the grid below.
 - **Bigger Theater player** – see "Full-window Theater view" above, plus the Fullscreen button and auto-play.
 

@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "X Video Tube",
-  "version": "1.8.11",
+  "name": "MorphX: Watch, Read & Mosaic Views for X",
+  "version": "1.8.12",
   "homepage_url": "https://usemorphx.com",
-  "description": "Turns x.com into a YouTube-style, video-only viewer with a one-click toggle.",
+  "description": "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

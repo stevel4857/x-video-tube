@@ -1,8 +1,8 @@
-# Privacy Policy for X Video Tube
+# Privacy Policy for MorphX
 
-_Last updated: December 13, 2026_
+_Last updated: December 24, 2026_
 
-X Video Tube is a browser extension that turns x.com (and twitter.com) into a YouTube-style, video-only viewer.
+MorphX is a free, open-source browser extension that gives x.com (and twitter.com) a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall).
 
 ## Summary
 

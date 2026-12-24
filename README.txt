@@ -1,10 +1,11 @@
-X VIDEO TUBE (version 1.2)
-==========================
+MORPHX (version 1.8.12)
+=======================
 
 What it is
 ----------
-X Video Tube turns x.com into a YouTube-style, video-only viewer.
-When Video Mode is on, you see a clean dark grid of video thumbnails
+Give x.com a whole new look with Watch (video grid), Read (clean
+threads), and Mosaic (photo wall). Free, open source.
+When Watch is on, you see a clean dark grid of video thumbnails
 instead of the normal X timeline. Click any video to watch it in a
 big "Theater" view that uses X's own video player, so playback works
 exactly as it does on X. Nothing is uploaded anywhere, there are no
@@ -62,7 +63,7 @@ HOW TO USE IT
 - When the grid opens, it fills itself automatically until it has about
   16 videos. A small "Loading videos... (9/16)" label shows progress,
   with a "Stop" button if you want it to stop.
-- Click a video card to watch it, YouTube-style. The video opens on a
+- Click a video card to watch it in Watch. The video opens on a
   dark full-window stage that covers X, with sound on automatically.
   A top bar has "Back to Video Grid", "Fullscreen" and "Open on X".
   A bottom bar shows the caption, the creator's picture, name and @handle.

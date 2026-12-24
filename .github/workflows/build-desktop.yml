@@ -87,10 +87,11 @@ jobs:
           version="$(node -p "require('./manifest.json').version")"
           chrome="x-video-tube-chrome-edge-${version}.zip"
           firefox="x-video-tube-firefox-${version}.zip"
+          firefox_xpi="x-video-tube-firefox-${version}.xpi"
           test -f "$chrome"
           test -f "$firefox"
-          cp "$chrome" "$firefox" artifacts/
-          cp "$firefox" "artifacts/x-video-tube-firefox-${version}.xpi"
+          test -f "$firefox_xpi"
+          cp "$chrome" "$firefox" "$firefox_xpi" artifacts/
           {
             echo "X Video Tube ${version}"
             echo

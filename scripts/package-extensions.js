@@ -1,5 +1,8 @@
 // Build the Chrome/Edge and Firefox extension packages from the shared source.
-// Outputs chrome-edge/ and firefox/ plus the two zip files. Does not publish.
+// Outputs chrome-edge/ and firefox/ plus the zip files and the Firefox .xpi.
+// Chrome/Edge and Firefox manifests inherit name, description, and version
+// from the repo-root manifest.json. Firefox keeps gecko id
+// x-video-tube@usemorphx.com. Does not publish.
 
 const { execFileSync } = require("child_process");
 const fs = require("fs");
@@ -81,5 +84,9 @@ const firefoxDir = writePackage("firefox", firefoxManifest);
 const version = chromeManifest.version;
 const chromeZip = zipPackage(chromeDir, "x-video-tube-chrome-edge-" + version + ".zip");
 const firefoxZip = zipPackage(firefoxDir, "x-video-tube-firefox-" + version + ".zip");
+const firefoxXpi = path.join(root, "x-video-tube-firefox-" + version + ".xpi");
+fs.rmSync(firefoxXpi, { force: true });
+fs.copyFileSync(firefoxZip, firefoxXpi);
 console.log(chromeZip);
 console.log(firefoxZip);
+console.log(firefoxXpi);

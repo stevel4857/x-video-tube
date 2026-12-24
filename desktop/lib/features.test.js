@@ -206,7 +206,8 @@ test("the extension UI wires the home logo, like button, saved categories, and b
   assert.doesNotMatch(content, /xvt-logo-badge/);
   assert.doesNotMatch(css, /xvt-logo-badge/);
   assert.match(fs.readFileSync(path.join(root, "popup.html"), "utf8"), /aria-label="X Video Tube">Video Tube</);
-  assert.match(fs.readFileSync(path.join(root, "manifest.json"), "utf8"), /"name": "X Video Tube"/);
+  assert.match(fs.readFileSync(path.join(root, "manifest.json"), "utf8"), /"name": "MorphX: Watch, Read & Mosaic Views for X"/);
+  assert.match(fs.readFileSync(path.join(root, "manifest.json"), "utf8"), /"description": "Give x.com a whole new look with Watch \(video grid\), Read \(clean threads\), and Mosaic \(photo wall\)\. Free, open source\."/);
   assert.match(content, /function goHome\(/);
   assert.match(content, /function homeLogo\(/);
   assert.match(content, /id: "xvt-watch-like"/);

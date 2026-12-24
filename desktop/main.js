@@ -178,7 +178,7 @@ async function start() {
     version: app.getVersion(),
     copyright: "MIT © 2026 Steve Luiting",
     website: GITHUB_URL,
-    credits: "Turns x.com into a YouTube-style, video-only viewer. Runs locally. No analytics."
+    credits: "Give x.com a whole new look with Watch, Read, and Mosaic. Runs locally. No analytics."
   });
 
   useChromeUserAgent(session.defaultSession);

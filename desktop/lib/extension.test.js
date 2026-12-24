@@ -10,7 +10,9 @@ test("load attempts keep content scripts and do not mutate the original manifest
   const attempts = manifestsToTry(original);
 
   assert.equal(attempts[0].name, "manifest");
-  assert.equal(attempts[0].manifest.version, "1.8.11");
+  assert.equal(attempts[0].manifest.version, "1.8.12");
+  assert.equal(attempts[0].manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
+  assert.equal(attempts[0].manifest.description, "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.");
   assert.equal(attempts[0].manifest.manifest_version, 3);
   assert.deepEqual(attempts[0].manifest.content_scripts[0].js, ["app-cover.js"]);
   assert.equal(attempts[0].manifest.content_scripts[0].run_at, "document_start");
@@ -63,7 +65,7 @@ test("the shell copy drops content scripts and leaves the repo manifest alone", 
   assert.deepEqual(shell.content_scripts[0].js, ["app-cover.js"]);
   assert.equal(shell.content_scripts[0].run_at, "document_start");
   assert.equal(shell.content_scripts[0].css, undefined);
-  assert.equal(shell.version, "1.8.11");
+  assert.equal(shell.version, "1.8.12");
   assert.deepEqual(original.content_scripts[0].js, ["app-cover.js"]);
   assert.deepEqual(original.content_scripts[1].js, ["content.js"]);
   assert.equal(JSON.stringify(original), snapshot);
