@@ -2075,12 +2075,7 @@
   }
 
   function tweetTextOf(tweet) {
-    const legacy = tweet && tweet.legacy || {};
-    const details = tweet && tweet.details || {};
-    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
-    return String(
-      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || ""
-    ).replace(/\s+/g, " ").trim();
+    return tweetFullText(tweet).replace(/\s+/g, " ").trim();
   }
 
   function tweetLikesOf(tweet) {
@@ -2921,6 +2916,25 @@
     return { kind: "text", text: shown || raw };
   }
 
+  function trimLinkedUrl(raw) {
+    const src = String(raw || "");
+    const closers = { ")": "(", "]": "[", "}": "{" };
+    const openers = { "(": ")", "[": "]", "{": "}" };
+    const stack = [];
+    let end = 0;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src.charAt(i);
+      if (ch === "—" || ch === "–") break;
+      if (openers[ch]) stack.push(ch);
+      else if (closers[ch]) {
+        if (stack.length && stack[stack.length - 1] === closers[ch]) stack.pop();
+        else break;
+      }
+      end = i + 1;
+    }
+    return src.slice(0, end).replace(/[.,;:!?]+$/g, "");
+  }
+
   function linkifyPlain(text) {
     const src = String(text || "");
     const re = /https?:\/\/[^\s]+|[@#][A-Za-z0-9_]{1,50}/g;
@@ -2929,16 +2943,17 @@
     let match;
     while ((match = re.exec(src))) {
       if (match.index > last) parts.push({ kind: "text", text: src.slice(last, match.index) });
-      const token = match[0].replace(/[),.;!?]+$/, "");
-      const trail = match[0].slice(token.length);
-      if (/^https?:\/\//i.test(token)) parts.push({ kind: "url", url: token, text: token });
+      const raw = match[0];
+      const token = /^https?:\/\//i.test(raw) ? trimLinkedUrl(raw) : raw.replace(/[),.;!?]+$/, "");
+      const trail = raw.slice(token.length);
+      if (/^https?:\/\/\S+/i.test(token)) parts.push({ kind: "url", url: token, text: token });
       else if (token.charAt(0) === "@" && token.length > 1 && token.length <= 16) {
         parts.push({ kind: "mention", handle: token.slice(1), text: token });
       } else if (token.charAt(0) === "#" && token.length > 1) {
         parts.push({ kind: "hashtag", tag: token.slice(1), text: token });
-      } else parts.push({ kind: "text", text: match[0] });
-      if (trail && token !== match[0]) parts.push({ kind: "text", text: trail });
-      last = match.index + match[0].length;
+      } else parts.push({ kind: "text", text: raw });
+      if (trail && token !== raw) parts.push({ kind: "text", text: trail });
+      last = match.index + raw.length;
     }
     if (last < src.length) parts.push({ kind: "text", text: src.slice(last) });
     return parts;
@@ -3105,10 +3120,162 @@
     return String(text == null ? "" : text)
       .replace(/\r\n/g, "\n")
       .replace(/\r/g, "\n")
+      .replace(/(https?:\/\/)[ \t]*\n+[ \t]*/gi, "$1")
       .replace(/[ \t]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
       .replace(/^\s+/, "")
       .replace(/\s+$/, "");
+  }
+
+  function tweetNoteResult(tweet) {
+    if (!tweet || typeof tweet !== "object") return null;
+    const packed = tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
+    if (packed && typeof packed === "object") return packed;
+    if (tweet.note_tweet && typeof tweet.note_tweet === "object" && (tweet.note_tweet.text || tweet.note_tweet.full_text)) {
+      return tweet.note_tweet;
+    }
+    if (tweet.note_post && typeof tweet.note_post === "object" && (tweet.note_post.text || tweet.note_post.full_text)) {
+      return tweet.note_post;
+    }
+    return null;
+  }
+
+  function tweetUrlEntities(tweet) {
+    const urls = [];
+    const seen = new Set();
+    const push = (pack) => {
+      const list = pack && Array.isArray(pack.urls) ? pack.urls : [];
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i] || {};
+        const key = String(item.url || "") + "|" + String(item.expanded_url || "");
+        if (!item.url || seen.has(key)) continue;
+        seen.add(key);
+        urls.push(item);
+      }
+    };
+    const note = tweetNoteResult(tweet);
+    push(note && note.entity_set);
+    push(note && note.entities);
+    const legacy = tweet && tweet.legacy || {};
+    push(legacy.entities);
+    push(tweet && tweet.entities);
+    return urls.length ? { urls: urls } : null;
+  }
+
+  function expandTweetUrls(text, entities) {
+    let out = String(text || "");
+    const urls = entities && Array.isArray(entities.urls) ? entities.urls : [];
+    for (let i = 0; i < urls.length; i++) {
+      const item = urls[i] || {};
+      const shortUrl = String(item.url || "");
+      const expanded = String(item.expanded_url || item.unwound_url || "");
+      if (!shortUrl || !/^https?:\/\//i.test(expanded) || /^https?:\/\/t\.co\//i.test(expanded)) continue;
+      if (out.indexOf(shortUrl) !== -1) out = out.split(shortUrl).join(expanded);
+    }
+    return out;
+  }
+
+  // Long posts keep the full body on note_tweet. legacy.full_text is only the
+  // 280-character preview, so Read must prefer the note whenever it is present.
+  function tweetFullText(tweet) {
+    const note = tweetNoteResult(tweet);
+    const noteText = note && (note.text || note.full_text);
+    if (noteText) return String(noteText);
+    const legacy = tweet && tweet.legacy || {};
+    const details = tweet && tweet.details || {};
+    return String(
+      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || ""
+    );
+  }
+
+  function tweetDisplayText(tweet) {
+    return preservePostText(expandTweetUrls(tweetFullText(tweet), tweetUrlEntities(tweet)));
+  }
+
+  function readNodeHidden(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.hidden) return true;
+    const get = node.getAttribute ? (name) => node.getAttribute(name) : () => null;
+    if (get("aria-hidden") === "true" || get("hidden") != null) return true;
+    if (get("data-testid") === "tweet-text-show-more-link") return true;
+    const label = String(node.textContent || "").replace(/\s+/g, " ").trim();
+    return /^(Show more|Show less)$/i.test(label) && (!node.childNodes || node.childNodes.length <= 2);
+  }
+
+  function readInlineText(node) {
+    if (!node) return "";
+    if (node.nodeType === 3) return node.textContent || "";
+    if (node.nodeType !== 1 || readNodeHidden(node)) return "";
+    if (node.tagName === "BR") return "\n";
+    if (node.tagName === "IMG") return node.alt || (node.getAttribute && node.getAttribute("alt")) || "";
+    let out = "";
+    const kids = node.childNodes || [];
+    for (let i = 0; i < kids.length; i++) out += readInlineText(kids[i]);
+    return out;
+  }
+
+  function readLinkLabel(anchor) {
+    const joined = readInlineText(anchor).replace(/\u00a0/g, " ").replace(/[ \t]*\n+[ \t]*/g, "").trim();
+    const compact = joined.replace(/\s+/g, "");
+    if (/^https?:\/\//i.test(compact) || /^[\w.-]+\.[A-Za-z]{2,}([\/?#][^\s]*)?$/.test(compact)) return compact;
+    return joined.replace(/\s+/g, " ");
+  }
+
+  function readPartsFromNode(root) {
+    const parts = [];
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        if (node.textContent) parts.push({ kind: "text", text: node.textContent });
+        return;
+      }
+      if (node.nodeType !== 1 || readNodeHidden(node)) return;
+      if (node.tagName === "BR") {
+        parts.push({ kind: "text", text: "\n" });
+        return;
+      }
+      if (node.tagName === "A") {
+        const expanded = (node.getAttribute && (node.getAttribute("data-expanded-url") || node.getAttribute("title"))) || "";
+        parts.push(linkPlan((node.getAttribute && node.getAttribute("href")) || "", readLinkLabel(node), expanded));
+        return;
+      }
+      if (node.tagName === "IMG") {
+        const alt = node.alt || (node.getAttribute && node.getAttribute("alt")) || "";
+        if (alt) parts.push({ kind: "text", text: alt });
+        return;
+      }
+      if (node.tagName === "LI") {
+        const item = preservePostText(readInlineText(node)).replace(/^•\s*/, "");
+        if (item) parts.push({ kind: "text", text: (parts.length ? "\n" : "") + "• " + item });
+        return;
+      }
+      const kids = node.childNodes || [];
+      for (let i = 0; i < kids.length; i++) walk(kids[i]);
+    };
+    walk(root);
+    return parts.filter((part) => part && (part.text || part.url || part.handle || part.tag));
+  }
+
+  function readPlainTextFromNode(root) {
+    return preservePostText(readPartsFromNode(root).map((part) => part && part.text || "").join(""));
+  }
+
+  function readTextLooksTruncated(text) {
+    const value = String(text || "");
+    return value.length >= 250 && value.length <= 300;
+  }
+
+  function articleReadTruncated(article) {
+    if (!article || typeof article.querySelector !== "function") return false;
+    if (article.querySelector('[data-testid="tweet-text-show-more-link"]')) return true;
+    const nodes = article.querySelectorAll ? article.querySelectorAll("button, [role='button'], [role='link'], span, a") : [];
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (node.closest && node.closest('[data-testid="tweetText"]')) continue;
+      const label = String(node.textContent || "").replace(/\s+/g, " ").trim();
+      if (label === "Show more") return true;
+    }
+    return false;
   }
 
   function mediaToggleLabel(counts, expanded) {
@@ -3414,12 +3581,7 @@
   }
 
   function readTweetText(tweet) {
-    const legacy = tweet && tweet.legacy || {};
-    const details = tweet && tweet.details || {};
-    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
-    return preservePostText(
-      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || ""
-    );
+    return tweetDisplayText(tweet);
   }
 
   function readTweetHandle(tweet) {
@@ -3563,6 +3725,42 @@
       }
     }
     return { replies: replies, cursor: readDetailCursor(body) };
+  }
+
+  function readFocalFromTweetDetail(body, focalId) {
+    const focal = String(focalId || "").trim();
+    if (!/^\d{1,30}$/.test(focal) || !body || typeof body !== "object") return null;
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (readTweetNode(packed.result) || packed.result);
+      const candidate = tweet || ((node.rest_id || node.id_str) && (node.legacy || node.note_tweet || node.full_text || node.text) ? node : null);
+      if (candidate) {
+        const unwrapped = readTweetNode(candidate) || candidate;
+        const id = String(unwrapped && (unwrapped.rest_id || unwrapped.id_str) || "").trim();
+        if (id === focal) {
+          const text = tweetDisplayText(unwrapped);
+          if (text) return { id: id, text: text, parts: linkifyPlain(text) };
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") {
+          if (tweet) stack.push(tweet);
+          continue;
+        }
+        stack.push(node[keys[i]]);
+      }
+    }
+    return null;
   }
   /* READ_MODE_END */
 
@@ -4643,9 +4841,7 @@
   }
 
   function libraryTweetText(tweet) {
-    const legacy = tweet && tweet.legacy || {};
-    const note = tweet && tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
-    return preservePostText(legacy.full_text || tweet && tweet.full_text || tweet && tweet.text || (note && (note.text || note.full_text)) || "").slice(0, 4000);
+    return tweetDisplayText(tweet).slice(0, 4000);
   }
 
   function libraryTweetMedia(tweet) {
@@ -5302,6 +5498,10 @@
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
+  const readFullTextPending = new Set();
+  const readFullTextDone = new Set();
+  const readFullTextQueue = [];
+  let readFullTextActive = 0;
   let mosaicItems = new Map();
   let mosaicRendered = new Set();
   let mosaicLibrary = emptyMosaicLibrary();
@@ -6552,31 +6752,7 @@
   }
 
   function partsFromReadText(root) {
-    const parts = [];
-    const walk = (node) => {
-      if (!node) return;
-      if (node.nodeType === 3) {
-        if (node.textContent) parts.push({ kind: "text", text: node.textContent });
-        return;
-      }
-      if (node.nodeType !== 1) return;
-      if (node.tagName === "BR") {
-        parts.push({ kind: "text", text: "\n" });
-        return;
-      }
-      if (node.tagName === "A") {
-        const expanded = node.getAttribute("data-expanded-url") || node.getAttribute("title") || "";
-        parts.push(linkPlan(node.getAttribute("href") || "", node.innerText || "", expanded));
-        return;
-      }
-      if (node.tagName === "IMG" && node.alt) {
-        parts.push({ kind: "text", text: node.alt });
-        return;
-      }
-      for (const child of node.childNodes) walk(child);
-    };
-    walk(root);
-    return parts.filter((part) => part && (part.text || part.url || part.handle || part.tag));
+    return readPartsFromNode(root);
   }
 
   function photoUrls(root, quoteRoot, skipQuote) {
@@ -6639,13 +6815,20 @@
     let text = "";
     let parts = [];
     if (longBody) {
-      text = preservePostText(longBody.innerText || "");
       parts = partsFromReadText(longBody);
+      text = readPlainTextFromNode(longBody);
     } else if (texts.length) {
-      text = preservePostText(texts.map((t) => t.innerText || "").filter(Boolean).join("\n\n"));
-      parts = partsFromReadText(texts[0]);
+      const chunks = [];
+      for (let i = 0; i < texts.length; i++) {
+        const nodeParts = partsFromReadText(texts[i]);
+        if (parts.length && nodeParts.length) parts.push({ kind: "text", text: "\n\n" });
+        parts = parts.concat(nodeParts);
+        const chunk = readPlainTextFromNode(texts[i]);
+        if (chunk) chunks.push(chunk);
+      }
+      text = preservePostText(chunks.join("\n\n"));
     }
-    const title = titleEl ? preservePostText(titleEl.innerText || titleEl.textContent || "") : "";
+    const title = titleEl ? preservePostText(readInlineText(titleEl) || titleEl.textContent || "") : "";
 
     const photos = photoUrls(article, quoteRoot, true);
     const videoRoot = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"], video', article);
@@ -6674,7 +6857,7 @@
       quote = {
         name: qName,
         handle: qHandle,
-        text: qTextEl ? preservePostText(qTextEl.innerText || "") : "",
+        text: qTextEl ? readPlainTextFromNode(qTextEl) : "",
         photos: photoUrls(quoteRoot, quoteRoot, false),
         hasVideo: !!$(VIDEO_SEL, quoteRoot)
       };
@@ -6694,8 +6877,84 @@
       replies, reposts, likes,
       lang: languagePrimary(postLang) || scriptLanguage(text)
     });
-    if (snap) snap.parts = parts;
+    if (snap) {
+      snap.parts = parts;
+      snap.truncated = articleReadTruncated(article);
+    }
     return snap;
+  }
+
+  function applyReadFullText(id, text, parts) {
+    const key = String(id || "");
+    const clean = preservePostText(text).slice(0, 12000);
+    if (!/^\d{1,30}$/.test(key) || !clean) return false;
+    let changed = false;
+    const live = readItems.get(key);
+    if (live && clean.length >= String(live.text || "").length && (live.text !== clean || live.truncated)) {
+      live.text = clean;
+      live.parts = Array.isArray(parts) && parts.length ? parts : linkifyPlain(clean);
+      live.truncated = false;
+      readRendered.delete(key);
+      changed = true;
+    }
+    if (readDetailPost && readDetailPost.id === key && clean.length >= String(readDetailPost.text || "").length && readDetailPost.text !== clean) {
+      const next = snapshotReadPost(Object.assign({}, readDetailPost, { text: clean })) || readDetailPost;
+      next.parts = Array.isArray(parts) && parts.length ? parts : linkifyPlain(clean);
+      next.truncated = false;
+      readDetailPost = next;
+      changed = true;
+    }
+    if (readFocusPost && readFocusPost.id === key && clean.length >= String(readFocusPost.text || "").length && readFocusPost.text !== clean) {
+      readFocusPost = Object.assign({}, readFocusPost, {
+        text: clean,
+        parts: Array.isArray(parts) && parts.length ? parts : linkifyPlain(clean),
+        truncated: false
+      });
+      changed = true;
+    }
+    return changed;
+  }
+
+  function pumpReadFullText() {
+    while (readFullTextActive < 2 && readFullTextQueue.length) {
+      const id = readFullTextQueue.shift();
+      if (!id || readFullTextDone.has(id) || readFullTextPending.has(id)) continue;
+      readFullTextActive++;
+      hydrateReadPostText(id).finally(() => {
+        readFullTextActive--;
+        pumpReadFullText();
+      });
+    }
+  }
+
+  function queueReadFullText(id) {
+    const key = String(id || "");
+    if (!/^\d{1,30}$/.test(key) || readFullTextDone.has(key) || readFullTextPending.has(key)) return;
+    if (readFullTextQueue.indexOf(key) !== -1) return;
+    readFullTextQueue.push(key);
+    pumpReadFullText();
+  }
+
+  async function hydrateReadPostText(id, force) {
+    const key = String(id || "");
+    if (!/^\d{1,30}$/.test(key)) return false;
+    if (!force && readFullTextDone.has(key)) return false;
+    if (readFullTextPending.has(key)) return false;
+    readFullTextPending.add(key);
+    const plan = statsCommentTweetDetailPlan(key);
+    let detail = null;
+    try { detail = plan ? await gqlTimeline("TweetDetail", plan) : null; } catch { detail = null; }
+    readFullTextPending.delete(key);
+    if (!(detail && detail.httpStatus >= 200 && detail.httpStatus < 300 && detail.body)) return false;
+    const focal = readFocalFromTweetDetail(detail.body, key);
+    if (!focal || !focal.text) return false;
+    readFullTextDone.add(key);
+    const changed = applyReadFullText(key, focal.text, focal.parts);
+    if (changed && viewMode === "read") {
+      if (readDetailId === key) renderReadDetail(true);
+      else scheduleRender();
+    }
+    return changed;
   }
 
   // Reads a count from a button/link's aria-label or text: "1,234", "12.5K", "3M".
@@ -6746,21 +7005,34 @@
         readAdded++;
       } else {
         let changed = false;
-        for (const k of ["avatar", "text", "title", "datetime", "videoPoster", "duration", "lang"]) {
+        for (const k of ["avatar", "title", "datetime", "videoPoster", "duration", "lang"]) {
           if (!prevRead[k] && read[k]) { prevRead[k] = read[k]; changed = true; }
+        }
+        if (read.text && String(read.text).length > String(prevRead.text || "").length) {
+          prevRead.text = read.text;
+          if (read.parts) prevRead.parts = read.parts;
+          prevRead.truncated = !!read.truncated;
+          changed = true;
+        } else if (!prevRead.text && read.text) {
+          prevRead.text = read.text;
+          changed = true;
         }
         if (read.photos && read.photos.length > ((prevRead.photos && prevRead.photos.length) || 0)) {
           prevRead.photos = read.photos;
           changed = true;
         }
         if (!prevRead.quote && read.quote) { prevRead.quote = read.quote; changed = true; }
-        if (!prevRead.parts && read.parts) { prevRead.parts = read.parts; changed = true; }
+        if ((!prevRead.parts || !prevRead.parts.length) && read.parts) { prevRead.parts = read.parts; changed = true; }
+        if (read.truncated && !prevRead.truncated && String(prevRead.text || "").length <= String(read.text || "").length) {
+          prevRead.truncated = true;
+        }
         if (read.hasVideo && !prevRead.hasVideo) { prevRead.hasVideo = true; changed = true; }
         for (const k of ["likes", "replies", "reposts"]) {
           if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
         }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
+      if (read.truncated || readTextLooksTruncated(read.text)) queueReadFullText(read.id);
       let cards = [];
       try { cards = mosaicCardsFromPost(read); } catch { cards = []; }
       for (const card of cards) {
@@ -6805,6 +7077,9 @@
     readItems = new Map();
     readRendered = new Set();
     readMediaOpen.clear();
+    readFullTextPending.clear();
+    readFullTextDone.clear();
+    readFullTextQueue.length = 0;
     mosaicItems = new Map();
     mosaicRendered = new Set();
     if (grid) grid.replaceChildren();
@@ -6981,24 +7256,9 @@
 
   function fillReadText(container, post, parts) {
     if (!container) return;
-    const list = Array.isArray(parts) && parts.length ? parts : null;
-    if (list) {
-      fillRichText(container, list);
-      container.style.whiteSpace = "pre-wrap";
-      return;
-    }
-    container.replaceChildren();
-    const text = preservePostText(post && (post.title ? post.text : post.text) || "");
-    const chunks = text.split(/(https?:\/\/[^\s]+)/g);
-    for (const chunk of chunks) {
-      if (/^https?:\/\//i.test(chunk)) {
-        container.append(el("a", {
-          class: "xvt-text-link", href: chunk, target: "_blank", rel: "noopener noreferrer", text: chunk
-        }));
-      } else if (chunk) {
-        container.append(document.createTextNode(chunk));
-      }
-    }
+    const text = preservePostText(post && post.text || "");
+    const list = Array.isArray(parts) && parts.length ? parts : linkifyPlain(text);
+    fillRichText(container, list);
     container.style.whiteSpace = "pre-wrap";
   }
 
@@ -7462,6 +7722,11 @@
       if (token !== readRepliesToken) return;
       if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300) {
         parsed = readRepliesFromTweetDetail(detail.body, id);
+        const focal = readFocalFromTweetDetail(detail.body, id);
+        if (focal && focal.text) {
+          readFullTextDone.add(id);
+          applyReadFullText(id, focal.text, focal.parts);
+        }
       } else {
         failed = true;
       }
@@ -7503,12 +7768,15 @@
       readListScrollSaved = true;
     }
     readDetailId = snap.id;
+    if (post && post.parts) snap.parts = post.parts;
+    if (post && post.truncated) snap.truncated = true;
     readDetailPost = snap;
     readFocusId = snap.id;
     if (viewMode !== "read") setViewMode("read", true, { keepReturn: !!mosaicReturn });
     else renderReadDetail(true);
     if (wrap) wrap.scrollTop = 0;
     loadReadReplies(true);
+    if (snap.truncated || readTextLooksTruncated(snap.text)) hydrateReadPostText(snap.id, true);
   }
 
   function backToReadList() {
