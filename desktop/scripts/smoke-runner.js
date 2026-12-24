@@ -149,6 +149,9 @@ async function runSmoke(win) {
       cards: document.querySelectorAll(".xvt-card").length,
       help: !!document.getElementById("xvt-help-modal"),
       comments: !!document.getElementById("xvt-comments-drawer"),
+      commentsButtons: document.querySelectorAll(".xvt-comments-btn").length,
+      watchCommentsPopup: !!document.getElementById("xvt-watch-comments-popup"),
+      watchCommentsBtn: !!document.getElementById("xvt-watch-comments"),
       autoplay: text(".xvt-autoplay-btn"),
       theater: !!document.getElementById("xvt-theater-bar"),
       upNext: !!document.getElementById("xvt-upnext")
@@ -158,13 +161,15 @@ async function runSmoke(win) {
   assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
   assert(shell.cards >= 1, "video card");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
+  assert(shell.commentsButtons === 1, "one top-bar Comments button");
+  assert(!shell.watchCommentsPopup && !shell.watchCommentsBtn, "duplicate Watch comments popup is gone");
   assert(shell.autoplay === "Autoplay: ON", "autoplay default, got " + shell.autoplay);
 
-  await wc.executeJavaScript(`document.querySelector(".xvt-help-btn").click()`);
+  await openHelpFromMenu(wc);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === false && !!document.querySelector(".xvt-help-pill")`), 4000, "help modal");
   await wc.executeJavaScript(`document.querySelector(".xvt-help-close").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === true`), 4000, "help close");
-  await wc.executeJavaScript(`document.querySelector(".xvt-help-btn").click()`);
+  await openHelpFromMenu(wc);
   await key(wc, { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-help-modal").hidden === true`), 4000, "help escape");
 
@@ -192,11 +197,24 @@ async function runSmoke(win) {
   await wc.executeJavaScript(`document.querySelector(".xvt-comments-btn").click()`);
   await waitFor(async () => {
     if (!wc.getURL().includes("/ada/status/111")) return false;
-    return wc.executeJavaScript(`document.getElementById("xvt-comments-drawer").classList.contains("xvt-open") && document.getElementById("xvt-comments-drawer").textContent.includes("Nice video")`);
+    return wc.executeJavaScript(`document.getElementById("xvt-comments-drawer").classList.contains("xvt-open") && document.getElementById("xvt-comments-drawer").textContent.includes("Nice video") && !document.getElementById("xvt-watch-comments") && !document.getElementById("xvt-watch-comments-popup")`);
   }, 10000, "comments");
 
   await wc.loadURL("https://x.com/home");
   await waitFor(() => wc.executeJavaScript(`(document.querySelector(".xvt-autoplay-btn") || {}).textContent === "Autoplay: OFF"`), 10000, "autoplay persisted");
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu");
+  await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => n.textContent === "Library") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const lib = document.getElementById("xvt-library");
+    if (!lib || lib.hidden) return false;
+    const titles = [...lib.querySelectorAll(".xvt-library-folder-title")].map((n) => n.textContent);
+    const folders = [...lib.querySelectorAll(".xvt-library-folder")].map((n) => n.textContent);
+    return titles.includes("X Bookmarks") && folders.includes("All Bookmarks");
+  })()`), 8000, "library folders");
+  await wc.executeJavaScript(`document.querySelector(".xvt-library-back").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-library").hidden === true`), 4000, "library close");
 
   await delay(700);
   await keyAltV(wc);
@@ -232,6 +250,12 @@ async function runSmoke(win) {
   assert(title === "X Video Tube", "window title " + title);
   const bg = await wc.executeJavaScript("getComputedStyle(document.documentElement).backgroundColor");
   console.log("page background:", bg);
+}
+
+async function openHelpFromMenu(wc) {
+  await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu");
+  await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => (n.textContent || "").indexOf("Help") !== -1) || { click() {} }).click()`);
 }
 
 function lastInjection(url) {
