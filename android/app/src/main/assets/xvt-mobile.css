@@ -252,6 +252,7 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-search-location,
   .xvt-search-location-clear,
   .xvt-search-near-me,
+  .xvt-search-live-now,
   .xvt-search-filter-chip,
   .xvt-empty-clear { min-height: 44px; }
   .xvt-search-location-clear { width: 44px; height: 44px; }
@@ -377,6 +378,7 @@ html.xvt-theater #xvt-theater-bar {
 
   .xvt-subbar { flex-direction: row; align-items: center; }
   .xvt-search-bar { height: 36px; }
+  .xvt-search-bar:has(.xvt-search-filter-chip:not([hidden])) { height: auto; }
   .xvt-search-filters { max-width: calc(100vw - 16px); }
   .xvt-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
   .xvt-featured { grid-template-columns: repeat(2, minmax(0, 1fr)); }

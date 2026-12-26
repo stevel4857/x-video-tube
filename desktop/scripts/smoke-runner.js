@@ -22,6 +22,17 @@ const HOME = `<!DOCTYPE html>
   <div data-testid="like" aria-label="2 Likes"></div>
 </article>
 <article data-testid="tweet">
+  <div data-testid="User-Name"><span>Live Desk</span><span>@livedesk</span></div>
+  <a href="/livedesk/status/777"><time datetime="2026-12-26T14:00:00.000Z">1h</time></a>
+  <div data-testid="tweetText">City hall briefing</div>
+  <div data-testid="card.wrapper">
+    <a href="/i/broadcasts/1abcLIVE777">
+      <img src="https://pbs.twimg.com/media/livecard.jpg" alt="">
+      <span>LIVE</span>
+    </a>
+  </div>
+</article>
+<article data-testid="tweet">
   <div data-testid="User-Name"><span>Steve Knows</span><span>@stevenknowsweb</span></div>
   <a href="/stevenknowsweb/status/666"><time datetime="2026-12-24T18:07:40.000Z">24s</time></a>
   <div data-testid="tweetText" style="white-space:pre-wrap">
@@ -372,6 +383,7 @@ async function runSmoke(win) {
       pinned: text(".xvt-pinned-bar"),
       pinAdd: text(".xvt-pin-add"),
       cards: document.querySelectorAll(".xvt-card").length,
+      liveBadge: [...document.querySelectorAll(".xvt-live-badge")].some((n) => !n.hidden && n.textContent.trim() === "LIVE"),
       help: !!document.getElementById("xvt-help-modal"),
       comments: !!document.getElementById("xvt-comments-drawer"),
       commentsButtons: document.querySelectorAll(".xvt-comments-btn").length,
@@ -387,7 +399,19 @@ async function runSmoke(win) {
   assert(shell.pinned.includes("Channels:") && shell.pinned.includes("No pinned channels yet"), "pinned channels bar");
   assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
   assert(shell.cards >= 1, "video card");
+  assert(shell.liveBadge, "live broadcast card badge");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-search-input").focus()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const panel = document.querySelector(".xvt-search-filters");
+    const live = document.querySelector(".xvt-search-live-now");
+    return !!(panel && panel.hidden === false && live && live.textContent.includes("Live now"));
+  })()`), 4000, "search filters Live now pill");
+  await wc.executeJavaScript(`document.querySelector(".xvt-search-live-now").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.querySelector(".xvt-search-live-now").classList.contains("xvt-on")`), 4000, "Live now pill toggles on");
+  await key(wc, { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
+  await waitFor(() => wc.executeJavaScript(`document.querySelector(".xvt-search-filters").hidden === true`), 4000, "search filters close");
   assert(shell.commentsButtons === 1, "one top-bar Comments button");
   assert(!shell.watchCommentsPopup && !shell.watchCommentsBtn, "duplicate Watch comments popup is gone");
   assert(shell.watchShareBtn, "Watch Stage Copy link button");

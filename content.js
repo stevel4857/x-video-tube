@@ -5243,7 +5243,7 @@
   const SEARCH_TIME_MS = { "1h": 3600000, "24h": 86400000, "7d": 604800000 };
 
   function emptySearchFilters() {
-    return { time: "any", location: "", nearMe: false, keyword: "" };
+    return { time: "any", location: "", nearMe: false, liveNow: false, keyword: "" };
   }
 
   function normalizeSearchTime(value) {
@@ -5275,13 +5275,14 @@
       time: normalizeSearchTime(src.time),
       location: nearMe ? "" : sanitizeSearchLocation(src.location),
       nearMe: nearMe,
+      liveNow: src.liveNow === true,
       keyword: displaySearchKeyword(src.keyword)
     };
   }
 
   function searchFiltersActive(filters) {
     const next = normalizeSearchFilters(filters);
-    return next.time !== "any" || !!next.location || next.nearMe;
+    return next.time !== "any" || !!next.location || next.nearMe || next.liveNow;
   }
 
   function searchTimeMs(time) {
@@ -5324,11 +5325,26 @@
       .trim();
   }
 
+  const LIVE_BROADCAST_QUERY = "url:x.com/i/broadcasts";
+
+  function liveBroadcastQueryActive(query) {
+    const text = String(query || "");
+    return /\bfilter:broadcasts\b/i.test(text) || /\burl:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/broadcasts\b/i.test(text);
+  }
+
+  function stripLiveBroadcastOperators(query) {
+    return String(query || "")
+      .replace(/\s*filter:broadcasts\b/ig, " ")
+      .replace(/\s*url:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/broadcasts\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
   function displaySearchKeyword(query) {
-    return stripSearchFilterOperators(query)
+    return stripLiveBroadcastOperators(stripSearchFilterOperators(query)
       .replace(/\s*filter:native_video\b/ig, " ")
       .replace(/\s*filter:images\b/ig, " ")
-      .replace(/\s*filter:media\b/ig, " ")
+      .replace(/\s*filter:media\b/ig, " "))
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -5345,6 +5361,7 @@
     }
     const since = text.match(/\bsince_time:(\d+)\b/i);
     if (since) filters.time = inferSearchTimeFromSince(since[1], now);
+    if (liveBroadcastQueryActive(text)) filters.liveNow = true;
     filters.keyword = stripSearchPlaceTerm(displaySearchKeyword(text), filters.location);
     return filters;
   }
@@ -5364,13 +5381,16 @@
   function searchFilterChipLabel(filters) {
     const next = normalizeSearchFilters(filters);
     const bits = [];
+    if (next.liveNow) bits.push("Live now");
     if (next.time !== "any") bits.push(next.time);
     if (next.nearMe) bits.push("Near me");
     else if (next.location) bits.push(next.location);
     return bits.join(" · ");
   }
 
-  function mediaFilterForMode(mode) {
+  function mediaFilterForMode(mode, filters) {
+    const next = normalizeSearchFilters(filters);
+    if (next.liveNow) return LIVE_BROADCAST_QUERY;
     if (mode === "mosaic") return "filter:images";
     if (mode === "read") return "";
     return "filter:native_video";
@@ -5392,18 +5412,26 @@
     const keyword = searchKeywordForQuery(options.keyword);
     const parts = [];
     if (keyword) parts.push(keyword);
-    const media = mediaFilterForMode(mode);
+    const media = mediaFilterForMode(mode, filters);
     const joined = parts.join(" ");
-    if (mode === "watch" && media && !/\bfilter:native_video\b/i.test(joined)) parts.push(media);
-    if (mode === "mosaic" && media && searchFiltersActive(filters) && !/\bfilter:images\b/i.test(joined)) parts.push(media);
+    if (filters.liveNow && media && !liveBroadcastQueryActive(joined)) parts.push(media);
+    else if (mode === "watch" && media && !/\bfilter:native_video\b/i.test(joined)) parts.push(media);
+    else if (mode === "mosaic" && media && searchFiltersActive(filters) && !/\bfilter:images\b/i.test(joined)) parts.push(media);
     const place = searchLocationQueryTerm(filters);
     if (place) parts.push(place);
     const since = searchSinceTime(filters.time, options.now);
     if (since != null) parts.push("since_time:" + since);
-    return parts.join(" ").replace(/\s+/g, " ").trim();
+    let query = parts.join(" ").replace(/\s+/g, " ").trim();
+    if (filters.liveNow) {
+      query = query.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+      if (!liveBroadcastQueryActive(query)) query = (query + " " + LIVE_BROADCAST_QUERY).trim();
+    }
+    return query;
   }
 
   function searchFeedForFilters(filters, currentFeed) {
+    const next = normalizeSearchFilters(filters);
+    if (next.liveNow) return "live";
     if (String(currentFeed || "") === "top") return "top";
     return "live";
   }
@@ -5467,8 +5495,9 @@
     return items.filter((item) => itemPassesTimeFilter(item, time, now));
   }
 
-  function searchFiltersEmptyCopy(mode) {
-    const noun = mode === "read" ? "posts" : mode === "mosaic" ? "images" : "videos";
+  function searchFiltersEmptyCopy(mode, filters) {
+    const next = normalizeSearchFilters(filters);
+    const noun = next.liveNow ? "live broadcasts" : mode === "read" ? "posts" : mode === "mosaic" ? "images" : "videos";
     return {
       title: "No " + noun + " match these filters",
       sub: "Try a wider time range or another location, or clear the filters to see this feed again.",
@@ -5478,7 +5507,66 @@
 
   function clearSearchFilters(current) {
     const keyword = current && typeof current === "object" ? displaySearchKeyword(current.keyword) : "";
-    return { time: "any", location: "", nearMe: false, keyword: keyword };
+    return { time: "any", location: "", nearMe: false, liveNow: false, keyword: keyword };
+  }
+
+  function broadcastFromHref(href) {
+    const raw = String(href || "").trim();
+    if (!raw) return null;
+    try {
+      const parsed = new URL(raw, "https://x.com");
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+      const host = String(parsed.hostname || "").toLowerCase();
+      if (host && host !== "x.com" && !host.endsWith(".x.com") && host !== "twitter.com" && !host.endsWith(".twitter.com")) return null;
+      const match = (parsed.pathname || "").match(/\/i\/broadcasts\/([A-Za-z0-9_-]{4,64})(?:\/|$)/i);
+      if (!match) return null;
+      return { id: match[1], url: "https://x.com/i/broadcasts/" + match[1] };
+    } catch {
+      return null;
+    }
+  }
+
+  function liveBadgeText(value) {
+    const text = String(value || "").replace(/\s+/g, " ").trim();
+    return /^(live|live now)$/i.test(text);
+  }
+
+  function liveBroadcastSignals(snapshot) {
+    const snap = snapshot && typeof snapshot === "object" ? snapshot : {};
+    const hrefs = Array.isArray(snap.hrefs) ? snap.hrefs : [];
+    const testIds = (Array.isArray(snap.testIds) ? snap.testIds : []).map((id) => String(id || "").toLowerCase());
+    const labels = Array.isArray(snap.labels) ? snap.labels : [];
+    const texts = Array.isArray(snap.texts) ? snap.texts : [];
+    const broadcast = hrefs.map(broadcastFromHref).find(Boolean) || null;
+    const hasBroadcastUrl = !!broadcast;
+    const hasCardWrapper = testIds.indexOf("card.wrapper") !== -1;
+    const hasLiveEvent = testIds.some((id) => id === "broadcast" || id.indexOf("liveevent") !== -1 || id.indexOf("broadcast") !== -1);
+    const hasLiveBadge = texts.some(liveBadgeText) || labels.some((label) => liveBadgeText(label) || (/\blive\b/i.test(String(label || "")) && /broadcast|stream|video/i.test(String(label || ""))));
+    const ended = texts.some((text) => /^(replay|ended|broadcast ended)$/i.test(String(text || "").trim()))
+      || labels.some((label) => /\b(replay|ended)\b/i.test(String(label || "")));
+    const hasVideoPlayer = !!snap.hasVideoPlayer || testIds.some((id) => id === "videoplayer" || id === "videocomponent");
+    const isBroadcast = hasBroadcastUrl || hasLiveEvent || (hasCardWrapper && (hasLiveBadge || hasBroadcastUrl));
+    const isLive = !ended && hasLiveBadge;
+    const badge = isLive ? "LIVE" : (isBroadcast ? "BROADCAST" : "");
+    return {
+      broadcast: broadcast,
+      isBroadcast: isBroadcast,
+      isLive: isLive,
+      ended: ended,
+      badge: badge,
+      collectable: hasVideoPlayer || isBroadcast || hasLiveBadge
+    };
+  }
+
+  function broadcastBadgeForItem(signals, datetime, now) {
+    const info = signals && typeof signals === "object" ? signals : {};
+    if (info.badge === "LIVE") return "LIVE";
+    if (!info.isBroadcast && info.badge !== "BROADCAST") return "";
+    if (info.ended) return "BROADCAST";
+    const stamp = Date.parse(String(datetime || ""));
+    const base = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    if (Number.isFinite(stamp) && stamp > 0 && (base - stamp) <= 6 * 3600000) return "LIVE";
+    return "BROADCAST";
   }
   /* SEARCH_FILTERS_END */
   /* XVT_FEATURES_END */
@@ -5836,6 +5924,7 @@
   let searchFilterChip = null;
   let searchFilterChipText = null;
   let searchTimePills = [];
+  let searchLiveNowBtn = null;
   let searchLocationInput = null;
   let searchNearMeBtn = null;
   let searchLocationClear = null;
@@ -6167,7 +6256,7 @@
     searchFilterChipText = el("span", { class: "xvt-search-filter-chip-text", text: "" });
     searchFilterChip = el("button", {
       class: "xvt-search-filter-chip", type: "button", hidden: "",
-      title: "Clear time and location filters", "aria-label": "Clear time and location filters"
+      title: "Clear search filters", "aria-label": "Clear search filters"
     }, [searchFilterChipText, el("span", { class: "xvt-search-filter-chip-x", text: "×", "aria-hidden": "true" })]);
     searchFilterChip.addEventListener("click", (e) => {
       e.preventDefault();
@@ -6978,11 +7067,49 @@
       const parsed = statusFromHref(href);
       if (parsed) return { handle: parsed.handle, id: parsed.id, url: parsed.url, timeEl };
     }
+    for (const a of $$('a[href*="/i/broadcasts/"]', article)) hrefs.push(a.getAttribute("href") || "");
+    for (const href of hrefs) {
+      const broadcast = broadcastFromHref(href);
+      if (!broadcast) continue;
+      const author = tweetUserBits(article, "");
+      const handle = String(author.handle || "").replace(/^@+/, "") || "i";
+      return { handle: handle, id: broadcast.id, url: broadcast.url, timeEl: timeEl, live: true };
+    }
     return null;
   }
 
+  function liveBroadcastSnapshot(article) {
+    if (!article) return { hrefs: [], testIds: [], labels: [], texts: [], hasVideoPlayer: false };
+    const hrefs = [];
+    for (const node of $$("a[href], [href], [data-href]", article)) {
+      hrefs.push(node.getAttribute("href") || "");
+      hrefs.push(node.getAttribute("data-href") || "");
+    }
+    const text = String(article.textContent || "");
+    const broadcastHits = text.match(/\/i\/broadcasts\/[A-Za-z0-9_-]{4,64}/ig) || [];
+    for (const hit of broadcastHits) hrefs.push(hit);
+    const testIds = $$("[data-testid]", article).map((node) => node.getAttribute("data-testid") || "");
+    const labels = $$("[aria-label]", article).map((node) => node.getAttribute("aria-label") || "");
+    const texts = $$("span, div, p", article)
+      .filter((node) => node.childElementCount === 0)
+      .map((node) => (node.textContent || "").replace(/\s+/g, " ").trim())
+      .filter((text) => text && text.length <= 24);
+    return {
+      hrefs: hrefs,
+      testIds: testIds,
+      labels: labels,
+      texts: texts,
+      hasVideoPlayer: !!article.querySelector(VIDEO_SEL)
+    };
+  }
+
+  function articleLiveBroadcast(article) {
+    return liveBroadcastSignals(liveBroadcastSnapshot(article));
+  }
+
   function extract(article) {
-    if (!article.querySelector(VIDEO_SEL)) return null;
+    const liveInfo = articleLiveBroadcast(article);
+    if (!article.querySelector(VIDEO_SEL) && !liveInfo.collectable) return null;
     if (isPromoted(article)) return null;
     const link = permalinkOf(article);
     if (!link) return null;
@@ -7020,6 +7147,13 @@
       const img = $(THUMB_SEL, article);
       if (img) poster = img.src;
     }
+    if (!poster && liveInfo.collectable) {
+      const cardImg = $('[data-testid="card.wrapper"] img, [data-testid="broadcast"] img, [data-testid="liveEvent"] img, a[href*="/i/broadcasts/"] img', article);
+      if (cardImg) {
+        const src = String(cardImg.currentSrc || cardImg.src || cardImg.getAttribute("src") || "").trim();
+        if (/^https?:\/\//i.test(src) && !/profile_images/i.test(src)) poster = src;
+      }
+    }
 
     // Duration / GIF badge
     let duration = "";
@@ -7037,6 +7171,8 @@
       likes, views, replies,
       id: link.id, url: link.url, handle, name,
       avatar, timeText, datetime, caption, captionFull, captionParts, poster, duration,
+      live: broadcastBadgeForItem(liveInfo, datetime) === "LIVE",
+      broadcastBadge: broadcastBadgeForItem(liveInfo, datetime) || (link.live ? "LIVE" : ""),
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
@@ -7290,6 +7426,11 @@
           for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
             if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
           }
+          if (data.broadcastBadge && data.broadcastBadge !== prev.broadcastBadge) {
+            prev.broadcastBadge = data.broadcastBadge;
+            prev.live = data.broadcastBadge === "LIVE";
+            changed = true;
+          } else if (data.live && !prev.live) { prev.live = true; changed = true; }
           for (const k of ["likes", "views"]) {
             if ((data[k] || 0) > (prev[k] || 0)) { prev[k] = data[k]; changed = true; }
           }
@@ -9213,7 +9354,28 @@
   function buildSearchFiltersPanel() {
     searchTimePills = [];
     const timeRow = el("div", { class: "xvt-search-filter-pills", role: "group", "aria-label": "Time" });
-    for (const value of ["any", "1h", "24h", "7d"]) {
+    for (const value of ["any", "live", "1h", "24h", "7d"]) {
+      if (value === "live") {
+        searchLiveNowBtn = el("button", {
+          class: "xvt-search-filter-pill xvt-search-live-now", type: "button",
+          title: "Search live broadcasts", "aria-label": "Live now", "aria-pressed": "false"
+        }, [
+          el("span", { class: "xvt-search-live-dot", "aria-hidden": "true" }),
+          el("span", { text: "Live now" })
+        ]);
+        searchLiveNowBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const on = !searchLiveNowBtn.classList.contains("xvt-on");
+          searchLiveNowBtn.classList.toggle("xvt-on", on);
+          searchLiveNowBtn.setAttribute("aria-pressed", on ? "true" : "false");
+          searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { liveNow: on }));
+          persistSearchFilters();
+          renderSearchFilterChip();
+        });
+        timeRow.append(searchLiveNowBtn);
+        continue;
+      }
       const label = value === "any" ? "Any" : value;
       const btn = el("button", {
         class: "xvt-search-filter-pill", type: "button", text: label,
@@ -9291,7 +9453,7 @@
       runSearchFromFields();
     });
     searchFiltersPanel = el("div", {
-      class: "xvt-search-filters", hidden: "", role: "dialog", "aria-label": "Time and location filters"
+      class: "xvt-search-filters", hidden: "", role: "dialog", "aria-label": "Search filters"
     }, [
       el("div", { class: "xvt-search-filter-label", text: "Time" }),
       timeRow,
@@ -9315,6 +9477,10 @@
     if (searchNearMeBtn) {
       searchNearMeBtn.classList.toggle("xvt-on", !!next.nearMe);
       searchNearMeBtn.setAttribute("aria-pressed", next.nearMe ? "true" : "false");
+    }
+    if (searchLiveNowBtn) {
+      searchLiveNowBtn.classList.toggle("xvt-on", !!next.liveNow);
+      searchLiveNowBtn.setAttribute("aria-pressed", next.liveNow ? "true" : "false");
     }
     if (searchLocationClear) searchLocationClear.hidden = false;
   }
@@ -9407,6 +9573,7 @@
       searchFilters.nearMe = false;
     }
     if (fromUrl.time !== "any" && searchFilters.time === "any") searchFilters.time = fromUrl.time;
+    if (fromUrl.liveNow) searchFilters.liveNow = true;
     if (!searchFilters.keyword) {
       const rawKeyword = fromUrl.keyword || displaySearchKeyword(searchQueryFromLocation());
       searchFilters.keyword = stripSearchPlaceTerm(rawKeyword, searchFilters.location);
@@ -9433,6 +9600,7 @@
       time: time,
       location: nearMe ? "" : location,
       nearMe: nearMe,
+      liveNow: searchLiveNowBtn ? searchLiveNowBtn.classList.contains("xvt-on") : !!searchFilters.liveNow,
       keyword: searchField ? searchField.value : searchFilters.keyword
     });
   }
@@ -9457,12 +9625,19 @@
   }
 
   function navigateFilteredSearch(raw, mode) {
+    if (searchFiltersOpen) searchFilters = readSearchFiltersFromPanel();
     persistSearchFilters();
+    const liveNow = !!searchFilters.liveNow || !!(searchLiveNowBtn && searchLiveNowBtn.classList.contains("xvt-on"));
+    if (liveNow && !searchFilters.liveNow) {
+      searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { liveNow: true }));
+      persistSearchFilters();
+    }
     const query = buildFilteredSearchQuery({
       keyword: raw,
       time: searchFilters.time,
       location: searchFilters.location,
       nearMe: searchFilters.nearMe,
+      liveNow: liveNow,
       mode: mode,
       now: Date.now()
     });
@@ -9601,7 +9776,7 @@
       renderChannelMatchBar([]);
       return;
     }
-    const term = query.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    const term = displaySearchKeyword(query);
     let users = [];
     try { users = await fetchChannelMatches(term); } catch { users = []; }
     if (token !== channelMatchToken) return;
@@ -9614,9 +9789,13 @@
     else thumbImg.hidden = true;
     const dur = el("span", { class: "xvt-duration", text: item.duration || "" });
     if (!item.duration) dur.hidden = true;
+    const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
+    const liveBadge = el("span", { class: "xvt-live-badge" + (badgeText === "BROADCAST" ? " xvt-broadcast-badge" : ""), text: badgeText || "LIVE" });
+    if (!badgeText) liveBadge.hidden = true;
     const thumb = el("div", { class: "xvt-thumb" }, [
       thumbImg,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
+      liveBadge,
       dur,
       badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" || badge === "LATEST" ? " xvt-feature-badge-recent" : ""), text: badge }) : null
     ]);
@@ -9696,6 +9875,13 @@
     if (item.poster && img && img.src !== item.poster) { img.src = item.poster; img.hidden = false; }
     const dur = $(".xvt-duration", card);
     if (item.duration && dur) { dur.textContent = item.duration; dur.hidden = false; }
+    const liveBadge = $(".xvt-live-badge", card);
+    if (liveBadge) {
+      const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
+      liveBadge.hidden = !badgeText;
+      if (badgeText) liveBadge.textContent = badgeText;
+      liveBadge.classList.toggle("xvt-broadcast-badge", badgeText === "BROADCAST");
+    }
     const av = $(".xvt-avatar", card);
     if (item.avatar && av && !av.src) av.src = item.avatar;
     const title = $(".xvt-card-title", card);
@@ -11916,7 +12102,7 @@
       title.textContent = "Looking for posts…";
       sub.textContent = "Posts from this feed will appear here as X loads them. Try “Load More Posts”, or pick a feed above.";
     } else if (kind === "filters") {
-      const copy = searchFiltersEmptyCopy(viewMode);
+      const copy = searchFiltersEmptyCopy(viewMode, searchFilters);
       title.textContent = copy.title;
       sub.textContent = copy.sub;
     } else if (kind === "mosaic" || kind === "mosaic-pinned" || kind === "mosaic-collection") {
