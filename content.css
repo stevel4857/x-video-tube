@@ -147,13 +147,13 @@
   border: 1px solid #303030; border-right: none;
   border-radius: 20px 0 0 20px; padding: 0 16px; font-size: 15px; outline: none;
 }
-.xvt-search-filtered .xvt-search-input { padding-right: 8px; }
+.xvt-search-filtered .xvt-search-input { padding-right: 8px; min-width: 72px; }
 .xvt-search-input:focus { border-color: #1c62b9; }
 .xvt-search-filter-chip {
   appearance: none; border: 1px solid #303030; border-left: none; border-right: none;
   background: #121212; color: var(--xvt-text); cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px;
-  max-width: 42%; min-width: 0; padding: 0 8px 0 4px;
+  flex: 0 1 auto; max-width: min(52%, 220px); min-width: 0; padding: 0 8px 0 4px;
   font: inherit; font-size: 12px; font-weight: 700;
 }
 .xvt-search-filter-chip[hidden] { display: none !important; }
@@ -192,6 +192,20 @@
 }
 .xvt-search-filter-pill:hover { background: var(--xvt-hover); }
 .xvt-search-filter-pill.xvt-on { background: #f1f1f1; color: #0f0f0f; border-color: #f1f1f1; }
+.xvt-search-live-now {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+.xvt-search-live-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: #e11d2e; flex: 0 0 auto;
+  box-shadow: 0 0 0 0 rgba(225, 29, 46, 0.5);
+  animation: xvt-live-pulse 1.6s ease-out infinite;
+}
+.xvt-search-live-now.xvt-on .xvt-search-live-dot { background: #c41222; }
+@keyframes xvt-live-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(225, 29, 46, 0.5); }
+  70% { box-shadow: 0 0 0 6px rgba(225, 29, 46, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(225, 29, 46, 0); }
+}
 .xvt-search-location-row { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .xvt-search-location {
   flex: 1 1 160px; min-width: 0; height: 36px;
@@ -389,6 +403,12 @@
   background: rgba(0, 0, 0, 0.8); color: #fff; font-size: 12px; font-weight: 500;
   padding: 2px 5px; border-radius: 4px;
 }
+.xvt-live-badge {
+  position: absolute; left: 6px; bottom: 6px; z-index: 1;
+  background: #e11d2e; color: #fff; font-size: 11px; font-weight: 800;
+  letter-spacing: 0.04em; padding: 2px 6px; border-radius: 4px;
+}
+.xvt-live-badge[hidden] { display: none !important; }
 
 .xvt-card-body { display: flex; gap: 12px; padding: 12px 4px 0; }
 .xvt-avatar { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: #333; object-fit: cover; }
@@ -573,6 +593,7 @@ html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
   .xvt-search-location,
   .xvt-search-location-clear,
   .xvt-search-near-me,
+  .xvt-search-live-now,
   .xvt-search-filter-clear,
   .xvt-search-filter-apply,
   .xvt-empty-clear { min-height: 44px; }
@@ -589,6 +610,38 @@ html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
   .xvt-post-short { display: block; font-size: 12px; font-weight: 700; line-height: 1; }
 }
 @media (max-width: 599px) {
+  #xvt-overlay .xvt-search-row:has(.xvt-search-filter-chip:not([hidden])) {
+    grid-template-rows: auto;
+    overflow: visible;
+  }
+  #xvt-overlay .xvt-search-row:has(.xvt-search-filter-chip:not([hidden])) .xvt-search-row-inner {
+    overflow: visible;
+  }
+  .xvt-search-bar:has(.xvt-search-filter-chip:not([hidden])) {
+    flex-wrap: wrap;
+    height: auto;
+    row-gap: 6px;
+  }
+  .xvt-search-bar:has(.xvt-search-filter-chip:not([hidden])) .xvt-search-input {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-left: 10px;
+    padding-right: 6px;
+    border-radius: 20px 0 0 20px;
+  }
+  .xvt-search-bar:has(.xvt-search-filter-chip:not([hidden])) .xvt-search-btn {
+    order: 1;
+  }
+  .xvt-search-filter-chip:not([hidden]) {
+    order: 3;
+    flex: 1 1 100%;
+    max-width: 100%;
+    min-height: 36px;
+    border: 1px solid #303030;
+    border-radius: 18px;
+    justify-content: space-between;
+    padding: 0 10px;
+  }
   .xvt-search-row { gap: 6px; }
   .xvt-search-row-inner { gap: 6px; }
   .xvt-search-btn { width: 40px; flex: 0 0 40px; }
@@ -682,6 +735,7 @@ html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
 .xvt-card-featured .xvt-avatar { width: 42px; height: 42px; }
 .xvt-card-featured .xvt-card-author, .xvt-card-featured .xvt-card-sub { font-size: 14px; }
 .xvt-card-featured .xvt-duration { font-size: 13px; }
+.xvt-card-featured .xvt-live-badge { left: 12px; bottom: 12px; }
 .xvt-feature-badge {
   position: absolute; left: 12px; top: 12px;
   background: var(--xvt-accent); color: #fff;
