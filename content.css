@@ -409,6 +409,7 @@
   letter-spacing: 0.04em; padding: 2px 6px; border-radius: 4px;
 }
 .xvt-live-badge[hidden] { display: none !important; }
+.xvt-live-badge.xvt-broadcast-badge { background: rgba(15, 15, 15, 0.88); }
 
 .xvt-card-body { display: flex; gap: 12px; padding: 12px 4px 0; }
 .xvt-avatar { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; background: #333; object-fit: cover; }

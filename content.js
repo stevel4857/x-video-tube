@@ -5325,12 +5325,26 @@
       .trim();
   }
 
-  function displaySearchKeyword(query) {
-    return stripSearchFilterOperators(query)
-      .replace(/\s*filter:native_video\b/ig, " ")
+  const LIVE_BROADCAST_QUERY = "url:x.com/i/broadcasts";
+
+  function liveBroadcastQueryActive(query) {
+    const text = String(query || "");
+    return /\bfilter:broadcasts\b/i.test(text) || /\burl:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/broadcasts\b/i.test(text);
+  }
+
+  function stripLiveBroadcastOperators(query) {
+    return String(query || "")
       .replace(/\s*filter:broadcasts\b/ig, " ")
+      .replace(/\s*url:(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/i\/broadcasts\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function displaySearchKeyword(query) {
+    return stripLiveBroadcastOperators(stripSearchFilterOperators(query)
+      .replace(/\s*filter:native_video\b/ig, " ")
       .replace(/\s*filter:images\b/ig, " ")
-      .replace(/\s*filter:media\b/ig, " ")
+      .replace(/\s*filter:media\b/ig, " "))
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -5347,7 +5361,7 @@
     }
     const since = text.match(/\bsince_time:(\d+)\b/i);
     if (since) filters.time = inferSearchTimeFromSince(since[1], now);
-    if (/\bfilter:broadcasts\b/i.test(text)) filters.liveNow = true;
+    if (liveBroadcastQueryActive(text)) filters.liveNow = true;
     filters.keyword = stripSearchPlaceTerm(displaySearchKeyword(text), filters.location);
     return filters;
   }
@@ -5376,7 +5390,7 @@
 
   function mediaFilterForMode(mode, filters) {
     const next = normalizeSearchFilters(filters);
-    if (next.liveNow) return "filter:broadcasts";
+    if (next.liveNow) return LIVE_BROADCAST_QUERY;
     if (mode === "mosaic") return "filter:images";
     if (mode === "read") return "";
     return "filter:native_video";
@@ -5400,14 +5414,19 @@
     if (keyword) parts.push(keyword);
     const media = mediaFilterForMode(mode, filters);
     const joined = parts.join(" ");
-    if (filters.liveNow && media && !/\bfilter:broadcasts\b/i.test(joined)) parts.push(media);
+    if (filters.liveNow && media && !liveBroadcastQueryActive(joined)) parts.push(media);
     else if (mode === "watch" && media && !/\bfilter:native_video\b/i.test(joined)) parts.push(media);
     else if (mode === "mosaic" && media && searchFiltersActive(filters) && !/\bfilter:images\b/i.test(joined)) parts.push(media);
     const place = searchLocationQueryTerm(filters);
     if (place) parts.push(place);
     const since = searchSinceTime(filters.time, options.now);
     if (since != null) parts.push("since_time:" + since);
-    return parts.join(" ").replace(/\s+/g, " ").trim();
+    let query = parts.join(" ").replace(/\s+/g, " ").trim();
+    if (filters.liveNow) {
+      query = query.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+      if (!liveBroadcastQueryActive(query)) query = (query + " " + LIVE_BROADCAST_QUERY).trim();
+    }
+    return query;
   }
 
   function searchFeedForFilters(filters, currentFeed) {
@@ -5523,15 +5542,31 @@
     const hasCardWrapper = testIds.indexOf("card.wrapper") !== -1;
     const hasLiveEvent = testIds.some((id) => id === "broadcast" || id.indexOf("liveevent") !== -1 || id.indexOf("broadcast") !== -1);
     const hasLiveBadge = texts.some(liveBadgeText) || labels.some((label) => liveBadgeText(label) || (/\blive\b/i.test(String(label || "")) && /broadcast|stream|video/i.test(String(label || ""))));
+    const ended = texts.some((text) => /^(replay|ended|broadcast ended)$/i.test(String(text || "").trim()))
+      || labels.some((label) => /\b(replay|ended)\b/i.test(String(label || "")));
     const hasVideoPlayer = !!snap.hasVideoPlayer || testIds.some((id) => id === "videoplayer" || id === "videocomponent");
     const isBroadcast = hasBroadcastUrl || hasLiveEvent || (hasCardWrapper && (hasLiveBadge || hasBroadcastUrl));
-    const isLive = hasLiveBadge || hasBroadcastUrl || hasLiveEvent;
+    const isLive = !ended && hasLiveBadge;
+    const badge = isLive ? "LIVE" : (isBroadcast ? "BROADCAST" : "");
     return {
       broadcast: broadcast,
       isBroadcast: isBroadcast,
       isLive: isLive,
+      ended: ended,
+      badge: badge,
       collectable: hasVideoPlayer || isBroadcast || hasLiveBadge
     };
+  }
+
+  function broadcastBadgeForItem(signals, datetime, now) {
+    const info = signals && typeof signals === "object" ? signals : {};
+    if (info.badge === "LIVE") return "LIVE";
+    if (!info.isBroadcast && info.badge !== "BROADCAST") return "";
+    if (info.ended) return "BROADCAST";
+    const stamp = Date.parse(String(datetime || ""));
+    const base = Number.isFinite(Number(now)) ? Number(now) : Date.now();
+    if (Number.isFinite(stamp) && stamp > 0 && (base - stamp) <= 6 * 3600000) return "LIVE";
+    return "BROADCAST";
   }
   /* SEARCH_FILTERS_END */
   /* XVT_FEATURES_END */
@@ -7045,13 +7080,20 @@
 
   function liveBroadcastSnapshot(article) {
     if (!article) return { hrefs: [], testIds: [], labels: [], texts: [], hasVideoPlayer: false };
-    const hrefs = $$("a[href]", article).map((node) => node.getAttribute("href") || "");
+    const hrefs = [];
+    for (const node of $$("a[href], [href], [data-href]", article)) {
+      hrefs.push(node.getAttribute("href") || "");
+      hrefs.push(node.getAttribute("data-href") || "");
+    }
+    const text = String(article.textContent || "");
+    const broadcastHits = text.match(/\/i\/broadcasts\/[A-Za-z0-9_-]{4,64}/ig) || [];
+    for (const hit of broadcastHits) hrefs.push(hit);
     const testIds = $$("[data-testid]", article).map((node) => node.getAttribute("data-testid") || "");
     const labels = $$("[aria-label]", article).map((node) => node.getAttribute("aria-label") || "");
-    const texts = $$("span, div", article)
+    const texts = $$("span, div, p", article)
       .filter((node) => node.childElementCount === 0)
       .map((node) => (node.textContent || "").replace(/\s+/g, " ").trim())
-      .filter((text) => text && text.length <= 16);
+      .filter((text) => text && text.length <= 24);
     return {
       hrefs: hrefs,
       testIds: testIds,
@@ -7129,7 +7171,8 @@
       likes, views, replies,
       id: link.id, url: link.url, handle, name,
       avatar, timeText, datetime, caption, captionFull, captionParts, poster, duration,
-      live: !!(liveInfo.isLive || link.live),
+      live: broadcastBadgeForItem(liveInfo, datetime) === "LIVE",
+      broadcastBadge: broadcastBadgeForItem(liveInfo, datetime) || (link.live ? "LIVE" : ""),
       lang: languagePrimary(postLang) || scriptLanguage(caption)
     };
   }
@@ -7383,7 +7426,11 @@
           for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
             if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
           }
-          if (data.live && !prev.live) { prev.live = true; changed = true; }
+          if (data.broadcastBadge && data.broadcastBadge !== prev.broadcastBadge) {
+            prev.broadcastBadge = data.broadcastBadge;
+            prev.live = data.broadcastBadge === "LIVE";
+            changed = true;
+          } else if (data.live && !prev.live) { prev.live = true; changed = true; }
           for (const k of ["likes", "views"]) {
             if ((data[k] || 0) > (prev[k] || 0)) { prev[k] = data[k]; changed = true; }
           }
@@ -9322,6 +9369,9 @@
           const on = !searchLiveNowBtn.classList.contains("xvt-on");
           searchLiveNowBtn.classList.toggle("xvt-on", on);
           searchLiveNowBtn.setAttribute("aria-pressed", on ? "true" : "false");
+          searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { liveNow: on }));
+          persistSearchFilters();
+          renderSearchFilterChip();
         });
         timeRow.append(searchLiveNowBtn);
         continue;
@@ -9550,7 +9600,7 @@
       time: time,
       location: nearMe ? "" : location,
       nearMe: nearMe,
-      liveNow: !!(searchLiveNowBtn && searchLiveNowBtn.classList.contains("xvt-on")),
+      liveNow: searchLiveNowBtn ? searchLiveNowBtn.classList.contains("xvt-on") : !!searchFilters.liveNow,
       keyword: searchField ? searchField.value : searchFilters.keyword
     });
   }
@@ -9575,13 +9625,19 @@
   }
 
   function navigateFilteredSearch(raw, mode) {
+    if (searchFiltersOpen) searchFilters = readSearchFiltersFromPanel();
     persistSearchFilters();
+    const liveNow = !!searchFilters.liveNow || !!(searchLiveNowBtn && searchLiveNowBtn.classList.contains("xvt-on"));
+    if (liveNow && !searchFilters.liveNow) {
+      searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { liveNow: true }));
+      persistSearchFilters();
+    }
     const query = buildFilteredSearchQuery({
       keyword: raw,
       time: searchFilters.time,
       location: searchFilters.location,
       nearMe: searchFilters.nearMe,
-      liveNow: searchFilters.liveNow,
+      liveNow: liveNow,
       mode: mode,
       now: Date.now()
     });
@@ -9720,7 +9776,7 @@
       renderChannelMatchBar([]);
       return;
     }
-    const term = query.replace(/\s*filter:native_video\b/ig, " ").replace(/\s*filter:broadcasts\b/ig, " ").replace(/\s+/g, " ").trim();
+    const term = displaySearchKeyword(query);
     let users = [];
     try { users = await fetchChannelMatches(term); } catch { users = []; }
     if (token !== channelMatchToken) return;
@@ -9733,8 +9789,9 @@
     else thumbImg.hidden = true;
     const dur = el("span", { class: "xvt-duration", text: item.duration || "" });
     if (!item.duration) dur.hidden = true;
-    const liveBadge = el("span", { class: "xvt-live-badge", text: "LIVE" });
-    if (!item.live) liveBadge.hidden = true;
+    const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
+    const liveBadge = el("span", { class: "xvt-live-badge" + (badgeText === "BROADCAST" ? " xvt-broadcast-badge" : ""), text: badgeText || "LIVE" });
+    if (!badgeText) liveBadge.hidden = true;
     const thumb = el("div", { class: "xvt-thumb" }, [
       thumbImg,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
@@ -9819,7 +9876,12 @@
     const dur = $(".xvt-duration", card);
     if (item.duration && dur) { dur.textContent = item.duration; dur.hidden = false; }
     const liveBadge = $(".xvt-live-badge", card);
-    if (liveBadge) liveBadge.hidden = !item.live;
+    if (liveBadge) {
+      const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
+      liveBadge.hidden = !badgeText;
+      if (badgeText) liveBadge.textContent = badgeText;
+      liveBadge.classList.toggle("xvt-broadcast-badge", badgeText === "BROADCAST");
+    }
     const av = $(".xvt-avatar", card);
     if (item.avatar && av && !av.src) av.src = item.avatar;
     const title = $(".xvt-card-title", card);

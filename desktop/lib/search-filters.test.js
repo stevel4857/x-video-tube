@@ -15,7 +15,7 @@ function loadSearchFilters() {
   assert.ok(start !== -1 && end > start, "search filters policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { emptySearchFilters, normalizeSearchTime, sanitizeSearchLocation, searchPlaceTerm, normalizeSearchFilters, searchFiltersActive, searchTimeMs, searchSinceTime, searchLocationQueryTerm, stripSearchFilterOperators, stripSearchPlaceTerm, displaySearchKeyword, parseSearchFiltersFromQuery, inferSearchTimeFromSince, searchFilterChipLabel, mediaFilterForMode, searchKeywordForQuery, buildFilteredSearchQuery, searchFeedForFilters, searchFilterUrl, itemTimestampMs, timeFilterCutoffMs, itemPassesTimeFilter, filterItemsByTime, searchFiltersEmptyCopy, clearSearchFilters, broadcastFromHref, liveBadgeText, liveBroadcastSignals, SEARCH_FILTERS_STORE };"
+    body + "\nreturn { emptySearchFilters, normalizeSearchTime, sanitizeSearchLocation, searchPlaceTerm, normalizeSearchFilters, searchFiltersActive, searchTimeMs, searchSinceTime, searchLocationQueryTerm, stripSearchFilterOperators, stripSearchPlaceTerm, displaySearchKeyword, parseSearchFiltersFromQuery, inferSearchTimeFromSince, searchFilterChipLabel, mediaFilterForMode, searchKeywordForQuery, buildFilteredSearchQuery, searchFeedForFilters, searchFilterUrl, itemTimestampMs, timeFilterCutoffMs, itemPassesTimeFilter, filterItemsByTime, searchFiltersEmptyCopy, clearSearchFilters, broadcastFromHref, liveBadgeText, liveBroadcastSignals, broadcastBadgeForItem, liveBroadcastQueryActive, LIVE_BROADCAST_QUERY, SEARCH_FILTERS_STORE };"
   )();
 }
 
@@ -192,15 +192,16 @@ test("clearing filters resets time, location, Near me, and Live now while keepin
   assert.match(api.searchFiltersEmptyCopy("watch", { liveNow: true }).title, /live broadcasts/);
 });
 
-test("Live now queries replace native video with broadcasts and keep keyword, location, and time", () => {
+test("Live now queries use url:x.com/i/broadcasts and never emit filter:native_video", () => {
+  const live = "url:x.com/i/broadcasts";
   const standalone = api.buildFilteredSearchQuery({
     keyword: "",
     liveNow: true,
     mode: "watch",
     now: NOW
   });
-  assert.equal(standalone, "filter:broadcasts");
-  assert.doesNotMatch(standalone, /filter:native_video/);
+  assert.equal(standalone, live);
+  assert.doesNotMatch(standalone, /filter:native_video|filter:broadcasts/);
   assert.match(api.searchFilterUrl(standalone, { liveNow: true }, "top"), /[?&]f=live(?:&|$)/);
 
   const keyword = api.buildFilteredSearchQuery({
@@ -209,17 +210,29 @@ test("Live now queries replace native video with broadcasts and keep keyword, lo
     mode: "watch",
     now: NOW
   });
-  assert.equal(keyword, "wildfire filter:broadcasts");
+  assert.equal(keyword, "wildfire " + live);
+  assert.doesNotMatch(keyword, /filter:native_video/);
   assert.equal(api.displaySearchKeyword(keyword), "wildfire");
 
   const located = api.buildFilteredSearchQuery({
+    keyword: "",
+    liveNow: true,
+    location: "Denver, CO",
+    mode: "watch",
+    now: NOW
+  });
+  assert.equal(located, live + " Denver");
+  assert.doesNotMatch(located, /filter:native_video/);
+
+  const locatedKeyword = api.buildFilteredSearchQuery({
     keyword: "fire",
     liveNow: true,
     location: "Denver, CO",
     mode: "watch",
     now: NOW
   });
-  assert.equal(located, "fire filter:broadcasts Denver");
+  assert.equal(locatedKeyword, "fire " + live + " Denver");
+  assert.doesNotMatch(locatedKeyword, /filter:native_video/);
 
   const nearMe = api.buildFilteredSearchQuery({
     keyword: "fire",
@@ -229,9 +242,20 @@ test("Live now queries replace native video with broadcasts and keep keyword, lo
     mode: "watch",
     now: NOW
   });
-  assert.equal(nearMe, "fire filter:broadcasts near:me since_time:" + api.searchSinceTime("1h", NOW));
+  assert.equal(nearMe, "fire " + live + " near:me since_time:" + api.searchSinceTime("1h", NOW));
+  assert.doesNotMatch(nearMe, /filter:native_video/);
   assert.match(api.searchFilterUrl(nearMe, { liveNow: true, nearMe: true, time: "1h" }, "live"), /[?&]lf=on(?:&|$)/);
   assert.match(api.searchFilterUrl(nearMe, { liveNow: true, nearMe: true }, "top"), /[?&]f=live(?:&|$)/);
+
+  const timed = api.buildFilteredSearchQuery({
+    keyword: "news",
+    liveNow: true,
+    time: "24h",
+    mode: "watch",
+    now: NOW
+  });
+  assert.equal(timed, "news " + live + " since_time:" + api.searchSinceTime("24h", NOW));
+  assert.doesNotMatch(timed, /filter:native_video/);
 
   const read = api.buildFilteredSearchQuery({
     keyword: "briefing",
@@ -239,18 +263,20 @@ test("Live now queries replace native video with broadcasts and keep keyword, lo
     mode: "read",
     now: NOW
   });
-  assert.equal(read, "briefing filter:broadcasts");
+  assert.equal(read, "briefing " + live);
 
   assert.equal(api.searchFilterChipLabel({ liveNow: true }), "Live now");
   assert.equal(api.searchFilterChipLabel({ liveNow: true, location: "Denver, CO" }), "Live now · Denver, CO");
   assert.equal(api.searchFilterChipLabel({ liveNow: true, time: "24h", nearMe: true }), "Live now · 24h · Near me");
   assert.equal(api.searchFiltersActive({ liveNow: true }), true);
 
-  const parsed = api.parseSearchFiltersFromQuery("fire filter:broadcasts Denver since_time:" + api.searchSinceTime("1h", NOW), NOW);
+  const parsed = api.parseSearchFiltersFromQuery("fire " + live + " Denver since_time:" + api.searchSinceTime("1h", NOW), NOW);
   assert.equal(parsed.liveNow, true);
   assert.equal(parsed.time, "1h");
   assert.equal(api.stripSearchPlaceTerm(parsed.keyword, "Denver, CO"), "fire");
-  assert.equal(api.displaySearchKeyword("fire filter:broadcasts"), "fire");
+  assert.equal(api.displaySearchKeyword("fire " + live), "fire");
+  assert.equal(api.displaySearchKeyword("news url:twitter.com/i/broadcasts"), "news");
+  assert.equal(api.liveBroadcastQueryActive("url:x.com/i/broadcasts"), true);
 });
 
 test("live broadcast card detection recognizes broadcast URLs, LIVE badges, and card wrappers", () => {
@@ -273,7 +299,31 @@ test("live broadcast card detection recognizes broadcast URLs, LIVE badges, and 
   assert.equal(broadcastCard.collectable, true);
   assert.equal(broadcastCard.isLive, true);
   assert.equal(broadcastCard.isBroadcast, true);
+  assert.equal(broadcastCard.badge, "LIVE");
   assert.equal(broadcastCard.broadcast.id, "1abcLIVE777");
+
+  const endedBroadcast = api.liveBroadcastSignals({
+    hrefs: ["/i/broadcasts/1endedReplay"],
+    testIds: ["tweet", "card.wrapper", "videoPlayer"],
+    labels: ["Broadcast"],
+    texts: ["Replay"],
+    hasVideoPlayer: true
+  });
+  assert.equal(endedBroadcast.isBroadcast, true);
+  assert.equal(endedBroadcast.badge, "BROADCAST");
+  assert.equal(api.broadcastBadgeForItem(endedBroadcast, new Date(NOW - 30 * 60 * 1000).toISOString(), NOW), "BROADCAST");
+
+  const recentBroadcast = api.liveBroadcastSignals({
+    hrefs: ["https://x.com/i/broadcasts/1recentLive"],
+    testIds: ["tweet", "videoPlayer"],
+    labels: [],
+    texts: [],
+    hasVideoPlayer: true
+  });
+  assert.equal(recentBroadcast.isBroadcast, true);
+  assert.equal(recentBroadcast.badge, "BROADCAST");
+  assert.equal(api.broadcastBadgeForItem(recentBroadcast, new Date(NOW - 20 * 60 * 1000).toISOString(), NOW), "LIVE");
+  assert.equal(api.broadcastBadgeForItem(recentBroadcast, new Date(NOW - 8 * 3600000).toISOString(), NOW), "BROADCAST");
 
   const liveEvent = api.liveBroadcastSignals({
     hrefs: ["/news/status/888"],
@@ -318,8 +368,9 @@ test("the overlay opens filters from the search box and does not add a top-bar b
   assert.match(content, /text: "Clear filters"/);
   assert.match(content, /since_time:/);
   assert.match(content, /near:me/);
-  assert.match(content, /filter:broadcasts/);
+  assert.match(content, /url:x.com\/i\/broadcasts/);
   assert.match(content, /\/i\/broadcasts\//);
+  assert.match(content, /xvt-broadcast-badge/);
   assert.match(content, /xvt-live-badge/);
   assert.match(content, /card\.wrapper/);
   assert.doesNotMatch(content, /within:25mi/);
