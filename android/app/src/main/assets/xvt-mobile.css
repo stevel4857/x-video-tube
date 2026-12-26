@@ -404,6 +404,26 @@ html.xvt-theater #xvt-theater-bar {
   }
 }
 
+@media (max-width: 960px) {
+  :root { --xvt-stage-bottom: 148px; }
+  #xvt-watch-meta {
+    height: var(--xvt-stage-bottom);
+    flex-wrap: wrap;
+    align-content: center;
+    overflow: hidden;
+    padding: 8px 12px;
+  }
+  .xvt-watch-caption-wrap { flex: 1 1 160px; min-width: 0; }
+  .xvt-watch-actions {
+    flex: 1 1 100%;
+    margin-left: 0;
+    flex-wrap: wrap;
+    overflow: visible;
+    max-width: 100%;
+  }
+  #xvt-watch-full-link { max-width: 100%; }
+}
+
 @media (max-width: 599px) {
   :root { --xvt-stage-bottom: 196px; }
   #xvt-watch-meta {
