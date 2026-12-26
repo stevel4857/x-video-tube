@@ -713,10 +713,22 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
 }
 #xvt-watch-meta.xvt-in-fullscreen * { pointer-events: auto; }
 #xvt-watch-share .xvt-watch-action-label { display: inline; }
+#xvt-watch-full-link .xvt-watch-action-label { display: inline; }
+#xvt-watch-full-link { max-width: 240px; min-width: 0; }
+.xvt-watch-full-link-host {
+  color: #aaa; font-weight: 500; max-width: 110px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.xvt-watch-full-link-host[hidden] { display: none !important; }
 .xvt-watch-action[hidden] { display: none !important; }
+@media (max-width: 1100px) {
+  .xvt-watch-full-link-host { display: none; }
+}
 @media (max-width: 720px) {
   .xvt-watch-action-label { display: none; }
   .xvt-watch-action { padding: 8px; }
+  #xvt-watch-full-link .xvt-watch-action-label { display: inline; }
+  #xvt-watch-full-link { padding: 8px 12px; max-width: 160px; }
 }
 .xvt-theater-title-text { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1793,6 +1805,7 @@ button.xvt-text-link { display: inline; }
   }
   .xvt-watch-action { min-height: 44px; padding: 8px 12px; }
   .xvt-watch-action-label { display: inline; }
+  #xvt-watch-full-link { max-width: 100%; }
 }
 
 #xvt-toast {

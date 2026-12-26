@@ -503,7 +503,7 @@ test("Watch Stage Copy link uses the canonical X post URL and a Copied label", (
   assert.equal(policy.watchShareButtonLabel(true), "Copied");
   assert.match(content, /id: "xvt-watch-share"/);
   assert.match(content, /text: "Copy link"/);
-  assert.match(content, /watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn/);
+  assert.match(content, /watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn, watchFullLinkBtn/);
   assert.match(fnBody(content, "copyWatchPostLink"), /navigator\.clipboard\.writeText/);
   assert.match(fnBody(content, "copyWatchPostLink"), /copyTextFallback/);
   assert.match(fnBody(content, "copyWatchPostLink"), /canonicalWatchPostUrl|currentWatchShareUrl/);

@@ -16,6 +16,7 @@ const { ensureContentScript, cancelEnsure, hasOverlay, REMOVE_GRID_SCRIPT } = re
 const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
 const { videoDownloadUrl, videoSaveName, downloadVideoFile } = require("./lib/video-download");
+const { safeExternalWindowUrl, externalWindowOptions } = require("./lib/external-window");
 const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent, composerWindowPlan } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
@@ -135,6 +136,10 @@ async function start() {
   ipcMain.handle("xvt-open-composer", (event) => {
     openComposerWindow(BrowserWindow.fromWebContents(event.sender));
     return true;
+  });
+
+  ipcMain.handle("xvt-open-external-window", (event, url) => {
+    return openExternalWindow(url, BrowserWindow.fromWebContents(event.sender));
   });
 
   ipcMain.handle("xvt-save-video", async (event, payload) => {
@@ -383,6 +388,51 @@ function toggleFullscreen() {
 
 const composerContents = new WeakSet();
 let composerWindow = null;
+let externalLinkWindow = null;
+
+function openExternalWindow(url, parent) {
+  const href = safeExternalWindowUrl(url);
+  if (!href) return false;
+  if (externalLinkWindow && !externalLinkWindow.isDestroyed()) {
+    externalLinkWindow.loadURL(href);
+    if (externalLinkWindow.isMinimized()) externalLinkWindow.restore();
+    externalLinkWindow.show();
+    externalLinkWindow.focus();
+    return true;
+  }
+  const win = new BrowserWindow({
+    ...externalWindowOptions(session.defaultSession),
+    icon: getWindowIcon(app.isPackaged),
+    parent: undefined
+  });
+  const contents = win.webContents;
+  const keepHttp = (event, next) => {
+    if (!safeExternalWindowUrl(next) && next !== "about:blank") event.preventDefault();
+  };
+  contents.on("will-navigate", keepHttp);
+  contents.on("will-redirect", keepHttp);
+  contents.setWindowOpenHandler(({ url }) => {
+    if (!safeExternalWindowUrl(url) && url !== "about:blank") return { action: "deny" };
+    return {
+      action: "allow",
+      overrideBrowserWindowOptions: {
+        ...externalWindowOptions(session.defaultSession),
+        icon: getWindowIcon(app.isPackaged)
+      }
+    };
+  });
+  win.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    const next = String(title || "").trim();
+    win.setTitle(next || "Full link");
+  });
+  win.on("closed", () => {
+    if (externalLinkWindow === win) externalLinkWindow = null;
+  });
+  externalLinkWindow = win;
+  win.loadURL(href);
+  return true;
+}
 
 function openComposerWindow(parent) {
   if (composerWindow && !composerWindow.isDestroyed()) {

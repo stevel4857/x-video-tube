@@ -412,6 +412,8 @@ html.xvt-theater #xvt-theater-bar {
 #xvt-watch-remove { padding: 8px 12px; }
 #xvt-watch-share .xvt-watch-action-label { display: inline; }
 #xvt-watch-share { padding: 8px 12px; }
+#xvt-watch-full-link .xvt-watch-action-label { display: inline; }
+#xvt-watch-full-link { padding: 8px 12px; }
 #xvt-watch-meta.xvt-in-fullscreen { min-height: 64px; }
 .xvt-watch-actions { min-width: 0; }
 .xvt-studio-tab,

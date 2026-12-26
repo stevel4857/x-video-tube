@@ -53,6 +53,11 @@ const STATUS = `<!DOCTYPE html>
   <a href="/bob/status/333"><time datetime="2026-12-11T00:00:00.000Z">Dec 11</time></a>
   <div data-testid="tweetText">Nice video</div>
 </article>
+<article data-testid="tweet">
+  <div data-testid="User-Name"><span>Ada Lovelace</span><span>@ada</span></div>
+  <a href="/ada/status/444"><time datetime="2026-12-11T00:01:00.000Z">Dec 11</time></a>
+  <div data-testid="tweetText">Full version: <a href="https://t.co/fullcut" title="https://example.com/full-cut" data-expanded-url="https://example.com/full-cut">example.com/full-cut</a></div>
+</article>
 </body></html>`;
 
 const BOOKMARKS_GQL = {
@@ -160,6 +165,76 @@ const TWEET_DETAIL_GQL = {
   }
 };
 
+const TWEET_DETAIL_111 = {
+  data: {
+    threaded_conversation_with_injections_v2: {
+      timeline: {
+        instructions: [{
+          entries: [
+            {
+              entryId: "tweet-111",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "111",
+                      legacy: { full_text: "First video", conversation_id_str: "111" },
+                      core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada Lovelace" } } } }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              entryId: "tweet-333",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "333",
+                      legacy: {
+                        full_text: "Nice video",
+                        conversation_id_str: "111",
+                        in_reply_to_status_id_str: "111"
+                      },
+                      core: { user_results: { result: { legacy: { screen_name: "bob", name: "Bob" } } } }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              entryId: "tweet-444",
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      rest_id: "444",
+                      legacy: {
+                        full_text: "Full version: https://t.co/fullcut",
+                        conversation_id_str: "111",
+                        in_reply_to_status_id_str: "111",
+                        entities: {
+                          urls: [{
+                            url: "https://t.co/fullcut",
+                            expanded_url: "https://example.com/full-cut",
+                            display_url: "example.com/full-cut"
+                          }]
+                        }
+                      },
+                      core: { user_results: { result: { legacy: { screen_name: "ada", name: "Ada Lovelace" } } } }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }]
+      }
+    }
+  }
+};
+
 function graphqlResponse(url) {
   const path = url.pathname;
   if (path.includes("/Bookmarks")) {
@@ -169,7 +244,12 @@ function graphqlResponse(url) {
     return new Response(JSON.stringify(FOLDERS_GQL), { headers: { "content-type": "application/json" } });
   }
   if (path.includes("/TweetDetail")) {
-    return new Response(JSON.stringify(TWEET_DETAIL_GQL), { headers: { "content-type": "application/json" } });
+    let focal = "";
+    try {
+      focal = String(JSON.parse(url.searchParams.get("variables") || "{}").focalTweetId || "");
+    } catch { focal = ""; }
+    const body = focal === "111" ? TWEET_DETAIL_111 : TWEET_DETAIL_GQL;
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }
   return new Response(JSON.stringify({ data: {} }), { headers: { "content-type": "application/json" } });
 }
@@ -215,6 +295,9 @@ function install() {
         if (url.pathname.includes("/graphql/")) return graphqlResponse(url);
         const html = /\/status\/111/.test(url.pathname) || /\/status\/222/.test(url.pathname) ? STATUS : HOME;
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+      }
+      if (host === "example.com") {
+        return new Response("<!DOCTYPE html><html><body>full cut</body></html>", { headers: { "content-type": "text/html; charset=utf-8" } });
       }
       return net.fetch(request, { bypassCustomProtocolHandlers: true });
     });
@@ -295,6 +378,7 @@ async function runSmoke(win) {
       watchCommentsPopup: !!document.getElementById("xvt-watch-comments-popup"),
       watchCommentsBtn: !!document.getElementById("xvt-watch-comments"),
       watchShareBtn: !!document.getElementById("xvt-watch-share"),
+      watchFullLinkBtn: !!document.getElementById("xvt-watch-full-link"),
       autoplay: text(".xvt-autoplay-btn"),
       theater: !!document.getElementById("xvt-theater-bar"),
       upNext: !!document.getElementById("xvt-upnext")
@@ -307,6 +391,7 @@ async function runSmoke(win) {
   assert(shell.commentsButtons === 1, "one top-bar Comments button");
   assert(!shell.watchCommentsPopup && !shell.watchCommentsBtn, "duplicate Watch comments popup is gone");
   assert(shell.watchShareBtn, "Watch Stage Copy link button");
+  assert(shell.watchFullLinkBtn, "Watch Stage Full link button");
   assert(shell.autoplay === "Autoplay: ON", "autoplay default, got " + shell.autoplay);
 
   await openHelpFromMenu(wc);
@@ -338,6 +423,23 @@ async function runSmoke(win) {
   await waitFor(() => wc.executeJavaScript(`(document.querySelector("#xvt-watch-share .xvt-watch-action-label") || {}).textContent === "Copied"`), 4000, "copy link confirmation");
   const copied = await wc.executeJavaScript(`navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : ""`);
   if (copied) assert(copied === "https://x.com/ada/status/111", "copied canonical post url, got " + copied);
+
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const btn = document.getElementById("xvt-watch-full-link");
+    return !!(btn && btn.hidden === false && (btn.dataset.href || "") === "https://example.com/full-cut");
+  })()`), 8000, "full link button");
+  const beforeWindows = BrowserWindow.getAllWindows().length;
+  await wc.executeJavaScript(`document.getElementById("xvt-watch-full-link").click()`);
+  await waitFor(() => BrowserWindow.getAllWindows().some((item) => {
+    if (item === win || item.isDestroyed()) return false;
+    const href = item.webContents.getURL() || "";
+    return href.includes("example.com/full-cut");
+  }), 8000, "full link pop-out");
+  assert(BrowserWindow.getAllWindows().length >= beforeWindows, "full link opened a window");
+  assert((global.__xvtOpenedExternal || []).every((href) => !String(href).includes("example.com/full-cut")), "full link stayed in the app pop-out");
+  for (const item of BrowserWindow.getAllWindows()) {
+    if (item !== win && !item.isDestroyed()) item.close();
+  }
 
   await wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.querySelector(".xvt-autoplay-btn").textContent === "Autoplay: OFF"`), 4000, "autoplay off");
