@@ -3861,7 +3861,10 @@
         timeText: post.timeText,
         caption: post.title || post.text
       });
-      if (pin) cards.push(pin);
+      if (pin) {
+        pin.datetime = post.datetime || "";
+        cards.push(pin);
+      }
     }
     return cards;
   }
@@ -5234,6 +5237,233 @@
     };
   }
   /* TWEET_DOM_END */
+
+  /* SEARCH_FILTERS_START */
+  const SEARCH_FILTERS_STORE = "xvt:searchFilters";
+  const SEARCH_TIME_MS = { "1h": 3600000, "24h": 86400000, "7d": 604800000 };
+
+  function emptySearchFilters() {
+    return { time: "any", location: "", radius: "25mi", keyword: "" };
+  }
+
+  function normalizeSearchTime(value) {
+    const raw = String(value || "").trim().toLowerCase();
+    if (raw === "1h" || raw === "24h" || raw === "7d") return raw;
+    return "any";
+  }
+
+  function normalizeSearchRadius(value) {
+    const raw = String(value || "").trim().toLowerCase().replace(/\s+/g, "");
+    if (raw === "50" || raw === "50mi") return "50mi";
+    if (raw === "100" || raw === "100mi") return "100mi";
+    return "25mi";
+  }
+
+  function sanitizeSearchLocation(value) {
+    return String(value == null ? "" : value)
+      .replace(/["“”]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 80);
+  }
+
+  function normalizeSearchFilters(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    return {
+      time: normalizeSearchTime(src.time),
+      location: sanitizeSearchLocation(src.location),
+      radius: normalizeSearchRadius(src.radius),
+      keyword: displaySearchKeyword(src.keyword)
+    };
+  }
+
+  function searchFiltersActive(filters) {
+    const next = normalizeSearchFilters(filters);
+    return next.time !== "any" || !!next.location;
+  }
+
+  function searchTimeMs(time) {
+    return SEARCH_TIME_MS[normalizeSearchTime(time)] || 0;
+  }
+
+  function searchSinceTime(time, now) {
+    const ms = searchTimeMs(time);
+    if (!ms) return null;
+    const stamp = Number(now);
+    const base = Number.isFinite(stamp) ? stamp : Date.now();
+    return Math.floor((base - ms) / 1000);
+  }
+
+  function searchNearOperator(location, radius) {
+    const place = sanitizeSearchLocation(location);
+    if (!place) return "";
+    return 'near:"' + place + '" within:' + normalizeSearchRadius(radius);
+  }
+
+  function stripSearchFilterOperators(query) {
+    return String(query || "")
+      .replace(/\s*near:"[^"]*"\s*/ig, " ")
+      .replace(/\s*near:[^\s"]+\s*/ig, " ")
+      .replace(/\s*within:\d+(?:\.\d+)?(?:mi|km)\b/ig, " ")
+      .replace(/\s*since_time:\d+\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function displaySearchKeyword(query) {
+    return stripSearchFilterOperators(query)
+      .replace(/\s*filter:native_video\b/ig, " ")
+      .replace(/\s*filter:images\b/ig, " ")
+      .replace(/\s*filter:media\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseSearchFiltersFromQuery(query, now) {
+    const text = String(query || "");
+    const filters = emptySearchFilters();
+    const quoted = text.match(/\bnear:"([^"]*)"/i);
+    const bare = !quoted ? text.match(/\bnear:([^\s"]+)/i) : null;
+    if (quoted) filters.location = sanitizeSearchLocation(quoted[1]);
+    else if (bare) filters.location = sanitizeSearchLocation(bare[1]);
+    const within = text.match(/\bwithin:(\d+)\s*(mi|km)\b/i);
+    if (within && within[2].toLowerCase() === "mi") filters.radius = normalizeSearchRadius(within[1] + "mi");
+    const since = text.match(/\bsince_time:(\d+)\b/i);
+    if (since) filters.time = inferSearchTimeFromSince(since[1], now);
+    filters.keyword = displaySearchKeyword(text);
+    return filters;
+  }
+
+  function inferSearchTimeFromSince(since, now) {
+    const ts = Number(since);
+    if (!Number.isFinite(ts) || ts <= 0) return "any";
+    const stamp = Number(now);
+    const base = Number.isFinite(stamp) ? stamp : Date.now();
+    const age = (base / 1000) - ts;
+    if (age <= 3600 + 180) return "1h";
+    if (age <= 86400 + 180) return "24h";
+    if (age <= 604800 + 180) return "7d";
+    return "any";
+  }
+
+  function searchFilterChipLabel(filters) {
+    const next = normalizeSearchFilters(filters);
+    const bits = [];
+    if (next.time !== "any") bits.push(next.time);
+    if (next.location) bits.push(next.location);
+    return bits.join(" · ");
+  }
+
+  function mediaFilterForMode(mode) {
+    if (mode === "mosaic") return "filter:images";
+    if (mode === "read") return "";
+    return "filter:native_video";
+  }
+
+  function searchKeywordForQuery(raw) {
+    const keyword = displaySearchKeyword(raw);
+    const from = keyword.match(/^from:@?([A-Za-z0-9_]{1,15})$/i);
+    if (from) return "from:" + from[1];
+    const at = keyword.match(/^@([A-Za-z0-9_]{1,15})$/);
+    if (at) return "from:" + at[1];
+    return keyword;
+  }
+
+  function buildFilteredSearchQuery(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const mode = options.mode === "read" || options.mode === "mosaic" ? options.mode : "watch";
+    const filters = normalizeSearchFilters(options);
+    const keyword = searchKeywordForQuery(options.keyword);
+    const parts = [];
+    if (keyword) parts.push(keyword);
+    const media = mediaFilterForMode(mode);
+    const joined = parts.join(" ");
+    if (mode === "watch" && media && !/\bfilter:native_video\b/i.test(joined)) parts.push(media);
+    if (mode === "mosaic" && media && searchFiltersActive(filters) && !/\bfilter:images\b/i.test(joined)) parts.push(media);
+    const near = searchNearOperator(filters.location, filters.radius);
+    if (near) parts.push(near);
+    const since = searchSinceTime(filters.time, options.now);
+    if (since != null) parts.push("since_time:" + since);
+    return parts.join(" ").replace(/\s+/g, " ").trim();
+  }
+
+  function searchFeedForFilters(filters, currentFeed) {
+    if (String(currentFeed || "") === "top") return "top";
+    return "live";
+  }
+
+  function searchFilterUrl(query, filters, feed) {
+    const q = String(query || "").trim();
+    const sort = searchFeedForFilters(filters, feed);
+    return "https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + sort;
+  }
+
+  function itemTimestampMs(item) {
+    if (!item || typeof item !== "object") return 0;
+    const numeric = [item.time, item.timestamp, item.createdAtMs, item.created_at_ms];
+    for (let i = 0; i < numeric.length; i++) {
+      const value = numeric[i];
+      if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+        return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+      }
+      if (typeof value === "string" && /^\d{10,13}$/.test(value.trim())) {
+        const n = Number(value.trim());
+        if (n > 0) return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+      }
+    }
+    const stamps = [item.datetime, item.created_at, item.createdAt, item.date];
+    for (let i = 0; i < stamps.length; i++) {
+      const raw = stamps[i];
+      if (raw == null || raw === "") continue;
+      if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+        return raw < 1e12 ? Math.round(raw * 1000) : Math.round(raw);
+      }
+      const parsed = Date.parse(String(raw));
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const id = String(item.postId || item.id || "").split(":")[0];
+    try {
+      const n = BigInt(id || "0");
+      if (n > 0n) return Number((n >> 22n) + 1288834974657n);
+    } catch { /* ignore malformed ids */ }
+    return 0;
+  }
+
+  function timeFilterCutoffMs(time, now) {
+    const ms = searchTimeMs(time);
+    if (!ms) return 0;
+    const stamp = Number(now);
+    const base = Number.isFinite(stamp) ? stamp : Date.now();
+    return base - ms;
+  }
+
+  function itemPassesTimeFilter(item, time, now) {
+    if (normalizeSearchTime(time) === "any") return true;
+    const stamp = itemTimestampMs(item);
+    if (!(stamp > 0)) return false;
+    return stamp >= timeFilterCutoffMs(time, now);
+  }
+
+  function filterItemsByTime(list, time, now) {
+    const items = Array.isArray(list) ? list : [];
+    if (normalizeSearchTime(time) === "any") return items.slice();
+    return items.filter((item) => itemPassesTimeFilter(item, time, now));
+  }
+
+  function searchFiltersEmptyCopy(mode) {
+    const noun = mode === "read" ? "posts" : mode === "mosaic" ? "images" : "videos";
+    return {
+      title: "No " + noun + " match these filters",
+      sub: "Try a wider time range or another location, or clear the filters to see this feed again.",
+      action: "Clear filters"
+    };
+  }
+
+  function clearSearchFilters(current) {
+    const keyword = current && typeof current === "object" ? displaySearchKeyword(current.keyword) : "";
+    return { time: "any", location: "", radius: "25mi", keyword: keyword };
+  }
+  /* SEARCH_FILTERS_END */
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -5583,6 +5813,16 @@
   let soundTimers = [];
   let lastPosterClick = 0;
   let searchField = null;
+  let searchFilters = emptySearchFilters();
+  let searchFiltersOpen = false;
+  let searchFiltersPanel = null;
+  let searchFilterChip = null;
+  let searchFilterChipText = null;
+  let searchTimePills = [];
+  let searchLocationInput = null;
+  let searchRadiusSelect = null;
+  let searchLocationClear = null;
+  let emptyClearFiltersBtn = null;
   let library = emptyLibrary();
   let libraryOpen = false;
   let libraryReturn = false;
@@ -5870,7 +6110,10 @@
     else openSavedPanel();
   }
 
-  function onDocumentDismiss() {
+  function onDocumentDismiss(e) {
+    const target = e && e.target;
+    const insideSearch = !!(target && target.closest && (target.closest(".xvt-search") || target.closest(".xvt-search-filters")));
+    if (searchFiltersOpen && !insideSearch) closeSearchFiltersPanel(false);
     if (appMenuOpen) closeAppMenu();
     if (savedOpen) closeSavedPanel();
     if (libraryHelpOpen) closeLibraryHelp();
@@ -5901,17 +6144,37 @@
       class: "xvt-search-input", type: "search", placeholder: "Search X videos",
       "aria-label": "Search X videos", autocomplete: "off"
     });
+    searchFilterChipText = el("span", { class: "xvt-search-filter-chip-text", text: "" });
+    searchFilterChip = el("button", {
+      class: "xvt-search-filter-chip", type: "button", hidden: "",
+      title: "Clear time and location filters", "aria-label": "Clear time and location filters"
+    }, [searchFilterChipText, el("span", { class: "xvt-search-filter-chip-x", text: "×", "aria-hidden": "true" })]);
+    searchFilterChip.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearActiveSearchFilters(true);
+    });
     const searchForm = el("form", { class: "xvt-search", role: "search" }, [
-      searchInput,
-      el("button", { class: "xvt-search-btn", type: "submit", title: "Search", "aria-label": "Search" }, [iconSearch()])
+      el("div", { class: "xvt-search-bar" }, [
+        searchInput,
+        searchFilterChip,
+        el("button", { class: "xvt-search-btn", type: "submit", title: "Search", "aria-label": "Search" }, [iconSearch()])
+      ]),
+      buildSearchFiltersPanel()
     ]);
     searchField = searchInput;
     searchForm.addEventListener("submit", (e) => {
       e.preventDefault();
       dismissSavedFilter();
-      if (viewMode === "read" || viewMode === "mosaic") submitReadSearch(searchInput.value);
-      else submitVideoSearch(searchInput.value);
+      closeSearchFiltersPanel(true);
+      runSearchFromFields();
     });
+    searchInput.addEventListener("focus", () => openSearchFiltersPanel());
+    searchInput.addEventListener("click", () => openSearchFiltersPanel());
+    restoreSearchFilters();
+    syncSearchFieldFromLocation();
+    syncSearchFiltersPanel();
+    renderSearchFilterChip();
 
     countBadge = el("span", { class: "xvt-count", text: "0 videos", title: "Videos collected so far" });
 
@@ -6232,9 +6495,14 @@
     }, [readPrevBtn, readNavPos, readNextBtn]);
     readNavBar = el("div", { class: "xvt-read-nav", id: "xvt-read-nav", hidden: "" }, [mosaicBackBar, readBackBar, readPager]);
     readDetail = el("div", { class: "xvt-read-detail", id: "xvt-read-detail", hidden: "", "aria-label": "Post and replies" });
+    emptyClearFiltersBtn = el("button", {
+      class: "xvt-btn xvt-empty-clear", type: "button", hidden: "", text: "Clear filters"
+    });
+    emptyClearFiltersBtn.addEventListener("click", () => clearActiveSearchFilters(true));
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
-      el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." })
+      el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." }),
+      emptyClearFiltersBtn
     ]);
     loadMoreStatus = el("div", { class: "xvt-status", "aria-live": "polite" });
 
@@ -6508,6 +6776,7 @@
       if (viewMode === "mosaic" && mosaicList) {
         mosaicList.style.columnCount = String(mosaicColumnCount(window.innerWidth));
       }
+      if (searchFiltersOpen) placeSearchFiltersPanel();
       updateBookmarkScroll();
       markScrollRows();
     });
@@ -7043,7 +7312,7 @@
           mosaicAdded++;
         } else {
           let cardChanged = false;
-          for (const k of ["avatar", "caption", "name", "handle", "timeText", "url"]) {
+          for (const k of ["avatar", "caption", "name", "handle", "timeText", "url", "datetime"]) {
             if (!prevCard[k] && card[k]) { prevCard[k] = card[k]; cardChanged = true; }
           }
           if (cardChanged && viewMode === "mosaic") mosaicRendered.delete(card.id);
@@ -7139,18 +7408,21 @@
       const n = currentReadPosts().length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 post" : n + " posts";
       if (emptyMsg) emptyMsg.hidden = n > 0;
-      setEmptyCopy("read");
+      setEmptyCopy(n === 0 && filteredSearchActive() ? "filters" : "read");
       return;
     }
     if (viewMode === "mosaic") {
       const n = currentMosaicCards().length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 image" : n + " images";
       if (emptyMsg) emptyMsg.hidden = n > 0;
-      setEmptyCopy(mosaicPane === "pinned" ? (mosaicCollection === "*" ? "mosaic-pinned" : "mosaic-collection") : "mosaic");
+      const mosaicKind = mosaicPane === "pinned" ? (mosaicCollection === "*" ? "mosaic-pinned" : "mosaic-collection") : "mosaic";
+      setEmptyCopy(n === 0 && mosaicPane !== "pinned" && filteredSearchActive() ? "filters" : mosaicKind);
       return;
     }
-    if (countBadge) countBadge.textContent = `${items.size} video${items.size === 1 ? "" : "s"}`;
-    if (emptyMsg) emptyMsg.hidden = items.size > 0 || !!(channelLead && !channelLead.hidden);
+    const visible = visibleFeedItems(Array.from(items.values())).length;
+    if (countBadge) countBadge.textContent = `${visible} video${visible === 1 ? "" : "s"}`;
+    if (emptyMsg) emptyMsg.hidden = visible > 0 || !!(channelLead && !channelLead.hidden);
+    if (visible === 0 && filteredSearchActive()) setEmptyCopy("filters");
   }
 
   let featured, featuredKey = "", featuredDirty = true;
@@ -7158,7 +7430,7 @@
   // Picks the Most Popular (highest views, then likes; falls back to the first
   // video) and Most Recent (newest timestamp, different from Most Popular).
   function pickFeatured() {
-    const all = Array.from(items.values());
+    const all = visibleFeedItems(Array.from(items.values()));
     if (all.length < 2) return null;
     const score = (it) => (it.views || 0) > 0 ? it.views : (it.likes || 0);
     let popular = all[0];
@@ -7211,8 +7483,16 @@
     grid.hidden = false;
     if (xFolderView) { renderXFolderGrid(); maybeAutoTranslate(); return; }
     if (savedFilter) { renderSavedView(); maybeAutoTranslate(); return; }
-    setEmptyCopy("live");
-    for (const item of items.values()) {
+    setEmptyCopy(filteredSearchActive() && visibleFeedItems(Array.from(items.values())).length === 0 ? "filters" : "live");
+    const visible = visibleFeedItems(Array.from(items.values()));
+    const visibleIds = new Set(visible.map((item) => item.id));
+    if (liveTimeFilterOn()) {
+      for (const card of Array.from(grid.querySelectorAll(".xvt-card"))) {
+        if (!visibleIds.has(card.dataset.xvtId)) card.remove();
+      }
+      renderedIds = new Set(Array.from(renderedIds).filter((id) => visibleIds.has(id)));
+    }
+    for (const item of visible) {
       if (renderedIds.has(item.id)) continue;
       grid.append(buildCard(item));
       renderedIds.add(item.id);
@@ -7240,6 +7520,7 @@
       avatar: video.avatar,
       timeText: video.timeText,
       text: video.caption || "",
+      datetime: video.datetime || "",
       photos: [],
       hasVideo: !!video.duration || !!video.poster,
       videoPoster: video.poster || "",
@@ -7251,7 +7532,7 @@
   function currentReadPosts() {
     if (xFolderView) return mosaicReadPosts((xFolderVideos || []).map(videoToReadPost).filter(Boolean), readFocusPost);
     if (savedFilter) return mosaicReadPosts(videosForFilter(library, savedFilter).map(videoToReadPost).filter(Boolean), readFocusPost);
-    return mosaicReadPosts(Array.from(readItems.values()), readFocusPost);
+    return mosaicReadPosts(visibleFeedItems(Array.from(readItems.values())), readFocusPost);
   }
 
   function fillReadText(container, post, parts) {
@@ -7826,7 +8107,7 @@
 
   function currentMosaicCards() {
     if (mosaicPane === "pinned") return mosaicPinsForFilter(mosaicLibrary, mosaicCollection);
-    return Array.from(mosaicItems.values());
+    return visibleFeedItems(Array.from(mosaicItems.values()));
   }
 
   function setMosaicPane(next) {
@@ -8895,7 +9176,256 @@
     return profile.handle;
   }
 
+  function buildSearchFiltersPanel() {
+    searchTimePills = [];
+    const timeRow = el("div", { class: "xvt-search-filter-pills", role: "group", "aria-label": "Time" });
+    for (const value of ["any", "1h", "24h", "7d"]) {
+      const label = value === "any" ? "Any" : value;
+      const btn = el("button", {
+        class: "xvt-search-filter-pill", type: "button", text: label,
+        "data-time": value, "aria-pressed": value === "any" ? "true" : "false"
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        for (const pill of searchTimePills) {
+          const on = pill.value === value;
+          pill.node.classList.toggle("xvt-on", on);
+          pill.node.setAttribute("aria-pressed", on ? "true" : "false");
+        }
+      });
+      searchTimePills.push({ value: value, node: btn });
+      timeRow.append(btn);
+    }
+    searchLocationInput = el("input", {
+      class: "xvt-search-location", type: "text",
+      placeholder: "City or state (e.g. Denver, CO)",
+      "aria-label": "Location", autocomplete: "off"
+    });
+    searchLocationInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSearchFiltersPanel(true);
+        runSearchFromFields();
+      }
+    });
+    searchLocationClear = el("button", {
+      class: "xvt-search-location-clear", type: "button",
+      title: "Clear location", "aria-label": "Clear location", text: "×"
+    });
+    searchLocationClear.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (searchLocationInput) searchLocationInput.value = "";
+      searchLocationInput && searchLocationInput.focus();
+    });
+    searchRadiusSelect = el("select", {
+      class: "xvt-search-radius", "aria-label": "Radius", title: "Radius"
+    });
+    for (const radius of ["25mi", "50mi", "100mi"]) {
+      const opt = document.createElement("option");
+      opt.value = radius;
+      opt.textContent = radius;
+      searchRadiusSelect.append(opt);
+    }
+    const locationRow = el("div", { class: "xvt-search-location-row" }, [
+      searchLocationInput,
+      searchLocationClear,
+      searchRadiusSelect
+    ]);
+    const clearBtn = el("button", { class: "xvt-btn xvt-search-filter-clear", type: "button", text: "Clear" });
+    const applyBtn = el("button", { class: "xvt-btn xvt-btn-primary xvt-search-filter-apply", type: "button", text: "Apply" });
+    clearBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      clearActiveSearchFilters(true);
+    });
+    applyBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSearchFiltersPanel(true);
+      runSearchFromFields();
+    });
+    searchFiltersPanel = el("div", {
+      class: "xvt-search-filters", hidden: "", role: "dialog", "aria-label": "Time and location filters"
+    }, [
+      el("div", { class: "xvt-search-filter-label", text: "Time" }),
+      timeRow,
+      el("div", { class: "xvt-search-filter-label", text: "Location" }),
+      locationRow,
+      el("div", { class: "xvt-search-filter-actions" }, [clearBtn, applyBtn])
+    ]);
+    searchFiltersPanel.addEventListener("click", (e) => e.stopPropagation());
+    searchFiltersPanel.addEventListener("mousedown", (e) => e.stopPropagation());
+    return searchFiltersPanel;
+  }
+
+  function syncSearchFiltersPanel() {
+    const next = normalizeSearchFilters(searchFilters);
+    for (const pill of searchTimePills) {
+      const on = pill.value === next.time;
+      pill.node.classList.toggle("xvt-on", on);
+      pill.node.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    if (searchLocationInput) searchLocationInput.value = next.location;
+    if (searchRadiusSelect) searchRadiusSelect.value = next.radius;
+    if (searchLocationClear) searchLocationClear.hidden = false;
+  }
+
+  function placeSearchFiltersPanel() {
+    if (!searchFiltersPanel || !searchFormEl) return;
+    const margin = 8;
+    const rect = searchFormEl.getBoundingClientRect();
+    const maxWidth = window.innerWidth - margin * 2;
+    const preferred = window.innerWidth < 600 ? maxWidth : Math.max(rect.width, 280);
+    const width = Math.min(preferred, maxWidth);
+    let left = window.innerWidth < 600 ? margin : rect.left;
+    if (left < margin) left = margin;
+    if (left + width > window.innerWidth - margin) left = Math.max(margin, window.innerWidth - margin - width);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - margin - 48);
+    searchFiltersPanel.style.position = "fixed";
+    searchFiltersPanel.style.left = left + "px";
+    searchFiltersPanel.style.top = top + "px";
+    searchFiltersPanel.style.width = width + "px";
+    searchFiltersPanel.style.right = "auto";
+    searchFiltersPanel.style.maxHeight = Math.max(180, window.innerHeight - top - margin) + "px";
+  }
+
+  function openSearchFiltersPanel() {
+    if (!searchFiltersPanel) return;
+    searchFiltersOpen = true;
+    syncSearchFiltersPanel();
+    searchFiltersPanel.hidden = false;
+    if (searchFormEl) searchFormEl.classList.add("xvt-search-open");
+    placeSearchFiltersPanel();
+  }
+
+  function closeSearchFiltersPanel(commit) {
+    if (commit) applySearchFiltersFromPanel();
+    searchFiltersOpen = false;
+    if (searchFiltersPanel) searchFiltersPanel.hidden = true;
+    if (searchFormEl) searchFormEl.classList.remove("xvt-search-open");
+  }
+
+  function renderSearchFilterChip() {
+    if (!searchFilterChip) return;
+    const label = searchFilterChipLabel(searchFilters);
+    const on = !!label;
+    searchFilterChip.hidden = !on;
+    if (searchFilterChipText) searchFilterChipText.textContent = label;
+    if (searchFormEl) searchFormEl.classList.toggle("xvt-search-filtered", on);
+    if (searchField) {
+      searchField.title = on ? "Filters: " + label : "";
+    }
+  }
+
+  function visibleFeedItems(list) {
+    return filterItemsByTime(list, searchFilters.time);
+  }
+
+  function liveTimeFilterOn() {
+    return normalizeSearchTime(searchFilters.time) !== "any";
+  }
+
+  function clearActiveSearchFilters(rerun) {
+    const keyword = searchField ? displaySearchKeyword(searchField.value) : searchFilters.keyword;
+    searchFilters = clearSearchFilters({ keyword: keyword });
+    persistSearchFilters();
+    renderSearchFilterChip();
+    syncSearchFiltersPanel();
+    closeSearchFiltersPanel(false);
+    if (searchField) searchField.value = keyword;
+    renderedIds = new Set();
+    if (grid) grid.replaceChildren();
+    featuredDirty = true;
+    if (rerun && location.pathname.indexOf("/search") === 0) runSearchFromFields();
+    else scheduleRender();
+  }
+
+  function persistSearchFilters() {
+    const keyword = searchField ? displaySearchKeyword(searchField.value) : displaySearchKeyword(searchFilters.keyword);
+    searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { keyword: keyword }));
+    ssSet(SEARCH_FILTERS_STORE, searchFilters);
+  }
+
+  function restoreSearchFilters() {
+    const stored = ssGet(SEARCH_FILTERS_STORE);
+    searchFilters = normalizeSearchFilters(stored || emptySearchFilters());
+    const fromUrl = parseSearchFiltersFromQuery(searchQueryFromLocation());
+    if (fromUrl.location) {
+      searchFilters.location = fromUrl.location;
+      searchFilters.radius = fromUrl.radius;
+    }
+    if (fromUrl.time !== "any" && searchFilters.time === "any") searchFilters.time = fromUrl.time;
+    if (fromUrl.keyword && !searchFilters.keyword) searchFilters.keyword = fromUrl.keyword;
+  }
+
+  function syncSearchFieldFromLocation() {
+    if (!searchField) return;
+    const typed = displaySearchKeyword(searchField.value);
+    if (typed) return;
+    const fromUrl = displaySearchKeyword(searchQueryFromLocation());
+    const keyword = searchFilters.keyword || fromUrl;
+    if (keyword) searchField.value = keyword;
+  }
+
+  function readSearchFiltersFromPanel() {
+    const location = searchLocationInput ? sanitizeSearchLocation(searchLocationInput.value) : searchFilters.location;
+    const radius = searchRadiusSelect ? normalizeSearchRadius(searchRadiusSelect.value) : searchFilters.radius;
+    let time = searchFilters.time;
+    for (const pill of searchTimePills) {
+      if (pill.node.classList.contains("xvt-on")) time = pill.value;
+    }
+    return normalizeSearchFilters({
+      time: time,
+      location: location,
+      radius: radius,
+      keyword: searchField ? searchField.value : searchFilters.keyword
+    });
+  }
+
+  function applySearchFiltersFromPanel() {
+    if (searchFiltersOpen) searchFilters = readSearchFiltersFromPanel();
+    persistSearchFilters();
+    renderSearchFilterChip();
+    syncSearchFiltersPanel();
+  }
+
+  function runSearchFromFields() {
+    applySearchFiltersFromPanel();
+    const raw = searchField ? searchField.value : "";
+    if (viewMode === "mosaic") submitMosaicSearch(raw);
+    else if (viewMode === "read") submitReadSearch(raw);
+    else submitVideoSearch(raw);
+  }
+
+  function filteredSearchActive() {
+    return searchFiltersActive(searchFilters);
+  }
+
+  function navigateFilteredSearch(raw, mode) {
+    persistSearchFilters();
+    const query = buildFilteredSearchQuery({
+      keyword: raw,
+      time: searchFilters.time,
+      location: searchFilters.location,
+      radius: searchFilters.radius,
+      mode: mode,
+      now: Date.now()
+    });
+    if (!query) {
+      navigateApp("https://x.com/home");
+      return;
+    }
+    navigateApp(searchFilterUrl(query, searchFilters, "live"));
+  }
+
   async function submitVideoSearch(raw) {
+    if (filteredSearchActive()) {
+      navigateFilteredSearch(raw, "watch");
+      return;
+    }
     const plan = videoSearchPlan(raw);
     if (plan.kind === "videos") {
       navigateApp("https://x.com/search?q=" + encodeURIComponent(plan.query) + "&f=live");
@@ -8910,6 +9440,10 @@
   }
 
   function submitReadSearch(raw) {
+    if (filteredSearchActive()) {
+      navigateFilteredSearch(raw, "read");
+      return;
+    }
     const plan = readSearchPlan(raw);
     if (plan.kind === "profile") {
       navigateApp("https://x.com/" + encodeURIComponent(plan.handle));
@@ -8920,6 +9454,14 @@
       return;
     }
     navigateApp("https://x.com/search?q=" + encodeURIComponent(plan.query) + "&f=live");
+  }
+
+  function submitMosaicSearch(raw) {
+    if (filteredSearchActive()) {
+      navigateFilteredSearch(raw, "mosaic");
+      return;
+    }
+    submitReadSearch(raw);
   }
 
   function searchQueryFromLocation() {
@@ -11282,6 +11824,10 @@
     if (libraryOpen) closeLibraryPanel(false);
     const plan = homeClickPlan({ path: location.pathname + location.search, mode });
     if (searchField) searchField.value = "";
+    searchFilters = emptySearchFilters();
+    persistSearchFilters();
+    renderSearchFilterChip();
+    closeSearchFiltersPanel(false);
     if (plan.exitTheater && mode === "theater") {
       leaveTheaterUI();
       theaterFrom = null;
@@ -11316,6 +11862,10 @@
     } else if (kind === "read") {
       title.textContent = "Looking for posts…";
       sub.textContent = "Posts from this feed will appear here as X loads them. Try “Load More Posts”, or pick a feed above.";
+    } else if (kind === "filters") {
+      const copy = searchFiltersEmptyCopy(viewMode);
+      title.textContent = copy.title;
+      sub.textContent = copy.sub;
     } else if (kind === "mosaic" || kind === "mosaic-pinned" || kind === "mosaic-collection") {
       const copy = mosaicEmptyCopy(kind === "mosaic-collection" ? "collection" : kind === "mosaic-pinned" ? "pinned" : "live");
       title.textContent = copy.title;
@@ -11324,6 +11874,7 @@
       title.textContent = "Looking for videos…";
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
     }
+    if (emptyClearFiltersBtn) emptyClearFiltersBtn.hidden = kind !== "filters";
   }
 
   function dismissSavedFilter() {
@@ -15927,6 +16478,10 @@
     applyVisibility();
     applyPendingHomeTab();
     updateActiveChips();
+    restoreSearchFilters();
+    syncSearchFieldFromLocation();
+    syncSearchFiltersPanel();
+    renderSearchFilterChip();
     renderPinnedBar();
     refreshChannelMatches();
     setTimeout(scan, 600);
@@ -16218,6 +16773,12 @@
 
     // Keyboard: Alt+V toggles, Esc closes Help / Comments, then leaves Theater.
     window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && searchFiltersOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSearchFiltersPanel(false);
+        return;
+      }
       if (e.key === "Escape" && mosaicLightbox) {
         e.preventDefault();
         e.stopPropagation();

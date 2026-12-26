@@ -746,7 +746,8 @@ test("an @handle search opens that channel and keywords stay video searches", ()
   assert.deepEqual(api.channelViewPlan(view.mentions), { show: true, mode: "mentions", handle: "RealAlexJones" });
   assert.equal(api.channelViewPlan("AI film filter:native_video").show, false);
   assert.equal(api.videoSearchPlan(view.mentions).kind, "videos");
-  assert.match(content, /submitVideoSearch\(searchInput\.value\)/);
+  assert.match(content, /submitVideoSearch\(raw\)/);
+  assert.match(content, /runSearchFromFields\(\)/);
   assert.match(content, /openChannelView\(clean, opts && opts\.fromSearch \? "mentions" : "from", opts\)/);
   assert.match(content, /text: "People:"/);
   assert.match(content, /xvt-channel-lead/);
@@ -1104,7 +1105,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.8.12");
+  assert.equal(manifest.version, "1.8.13");
   assert.equal(manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);
