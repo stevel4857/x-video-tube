@@ -11,7 +11,8 @@ import android.webkit.JavascriptInterface
 class XvtJsBridge(
     private val store: XvtStore,
     private val app: Context,
-    private val openComposerUi: (String) -> Unit
+    private val openComposerUi: (String) -> Unit,
+    private val openExternalWindowUi: (String) -> Unit = {}
 ) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
@@ -28,6 +29,28 @@ class XvtJsBridge(
         if (!target.startsWith("https://x.com/compose/post") && !target.startsWith("https://twitter.com/compose/post")) return
         val activity = app as? Activity ?: return
         activity.runOnUiThread { openComposerUi(target) }
+    }
+
+    /** Opens a Watch Stage full-link page in an in-app overlay. http(s) only. */
+    @JavascriptInterface
+    fun openExternalWindow(url: String?) {
+        val target = httpUrl(url) ?: return
+        val activity = app as? Activity ?: return
+        activity.runOnUiThread { openExternalWindowUi(target) }
+    }
+
+    private fun httpUrl(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val uri = try {
+            Uri.parse(text)
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        if (uri.host.isNullOrBlank()) return null
+        return uri.toString()
     }
 
     /** Enqueues an MP4 into the public Downloads folder. Returns the download id, or "error". */

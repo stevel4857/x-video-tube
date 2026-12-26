@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
     private var updates: UpdatePrompt? = null
     private var composerDialog: Dialog? = null
     private var composerWeb: WebView? = null
+    private var fullLinkDialog: Dialog? = null
+    private var fullLinkWeb: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val pickComposerFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = fileCallback
@@ -208,7 +210,10 @@ class MainActivity : ComponentActivity() {
 
     private fun wireMain(target: WebView) {
         configure(target)
-        target.addJavascriptInterface(XvtJsBridge(store, this) { openPostComposer(it) }, "XvtAndroid")
+        target.addJavascriptInterface(
+            XvtJsBridge(store, this, { openPostComposer(it) }, { openFullLinkWindow(it) }),
+            "XvtAndroid"
+        )
         installDocumentStart(target)
         target.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -384,6 +389,83 @@ class MainActivity : ComponentActivity() {
         WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         callback?.onCustomViewHidden()
+    }
+
+    fun openFullLinkWindow(url: String) {
+        val target = url.trim()
+        val scheme = try {
+            Uri.parse(target).scheme?.lowercase()
+        } catch (_: Exception) {
+            null
+        }
+        if (scheme != "https" && scheme != "http") return
+        fullLinkDialog?.dismiss()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF000000.toInt())
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(0xFF0F0F0F.toInt())
+            setPadding(32, 24, 24, 24)
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "Full link"
+            setTextColor(0xFFF1F1F1.toInt())
+            textSize = 16f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val close = TextView(this).apply {
+            text = "Close"
+            setTextColor(0xFF0F0F0F.toInt())
+            setBackgroundColor(0xFFF1F1F1.toInt())
+            textSize = 14f
+            setPadding(36, 18, 36, 18)
+            setOnClickListener { fullLinkDialog?.dismiss() }
+        }
+        bar.addView(title)
+        bar.addView(close)
+        val web = WebView(this)
+        configure(web)
+        WebViewIdentity.acceptCookies(web)
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val raw = request.url?.toString() ?: return true
+                val next = NavigationPolicy.navigationTarget(raw) ?: return true
+                if (NavigationPolicy.isBlankUrl(next)) return false
+                val nextScheme = try {
+                    Uri.parse(next).scheme?.lowercase()
+                } catch (_: Exception) {
+                    null
+                }
+                return nextScheme != "https" && nextScheme != "http"
+            }
+        }
+        web.webChromeClient = shellChrome()
+        root.addView(bar)
+        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.setContentView(root)
+        dialog.setCancelable(true)
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                if (web.canGoBack()) web.goBack() else dialog.dismiss()
+                true
+            } else {
+                false
+            }
+        }
+        dialog.setOnDismissListener {
+            web.destroy()
+            if (fullLinkWeb === web) fullLinkWeb = null
+            if (fullLinkDialog === dialog) fullLinkDialog = null
+        }
+        fullLinkDialog = dialog
+        fullLinkWeb = web
+        dialog.show()
+        web.loadUrl(target)
     }
 
     fun openPostComposer(url: String) {

@@ -5929,8 +5929,11 @@
   let bookmarkDrag = null;
   let savedSig = "";
   let savedList, savedNote, saveMenu, saveMenuItem = null;
-  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn;
+  let watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn, watchFullLinkBtn;
   let watchShareCopiedTimer = 0;
+  const watchFullLinkCache = new Map();
+  let watchFullLinkToken = 0;
+  let watchFullLinkPending = "";
 
   function menuButton() {
     const btn = el("button", {
@@ -6699,7 +6702,20 @@
       e.stopPropagation();
       copyWatchPostLink();
     });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn]);
+    watchFullLinkBtn = el("button", {
+      id: "xvt-watch-full-link", class: "xvt-watch-action xvt-watch-full-link", type: "button", hidden: "",
+      "aria-label": "Full link ↗", title: "Full link ↗"
+    }, [
+      iconLink(),
+      el("span", { class: "xvt-watch-action-label", text: "Full link ↗" }),
+      el("span", { class: "xvt-watch-full-link-host", hidden: "" })
+    ]);
+    watchFullLinkBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openWatchFullLink();
+    });
+    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn, watchFullLinkBtn]);
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -7343,6 +7359,7 @@
       bindFullscreenPauseGuard(stageVideo());
       if (fullscreenGuard) applyFullscreenGuard();
       syncWatchActions();
+      scheduleWatchFullLinkLookup();
       if (watchMeta && !watchMeta.isConnected) document.documentElement.append(watchMeta);
       syncWatchMetaFullscreen();
     }
@@ -11058,6 +11075,7 @@
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Home" }), el("span", { class: "xvt-help-desc", text: "The top-left logo returns to the Home video grid and clears Watch Stage, search, and a saved category" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Like" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Like uses X's own like button. The heart turns red while the post is liked" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Copy link" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Copy link copies the current video's X post URL. The label briefly changes to Copied" })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Full link ↗" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, Full link ↗ appears when the same creator posted a link in their first reply. It opens that page without leaving your place in the video." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Saved" }), el("span", { class: "xvt-help-desc", text: "Create categories, save a video into one or more of them, and filter the grid. Export and Import keep a JSON backup" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Bookmark on X" }), el("span", { class: "xvt-help-desc", text: "Bookmarks the video on X. After it lands, Add to folder lists your Bookmarks folders. Not now leaves it bookmarked" })])
     ]);
@@ -14483,6 +14501,7 @@
       watchSaveBtn.setAttribute("aria-pressed", on ? "true" : "false");
     }
     if (watchShareBtn && watchShareBtn.dataset.copied !== "1") paintWatchShareButton(false);
+    scheduleWatchFullLinkLookup();
   }
 
   function currentWatchShareUrl() {
@@ -14576,6 +14595,218 @@
     setTimeout(syncWatchActions, 250);
     setTimeout(syncWatchActions, 900);
     if (!ok) paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(false, false));
+  }
+
+  function currentWatchAuthorHandle() {
+    const item = currentWatchItem();
+    if (item && item.handle) return item.handle;
+    if (watchMeta && watchMeta.dataset.handle) return watchMeta.dataset.handle;
+    const article = currentTheaterArticle();
+    const link = article ? permalinkOf(article) : null;
+    return (link && link.handle) || "";
+  }
+
+  function watchFullLinkUrlsFromTweet(tweet) {
+    const urls = [];
+    const pack = tweetUrlEntities(tweet);
+    const list = pack && Array.isArray(pack.urls) ? pack.urls : [];
+    for (const item of list) {
+      const expanded = String(item && (item.expanded_url || item.unwound_url) || "");
+      const display = String(item && item.display_url || "");
+      const href = /^https?:\/\//i.test(expanded) ? expanded : (displayUrlToHref(display) || String(item && item.url || ""));
+      if (href) urls.push(href);
+    }
+    if (!urls.length) {
+      for (const part of linkifyPlain(tweetFullText(tweet))) {
+        if (part && part.kind === "url" && part.url) urls.push(part.url);
+      }
+    }
+    return urls;
+  }
+
+  function watchFullLinkRepliesFromTweetDetail(body, focalId) {
+    const focal = String(focalId || "").trim();
+    const replies = [];
+    const seen = new Set();
+    const visited = new Set();
+    const stack = [body];
+    const takeTweet = (tweet) => {
+      const node = readTweetNode(tweet) || tweet;
+      if (!node || typeof node !== "object") return;
+      const id = String(node.rest_id || node.id_str || "").trim();
+      if (!/^\d{1,30}$/.test(id) || id === focal || seen.has(id)) return;
+      const parentId = readTweetParentId(node);
+      const conversationId = readTweetConversationId(node);
+      if (focal && parentId !== focal && conversationId !== focal) return;
+      seen.add(id);
+      replies.push({
+        id: id,
+        handle: readTweetHandle(node),
+        urls: watchFullLinkUrlsFromTweet(node)
+      });
+    };
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object") continue;
+      if (visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && (readTweetNode(packed.result) || packed.result);
+      if (tweet) takeTweet(tweet);
+      else if ((node.rest_id || node.id_str) && (node.legacy || node.full_text || node.text)) takeTweet(node);
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    replies.sort((a, b) => {
+      try { return BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0; }
+      catch { return String(a.id).localeCompare(String(b.id)); }
+    });
+    return replies;
+  }
+
+  function collectWatchFullLinkDomReplies() {
+    const replies = [];
+    const focal = currentTheaterArticle();
+    for (const article of tweetArticles()) {
+      if (focal && article === focal) continue;
+      let reply;
+      try { reply = extractReply(article); } catch { reply = null; }
+      if (!reply) continue;
+      replies.push({
+        id: reply.id,
+        handle: reply.handle,
+        parts: reply.parts,
+        urls: watchFullLinkUrlsFromParts(reply.parts)
+      });
+    }
+    return replies;
+  }
+
+  function rememberWatchFullLink(statusId, url, graphqlDone) {
+    const id = String(statusId || "");
+    if (!/^\d{1,30}$/.test(id)) return;
+    const prev = watchFullLinkCache.get(id) || { url: "", graphqlDone: false };
+    watchFullLinkCache.set(id, {
+      url: url || prev.url || "",
+      graphqlDone: !!(graphqlDone || prev.graphqlDone)
+    });
+  }
+
+  function paintWatchFullLinkButton() {
+    if (!watchFullLinkBtn) return;
+    const cached = theaterId ? watchFullLinkCache.get(String(theaterId)) : null;
+    const view = watchFullLinkButtonView({
+      url: mode === "theater" && cached ? cached.url : "",
+      statusId: theaterId
+    });
+    watchFullLinkBtn.hidden = !view.visible;
+    watchFullLinkBtn.dataset.href = view.href || "";
+    watchFullLinkBtn.title = view.title || "Full link ↗";
+    watchFullLinkBtn.setAttribute("aria-label", view.host ? ("Full link ↗ · " + view.host) : "Full link ↗");
+    const host = watchFullLinkBtn.querySelector(".xvt-watch-full-link-host");
+    if (host) {
+      host.textContent = view.host ? ("· " + view.host) : "";
+      host.hidden = !view.host;
+    }
+  }
+
+  function hideWatchFullLinkButton() {
+    watchFullLinkToken += 1;
+    watchFullLinkPending = "";
+    if (!watchFullLinkBtn) return;
+    watchFullLinkBtn.hidden = true;
+    watchFullLinkBtn.dataset.href = "";
+    watchFullLinkBtn.title = "Full link ↗";
+    watchFullLinkBtn.setAttribute("aria-label", "Full link ↗");
+    const host = watchFullLinkBtn.querySelector(".xvt-watch-full-link-host");
+    if (host) {
+      host.textContent = "";
+      host.hidden = true;
+    }
+  }
+
+  function scanWatchFullLinkDom() {
+    if (mode !== "theater" || !theaterId) return "";
+    const found = watchFullLinkFromReplies(collectWatchFullLinkDomReplies(), currentWatchAuthorHandle(), theaterId);
+    if (found) rememberWatchFullLink(theaterId, found, false);
+    paintWatchFullLinkButton();
+    return found;
+  }
+
+  async function fetchWatchFullLinkGraphql(statusId, token) {
+    const plan = statsCommentTweetDetailPlan(statusId);
+    let detail = null;
+    try { detail = plan ? await gqlTimeline("TweetDetail", plan) : null; } catch { detail = null; }
+    if (token !== watchFullLinkToken || String(theaterId) !== String(statusId) || mode !== "theater") return;
+    const author = currentWatchAuthorHandle();
+    if (!watchFullLinkHandle(author)) {
+      paintWatchFullLinkButton();
+      return;
+    }
+    let found = "";
+    if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300 && detail.body) {
+      found = watchFullLinkFromReplies(
+        watchFullLinkRepliesFromTweetDetail(detail.body, statusId),
+        author,
+        statusId
+      );
+    }
+    if (!found) found = watchFullLinkFromReplies(collectWatchFullLinkDomReplies(), author, statusId);
+    rememberWatchFullLink(statusId, found, true);
+    paintWatchFullLinkButton();
+  }
+
+  function scheduleWatchFullLinkLookup() {
+    if (mode !== "theater" || !theaterId) {
+      hideWatchFullLinkButton();
+      return;
+    }
+    const id = String(theaterId);
+    const cached = watchFullLinkCache.get(id);
+    if (cached && cached.url) {
+      paintWatchFullLinkButton();
+      return;
+    }
+    if (scanWatchFullLinkDom()) return;
+    const plan = watchFullLinkLookupPlan({
+      statusId: id,
+      cachedUrl: cached && cached.url,
+      graphqlDone: !!(cached && cached.graphqlDone),
+      graphqlPending: watchFullLinkPending === id
+    });
+    if (!plan.fetchGraphql) {
+      paintWatchFullLinkButton();
+      return;
+    }
+    watchFullLinkPending = id;
+    const token = ++watchFullLinkToken;
+    fetchWatchFullLinkGraphql(id, token).finally(() => {
+      if (watchFullLinkPending === id) watchFullLinkPending = "";
+    });
+  }
+
+  function openWatchFullLink() {
+    const href = watchFullLinkBtn && watchFullLinkBtn.dataset.href;
+    const url = watchFullLinkSafeHttpUrl(href);
+    if (!url) return;
+    const desktop = window.xvtDesktop;
+    if (desktop && typeof desktop.openExternalWindow === "function") {
+      desktop.openExternalWindow(url);
+      return;
+    }
+    const android = window.XvtAndroid;
+    if (android && typeof android.openExternalWindow === "function") {
+      android.openExternalWindow(url);
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   // ---------------------------------------------------------------- theater
@@ -14773,6 +15004,148 @@
     return copied ? "Copied" : "Copy link";
   }
   /* WATCH_STAGE_POLICY_END */
+
+  /* WATCH_FULL_LINK_POLICY_START */
+  function watchFullLinkHandle(raw) {
+    return String(raw || "").replace(/^@+/, "").trim().toLowerCase();
+  }
+
+  function watchFullLinkHandlesMatch(a, b) {
+    const left = watchFullLinkHandle(a);
+    const right = watchFullLinkHandle(b);
+    return !!left && left === right;
+  }
+
+  function watchFullLinkSafeHttpUrl(raw) {
+    const text = String(raw || "").trim();
+    if (!text) return "";
+    try {
+      const parsed = new URL(text);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+      return parsed.href;
+    } catch {
+      return "";
+    }
+  }
+
+  function watchFullLinkHostName(url) {
+    const safe = watchFullLinkSafeHttpUrl(url);
+    if (!safe) return "";
+    try {
+      return new URL(safe).hostname.replace(/^www\./i, "").toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+
+  function watchFullLinkStatusId(url) {
+    try {
+      const path = new URL(String(url || ""), "https://x.com").pathname || "";
+      const match = path.match(/(?:^|\/)status(?:es)?\/(\d+)(?:\/|$)/i);
+      return match ? match[1] : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function watchFullLinkIsMediaHost(host) {
+    const name = String(host || "").toLowerCase();
+    return name === "pic.x.com" || name === "pic.twitter.com"
+      || name === "pbs.twimg.com" || name.endsWith(".pbs.twimg.com")
+      || name === "video.twimg.com" || name.endsWith(".video.twimg.com");
+  }
+
+  function watchFullLinkIsXHost(host) {
+    const name = String(host || "").toLowerCase().replace(/\.$/, "");
+    return name === "x.com" || name.endsWith(".x.com") || name === "twitter.com" || name.endsWith(".twitter.com");
+  }
+
+  function watchFullLinkIsInternalX(url) {
+    try {
+      const parsed = new URL(url);
+      if (!watchFullLinkIsXHost(parsed.hostname)) return false;
+      const path = parsed.pathname || "";
+      if (/^\/i(?:\/|$)/i.test(path)) return true;
+      if (/^\/hashtag\//i.test(path)) return true;
+      if (/^\/search(?:\/|$)/i.test(path)) return true;
+      const mention = path.match(/^\/([A-Za-z0-9_]{1,15})\/?$/);
+      if (mention && !/^(home|explore|search|i|settings|compose|messages|notifications|login|logout|signup)$/i.test(mention[1])) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function watchFullLinkKeepUrl(raw, statusId) {
+    const safe = watchFullLinkSafeHttpUrl(raw);
+    if (!safe) return "";
+    const host = watchFullLinkHostName(safe);
+    if (!host) return "";
+    if (watchFullLinkIsMediaHost(host)) return "";
+    if (watchFullLinkIsInternalX(safe)) return "";
+    const same = String(statusId || "").trim();
+    if (same && watchFullLinkStatusId(safe) === same) return "";
+    return safe;
+  }
+
+  function watchFullLinkFromUrls(urls, statusId) {
+    const list = Array.isArray(urls) ? urls : [];
+    for (const raw of list) {
+      const kept = watchFullLinkKeepUrl(raw, statusId);
+      if (kept) return kept;
+    }
+    return "";
+  }
+
+  function watchFullLinkUrlsFromParts(parts) {
+    const urls = [];
+    for (const part of Array.isArray(parts) ? parts : []) {
+      if (part && part.kind === "url" && part.url) urls.push(part.url);
+    }
+    return urls;
+  }
+
+  function watchFullLinkFromReplies(replies, authorHandle, statusId) {
+    const author = watchFullLinkHandle(authorHandle);
+    if (!author) return "";
+    for (const reply of Array.isArray(replies) ? replies : []) {
+      if (!reply || !watchFullLinkHandlesMatch(reply.handle, author)) continue;
+      const urls = Array.isArray(reply.urls) && reply.urls.length
+        ? reply.urls
+        : watchFullLinkUrlsFromParts(reply.parts);
+      const found = watchFullLinkFromUrls(urls, statusId);
+      if (found) return found;
+    }
+    return "";
+  }
+
+  function watchFullLinkButtonView(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const url = watchFullLinkKeepUrl(next.url, next.statusId);
+    if (!url) return { visible: false, label: "Full link ↗", title: "", host: "", href: "" };
+    return {
+      visible: true,
+      label: "Full link ↗",
+      title: url,
+      host: watchFullLinkHostName(url),
+      href: url
+    };
+  }
+
+  function watchFullLinkLookupPlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const statusId = String(next.statusId || "").trim();
+    if (!/^\d{1,30}$/.test(statusId)) return { scanDom: false, fetchGraphql: false, show: false };
+    if (next.cachedUrl) return { scanDom: false, fetchGraphql: false, show: true };
+    return {
+      scanDom: true,
+      fetchGraphql: !next.graphqlDone && !next.graphqlPending,
+      show: false
+    };
+  }
+  /* WATCH_FULL_LINK_POLICY_END */
 
   function clearStage() {
     $$('[data-xvt-stage-ancestor]').forEach((n) => n.removeAttribute("data-xvt-stage-ancestor"));
@@ -16176,6 +16549,7 @@
     } catch { /* ignore */ }
     soundPillWanted = false;
     theaterId = null;
+    hideWatchFullLinkButton();
     syncWatchMetaFullscreen();
     clearTheaterMarks();
     ssDel(SS_RETURN);
