@@ -5119,9 +5119,55 @@
   function chromeMenusStartOpen(phone, stored) {
     const flag = chromeMenusStoredFlag(stored);
     if (flag !== null) return flag;
-    return !phone;
+    return false;
   }
   /* CHROME_MENUS_END */
+
+  /* USER_PREFS_START */
+  const LS_AUTO_TRANSLATE = "xvtAutoTranslate";
+  const LS_AUTO_TRANSLATE_SET = "xvtAutoTranslateUserSet";
+  const LS_VIEW_MODE = "xvtViewMode";
+  const LS_AUTOPLAY = "xvtAutoplay";
+  const LS_SLEEP_CHOICE = "xvtSleepChoice";
+  const LS_PINNED = "xvtPinnedChannels";
+  const LS_BOOKMARKS_OPEN = "xvt_bookmark_folders_open";
+  const LS_STUDIO_TAB = "xvtStudioTab";
+  const LS_STUDIO_PAGE_SIZE = "xvtStudioPageSize";
+  const LS_XFOLDER_BANNER = "xvtXFolderBanner";
+
+  function prefStoredFlag(value) {
+    if (value === true || value === 1 || value === "1" || value === "true") return true;
+    if (value === false || value === 0 || value === "0" || value === "false") return false;
+    return null;
+  }
+
+  function autoTranslatePlan(stored, userSet) {
+    const chosen = prefStoredFlag(userSet);
+    const flag = prefStoredFlag(stored);
+    if (chosen === true && flag !== null) return flag;
+    if (flag === true) return true;
+    return true;
+  }
+
+  function autoplayPlan(stored) {
+    const flag = prefStoredFlag(stored);
+    if (flag !== null) return flag;
+    return true;
+  }
+
+  function prefReadStored(localValue, extensionValue) {
+    if (localValue !== null && localValue !== undefined && localValue !== "") return localValue;
+    if (extensionValue !== null && extensionValue !== undefined) return extensionValue;
+    return null;
+  }
+
+  function prefPick(localValue, sessionValue, extensionValue) {
+    if (localValue !== null && localValue !== undefined && localValue !== "") return localValue;
+    if (sessionValue !== null && sessionValue !== undefined && sessionValue !== "") return sessionValue;
+    if (extensionValue !== null && extensionValue !== undefined) return extensionValue;
+    return null;
+  }
+  /* USER_PREFS_END */
 
   /* TWEET_DOM_START */
   function xStatusHost(hostname) {
@@ -5828,8 +5874,11 @@
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
   let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
-  let chromeMenusOpen = true;
+  let chromeMenusOpen = false;
   let chromeMenusExtensionStored = null;
+  let chromeMenusTouched = false;
+  const prefTouched = Object.create(null);
+  let viewModeExtensionStored = null;
   let readItems = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
@@ -5886,7 +5935,7 @@
   let watchQueue = [];
   let watchIndex = -1;
   let autoplay = true;
-  let autoTranslate = false;
+  let autoTranslate = true;
   let autoTranslateItem = null;
   let watchTranslateBtn = null;
   const translateCache = new Map();
@@ -6063,7 +6112,8 @@
   function buildAppMenu() {
     autoTranslateItem = el("button", {
       class: "xvt-menu-item", type: "button", role: "menuitemcheckbox",
-      "aria-checked": "false", text: "Auto-translate titles: Off"
+      "aria-checked": autoTranslate ? "true" : "false",
+      text: autoTranslate ? "Auto-translate titles: On" : "Auto-translate titles: Off"
     });
     autoTranslateItem.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -6475,7 +6525,7 @@
       }
       if (plan.showFolders && bookmarksCollapsed) {
         setBookmarksCollapsed(false);
-        try { chrome.storage.local.set({ xvt_bookmark_folders_open: true }); } catch { /* ignore */ }
+        persistUserPref(LS_BOOKMARKS_OPEN, true);
       }
       if (plan.loadAll) {
         dismissSavedFilter();
@@ -6697,7 +6747,8 @@
         return;
       }
       autoplay = !autoplay;
-      chrome.storage.local.set({ xvtAutoplay: autoplay });
+      prefTouched.xvtAutoplay = true;
+      persistUserPref(LS_AUTOPLAY, autoplay);
       updateAutoplayBtn();
       if (!autoplay) cancelUpNext();
     });
@@ -8310,20 +8361,28 @@
     if (libraryOpen) renderLibrary(true);
   }
 
+  function applyMosaicLibrary(raw) {
+    mosaicLibrary = normalizeMosaicLibrary(raw);
+    if (mosaicCollection !== "*" && !mosaicLibrary.collections.some((c) => c.id === mosaicCollection)) {
+      mosaicCollection = "*";
+    }
+    syncMosaicBar();
+    if (viewMode === "mosaic") renderMosaic(true);
+    if (libraryOpen) renderLibrary(true);
+  }
+
   function loadMosaicLibrary() {
+    try {
+      const localRaw = JSON.parse(localStorage.getItem(MOSAIC_STORE) || "null");
+      if (localRaw) applyMosaicLibrary(localRaw);
+    } catch { /* ignore */ }
     try {
       chrome.storage.local.get({ [MOSAIC_STORE]: null }, (stored) => {
         let raw = stored && stored[MOSAIC_STORE];
         if (!raw) {
           try { raw = JSON.parse(localStorage.getItem(MOSAIC_STORE) || "null"); } catch { raw = null; }
         }
-        mosaicLibrary = normalizeMosaicLibrary(raw);
-        if (mosaicCollection !== "*" && !mosaicLibrary.collections.some((c) => c.id === mosaicCollection)) {
-          mosaicCollection = "*";
-        }
-        syncMosaicBar();
-        if (viewMode === "mosaic") renderMosaic(true);
-        if (libraryOpen) renderLibrary(true);
+        applyMosaicLibrary(raw);
       });
     } catch {
       mosaicLibrary = emptyMosaicLibrary();
@@ -8784,7 +8843,10 @@
       return;
     }
     viewMode = modeName;
-    if (persistSession) ssSet(SS_VIEW_MODE, viewMode);
+    if (persistSession) {
+      prefTouched.xvtViewMode = true;
+      persistViewMode(viewMode);
+    }
     stopHarvest();
     closeMosaicLightbox();
     closeMosaicPinMenu();
@@ -8811,8 +8873,25 @@
     if (mode === "grid") scheduleAutoFill(viewMode === "mosaic" ? 200 : 400);
   }
 
+  function persistViewMode(mode) {
+    const next = normalizeViewMode(mode);
+    ssSet(SS_VIEW_MODE, next);
+    try { localStorage.setItem(LS_VIEW_MODE, next); } catch { /* ignore */ }
+    try { chrome.storage.local.set({ xvtViewMode: next }); } catch { /* ignore */ }
+  }
+
+  function readViewModeStored() {
+    let localValue = null;
+    try { localValue = localStorage.getItem(LS_VIEW_MODE); } catch { localValue = null; }
+    return prefPick(localValue, ssGet(SS_VIEW_MODE), viewModeExtensionStored);
+  }
+
   function restoreViewMode() {
-    viewMode = normalizeViewMode(ssGet(SS_VIEW_MODE));
+    if (prefTouched.xvtViewMode) {
+      applyViewChrome();
+      return;
+    }
+    viewMode = normalizeViewMode(readViewModeStored());
     applyViewChrome();
   }
 
@@ -8851,6 +8930,12 @@
     try { chrome.storage.local.set({ xvtChromeMenus: !!open }); } catch { /* ignore */ }
   }
 
+  function mirrorChromeMenusOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_CHROME_MENUS, flag); } catch { /* ignore */ }
+    ssSet(SS_CHROME_MENUS, !!open);
+  }
+
   function readChromeMenusStored() {
     let localValue = null;
     try { localValue = localStorage.getItem(LS_CHROME_MENUS); } catch { localValue = null; }
@@ -8859,11 +8944,18 @@
 
   function setChromeMenusOpen(open, persistSession = true) {
     chromeMenusOpen = !!open;
-    if (persistSession) persistChromeMenusOpen(chromeMenusOpen);
+    if (persistSession) {
+      chromeMenusTouched = true;
+      persistChromeMenusOpen(chromeMenusOpen);
+    }
     applyChromeMenus();
   }
 
   function restoreChromeMenus() {
+    if (chromeMenusTouched) {
+      applyChromeMenus();
+      return;
+    }
     chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), readChromeMenusStored());
     applyChromeMenus();
   }
@@ -10028,14 +10120,34 @@
     paintTranslated(item);
   }
 
-  function setAutoTranslate(on) {
+  function persistAutoTranslate(on) {
+    const flag = on ? "1" : "0";
+    try { localStorage.setItem(LS_AUTO_TRANSLATE, flag); } catch { /* ignore */ }
+    try { localStorage.setItem(LS_AUTO_TRANSLATE_SET, "1"); } catch { /* ignore */ }
+    try { chrome.storage.local.set({ xvtAutoTranslate: !!on, xvtAutoTranslateUserSet: true }); } catch { /* ignore */ }
+  }
+
+  function applyAutoTranslate(on) {
     autoTranslate = !!on;
     if (autoTranslateItem) {
       autoTranslateItem.textContent = autoTranslate ? "Auto-translate titles: On" : "Auto-translate titles: Off";
       autoTranslateItem.setAttribute("aria-checked", autoTranslate ? "true" : "false");
     }
-    try { chrome.storage.local.set({ xvtAutoTranslate: autoTranslate }); } catch { /* ignore */ }
     if (autoTranslate) maybeAutoTranslate();
+  }
+
+  function setAutoTranslate(on) {
+    prefTouched.xvtAutoTranslate = true;
+    applyAutoTranslate(on);
+    persistAutoTranslate(autoTranslate);
+  }
+
+  function readAutoTranslateStored(extensionValue, extensionUserSet) {
+    let localValue = null;
+    let localSet = null;
+    try { localValue = localStorage.getItem(LS_AUTO_TRANSLATE); } catch { localValue = null; }
+    try { localSet = localStorage.getItem(LS_AUTO_TRANSLATE_SET); } catch { localSet = null; }
+    return autoTranslatePlan(prefReadStored(localValue, extensionValue), prefReadStored(localSet, extensionUserSet));
   }
 
   async function maybeAutoTranslate() {
@@ -10214,7 +10326,8 @@
   }
 
   function savePinned() {
-    chrome.storage.local.set({ xvtPinnedChannels: pinnedChannels });
+    prefTouched.xvtPinnedChannels = true;
+    persistUserPref(LS_PINNED, pinnedChannels);
     renderPinnedBar();
     updateWatchPinBtn();
     paintChannelLead();
@@ -11121,7 +11234,8 @@
   function startSleep(choice) {
     const clean = sleepChoicePlan(choice);
     sleepChoice = clean;
-    chrome.storage.local.set({ xvtSleepChoice: clean });
+    prefTouched.xvtSleepChoice = true;
+    persistUserPref(LS_SLEEP_CHOICE, clean);
     sleepFade = null;
     if (clean === "off") {
       sleepActive = false;
@@ -11183,7 +11297,7 @@
     playAllAdvance = false;
     playAll = false;
     autoplay = false;
-    chrome.storage.local.set({ xvtAutoplay: false });
+    persistUserPref(LS_AUTOPLAY, false);
     cancelUpNext();
     saveQueue();
     updateAutoplayBtn();
@@ -11249,8 +11363,8 @@
     const kbd = (t) => el("kbd", { text: t });
     const tips = el("div", { class: "xvt-help-list" }, [
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Alt+V")]), el("span", { class: "xvt-help-desc", text: "Toggle X Video Tube on/off" })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Click a post or View replies to open it with comments in the app. Mosaic is a photo wall: click an image to read the post and its replies, or use the magnifying glass for a full-size view. Pin to Mosaic saves collections. Your choice is remembered for this session." })]),
-      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room. On a phone, menus start hidden." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Watch / Read / Mosaic" }), el("span", { class: "xvt-help-desc", text: "Watch is the video grid. Read shows posts as a scrolling article list. Click a post or View replies to open it with comments in the app. Mosaic is a photo wall: click an image to read the post and its replies, or use the magnifying glass for a full-size view. Pin to Mosaic saves collections. Your choice is remembered after reload and restart." })]),
+      el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Menus" }), el("span", { class: "xvt-help-desc", text: "Menus slides search, filters, and navigation down. Hide slides them up so the feed has more room. Menus start hidden on phone, tablet, and desktop." })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key" }, [kbd("Esc")]), el("span", { class: "xvt-help-desc", text: "Close Help, comments, or Add to folder, then exit Watch Stage" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Creator" }), el("span", { class: "xvt-help-desc", text: "Click any creator's name or avatar anywhere to browse all of their videos" })]),
       el("div", { class: "xvt-help-row" }, [el("span", { class: "xvt-help-key", text: "Comments" }), el("span", { class: "xvt-help-desc", text: "In Watch Stage, opens a slide-out panel to read, like, and reply without leaving the video" })]),
@@ -12393,7 +12507,8 @@
 
   function toggleBookmarksCollapsed() {
     setBookmarksCollapsed(!bookmarksCollapsed);
-    chrome.storage.local.set({ xvt_bookmark_folders_open: !bookmarksCollapsed });
+    prefTouched.xvt_bookmark_folders_open = true;
+    persistUserPref(LS_BOOKMARKS_OPEN, !bookmarksCollapsed);
   }
 
   function syncMoveBanner() {
@@ -12412,7 +12527,7 @@
     exp.addEventListener("click", () => downloadLibrary());
     later.addEventListener("click", () => {
       xFolderBanner = "dismissed";
-      chrome.storage.local.set({ xvtXFolderBanner: "dismissed" });
+      persistUserPref(LS_XFOLDER_BANNER, "dismissed");
       bookmarksBanner.hidden = true;
     });
     bookmarksBanner.append(
@@ -13209,7 +13324,7 @@
       await gql("bookmarkTweetToFolder", { bookmark_collection_id: folderId, tweet_id: add.tweetId }, "POST");
     }
     xFolderBanner = "moved";
-    chrome.storage.local.set({ xvtXFolderBanner: "moved" });
+    persistUserPref(LS_XFOLDER_BANNER, "moved");
     if (bookmarksBanner) bookmarksBanner.hidden = true;
     renderBookmarks();
     setSavedNote("Moved saved videos into X folders.");
@@ -13319,6 +13434,14 @@
     try { chrome.storage.local.set({ [key]: value }); } catch { /* ignore */ }
   }
 
+  function persistUserPref(key, value) {
+    persistLocalJson(key, value);
+  }
+
+  function readUserPref(key) {
+    return readLocalJson(key);
+  }
+
   function readLocalJson(key) {
     try {
       const raw = localStorage.getItem(key);
@@ -13349,6 +13472,7 @@
       librarySources = normalizeLibrarySources(sourcesRaw || readLocalJson(LIBRARY_SOURCES_STORE));
       if (libraryOpen) renderLibrary(true);
     };
+    apply(readLocalJson(LIBRARY_TAGS_STORE), readLocalJson(LIBRARY_SOURCES_STORE));
     try {
       chrome.storage.local.get({ [LIBRARY_TAGS_STORE]: null, [LIBRARY_SOURCES_STORE]: null }, (stored) => {
         apply(stored && stored[LIBRARY_TAGS_STORE], stored && stored[LIBRARY_SOURCES_STORE]);
@@ -14056,6 +14180,12 @@
   }
 
   function loadSavedLibrary() {
+    const cached = readLocalJson("xvtLibrary");
+    if (cached) {
+      library = normalizeLibrary(cached);
+      renderSavedBar();
+      refreshSaveAffordances();
+    }
     chrome.storage.local.get({ xvtLibrary: null }, (local) => {
       let localValue = local && local.xvtLibrary;
       if (!localValue) localValue = readLocalJson("xvtLibrary");
@@ -16209,7 +16339,8 @@
     btn.addEventListener("click", () => {
       if (studioTab === id) return;
       studioTab = id;
-      try { chrome.storage.local.set({ xvtStudioTab: id }); } catch { /* ignore */ }
+      prefTouched.xvtStudioTab = true;
+      persistUserPref(LS_STUDIO_TAB, id);
       renderCreatorStudio();
     });
     return btn;
@@ -16244,7 +16375,8 @@
     rows.addEventListener("change", () => {
       studioPageSize = studioRowsPlan(rows.value);
       studioPage = 1;
-      try { chrome.storage.local.set({ xvtStudioPageSize: studioPageSize }); } catch { /* ignore */ }
+      prefTouched.xvtStudioPageSize = true;
+      persistUserPref(LS_STUDIO_PAGE_SIZE, studioPageSize);
       renderCreatorStudio();
     });
     const prev = el("button", {
@@ -17213,6 +17345,92 @@
     } catch { /* ignore */ }
   }
 
+  function hydrateLocalPrefs() {
+    applyAutoTranslate(readAutoTranslateStored(null));
+    autoplay = autoplayPlan(prefReadStored(readUserPref(LS_AUTOPLAY), null));
+    sleepChoice = sleepChoicePlan(prefReadStored(readUserPref(LS_SLEEP_CHOICE), "off"));
+    const localPins = readUserPref(LS_PINNED);
+    if (localPins) pinnedChannels = normalizePinned(localPins);
+    const localFoldersOpen = readUserPref(LS_BOOKMARKS_OPEN);
+    if (localFoldersOpen !== null && localFoldersOpen !== undefined) {
+      bookmarksCollapsed = !bookmarkFoldersOpenPlan(localFoldersOpen, null);
+    }
+    const localStudioSize = readUserPref(LS_STUDIO_PAGE_SIZE);
+    if (localStudioSize !== null && localStudioSize !== undefined) studioPageSize = studioRowsPlan(localStudioSize);
+    const localStudioTab = readUserPref(LS_STUDIO_TAB);
+    if (localStudioTab) studioTab = studioTabPlan(localStudioTab);
+    const localBanner = readUserPref(LS_XFOLDER_BANNER);
+    if (localBanner) xFolderBanner = String(localBanner);
+    restoreViewMode();
+    restoreChromeMenus();
+  }
+
+  function applyStoredUserPrefs(s) {
+    const stored = s && typeof s === "object" ? s : {};
+    enabled = stored.xvtEnabled !== false;
+    if (stored.xvtChromeMenus === true || stored.xvtChromeMenus === false) {
+      chromeMenusExtensionStored = stored.xvtChromeMenus;
+      let localMenus = null;
+      try { localMenus = localStorage.getItem(LS_CHROME_MENUS); } catch { localMenus = null; }
+      if (chromeMenusStoredFlag(localMenus) === null) mirrorChromeMenusOpen(stored.xvtChromeMenus);
+    }
+    if (!prefTouched.xvtPinnedChannels) {
+      const pins = prefReadStored(readUserPref(LS_PINNED), stored.xvtPinnedChannels);
+      pinnedChannels = normalizePinned(pins || []);
+      if (!readUserPref(LS_PINNED) && Array.isArray(stored.xvtPinnedChannels) && stored.xvtPinnedChannels.length) {
+        try { localStorage.setItem(LS_PINNED, JSON.stringify(pinnedChannels)); } catch { /* ignore */ }
+      }
+    }
+    if (!prefTouched.xvtAutoplay) {
+      autoplay = autoplayPlan(prefReadStored(readUserPref(LS_AUTOPLAY), stored.xvtAutoplay));
+      if (readUserPref(LS_AUTOPLAY) === null && prefStoredFlag(stored.xvtAutoplay) === false) {
+        try { localStorage.setItem(LS_AUTOPLAY, JSON.stringify(false)); } catch { /* ignore */ }
+      }
+    }
+    if (!prefTouched.xvtAutoTranslate) {
+      applyAutoTranslate(readAutoTranslateStored(stored.xvtAutoTranslate, stored.xvtAutoTranslateUserSet));
+      let localTranslate = null;
+      let localTranslateSet = null;
+      try { localTranslate = localStorage.getItem(LS_AUTO_TRANSLATE); } catch { localTranslate = null; }
+      try { localTranslateSet = localStorage.getItem(LS_AUTO_TRANSLATE_SET); } catch { localTranslateSet = null; }
+      if (prefStoredFlag(localTranslateSet) === null && prefStoredFlag(stored.xvtAutoTranslateUserSet) === true) {
+        try { localStorage.setItem(LS_AUTO_TRANSLATE_SET, "1"); } catch { /* ignore */ }
+        if (prefStoredFlag(stored.xvtAutoTranslate) !== null) {
+          try { localStorage.setItem(LS_AUTO_TRANSLATE, stored.xvtAutoTranslate ? "1" : "0"); } catch { /* ignore */ }
+        }
+      } else if (prefStoredFlag(localTranslate) === null && prefStoredFlag(stored.xvtAutoTranslate) === true) {
+        try { localStorage.setItem(LS_AUTO_TRANSLATE, "1"); } catch { /* ignore */ }
+      }
+    }
+    if (!prefTouched.xvtSleepChoice) {
+      sleepChoice = sleepChoicePlan(prefReadStored(readUserPref(LS_SLEEP_CHOICE), stored.xvtSleepChoice));
+      if (readUserPref(LS_SLEEP_CHOICE) === null && stored.xvtSleepChoice && stored.xvtSleepChoice !== "off") {
+        try { localStorage.setItem(LS_SLEEP_CHOICE, JSON.stringify(sleepChoice)); } catch { /* ignore */ }
+      }
+    }
+    if (!prefTouched.xvt_bookmark_folders_open) {
+      bookmarksCollapsed = !bookmarkFoldersOpenPlan(
+        prefReadStored(readUserPref(LS_BOOKMARKS_OPEN), stored.xvt_bookmark_folders_open),
+        stored.xvtBookmarksCollapsed
+      );
+    }
+    if (!prefTouched.xvtStudioPageSize) {
+      studioPageSize = studioRowsPlan(prefReadStored(readUserPref(LS_STUDIO_PAGE_SIZE), stored.xvtStudioPageSize));
+    }
+    if (!prefTouched.xvtStudioTab) {
+      studioTab = studioTabPlan(prefReadStored(readUserPref(LS_STUDIO_TAB), stored.xvtStudioTab));
+    }
+    if (stored.xvtViewMode) viewModeExtensionStored = stored.xvtViewMode;
+    if (!prefTouched.xvtViewMode) {
+      let localMode = null;
+      try { localMode = localStorage.getItem(LS_VIEW_MODE); } catch { localMode = null; }
+      if (!localMode && stored.xvtViewMode) {
+        try { localStorage.setItem(LS_VIEW_MODE, normalizeViewMode(stored.xvtViewMode)); } catch { /* ignore */ }
+      }
+    }
+    xFolderBanner = String(prefReadStored(readUserPref(LS_XFOLDER_BANNER), stored.xvtXFolderBanner) || "");
+  }
+
   // ---------------------------------------------------------------- init
   function init() {
     let bootedWatch = false;
@@ -17220,7 +17438,13 @@
       const flag = localStorage.getItem("xvtEnabled");
       if (flag === "0" || flag === "false") enabled = false;
     } catch { /* ignore */ }
+    hydrateLocalPrefs();
     buildUI();
+    restoreViewMode();
+    restoreChromeMenus();
+    updateAutoplayBtn();
+    updateSleepBtn();
+    setBookmarksCollapsed(bookmarksCollapsed);
     // Show the grid or Watch Stage before stored settings answer. The
     // document-start cover stays up until this adds xvt-overlay-on or xvt-theater.
     const pendingNow = pendingWatchEntry();
@@ -17250,20 +17474,13 @@
       xvtUpdateDismissed: "",
       xvtStudioPageSize: 30,
       xvtStudioTab: "content",
-      xvtAutoTranslate: false,
-      xvtChromeMenus: null
+      xvtAutoTranslate: null,
+      xvtAutoTranslateUserSet: null,
+      xvtChromeMenus: null,
+      xvtViewMode: null
     }, (s) => {
-      enabled = s.xvtEnabled !== false;
-      if (s.xvtChromeMenus === true || s.xvtChromeMenus === false) chromeMenusExtensionStored = s.xvtChromeMenus;
-      pinnedChannels = normalizePinned(s.xvtPinnedChannels);
-      autoplay = s.xvtAutoplay !== false;
-      setAutoTranslate(s.xvtAutoTranslate === true);
-      sleepChoice = sleepChoicePlan(s.xvtSleepChoice);
-      bookmarksCollapsed = !bookmarkFoldersOpenPlan(s.xvt_bookmark_folders_open, s.xvtBookmarksCollapsed);
-      studioPageSize = studioRowsPlan(s.xvtStudioPageSize);
-      studioTab = studioTabPlan(s.xvtStudioTab);
+      applyStoredUserPrefs(s);
       checkExtensionUpdate(s);
-      xFolderBanner = String(s.xvtXFolderBanner || "");
       ensureXFolders();
       const handed = takeSleepHandoff();
       if (handed.resume && handed.choice !== "off") {
@@ -17276,6 +17493,7 @@
       backfillPinnedProfiles();
       updateAutoplayBtn();
       updateSleepBtn();
+      setBookmarksCollapsed(bookmarksCollapsed);
 
       // Arrived on a permalink from a grid card? The early path above already
       // entered Watch Stage when the flag was in sessionStorage or the URL.
@@ -17315,6 +17533,7 @@
       }
       if (area === "local" && changes.xvtPinnedChannels) {
         pinnedChannels = normalizePinned(changes.xvtPinnedChannels.newValue);
+        try { localStorage.setItem(LS_PINNED, JSON.stringify(pinnedChannels)); } catch { /* ignore */ }
         renderPinnedBar();
         updateWatchPinBtn();
         paintChannelLead();
@@ -17322,11 +17541,32 @@
       }
       if (area === "local" && changes.xvtAutoplay && !playAll) {
         autoplay = changes.xvtAutoplay.newValue !== false;
+        try { localStorage.setItem(LS_AUTOPLAY, JSON.stringify(autoplay)); } catch { /* ignore */ }
         updateAutoplayBtn();
         if (!autoplay) cancelUpNext();
       }
+      if (area === "local" && (changes.xvtAutoTranslate || changes.xvtAutoTranslateUserSet)) {
+        const nextValue = changes.xvtAutoTranslate ? changes.xvtAutoTranslate.newValue : undefined;
+        const nextSet = changes.xvtAutoTranslateUserSet ? changes.xvtAutoTranslateUserSet.newValue : true;
+        applyAutoTranslate(autoTranslatePlan(nextValue, nextSet));
+        try { localStorage.setItem(LS_AUTO_TRANSLATE, autoTranslate ? "1" : "0"); } catch { /* ignore */ }
+        try { localStorage.setItem(LS_AUTO_TRANSLATE_SET, "1"); } catch { /* ignore */ }
+      }
+      if (area === "local" && changes.xvtChromeMenus) {
+        chromeMenusExtensionStored = changes.xvtChromeMenus.newValue;
+        if (!chromeMenusTouched) {
+          mirrorChromeMenusOpen(changes.xvtChromeMenus.newValue === true);
+          restoreChromeMenus();
+        }
+      }
+      if (area === "local" && changes.xvtViewMode && !prefTouched.xvtViewMode) {
+        viewModeExtensionStored = changes.xvtViewMode.newValue;
+        restoreViewMode();
+        scan();
+      }
       if (area === "local" && changes.xvtSleepChoice && !sleepActive && !sleepFade) {
         sleepChoice = sleepChoicePlan(changes.xvtSleepChoice.newValue);
+        try { localStorage.setItem(LS_SLEEP_CHOICE, JSON.stringify(sleepChoice)); } catch { /* ignore */ }
         updateSleepBtn();
       }
       if ((area === "local" || area === "sync") && changes.xvtLibrary && changes.xvtLibrary.newValue) {

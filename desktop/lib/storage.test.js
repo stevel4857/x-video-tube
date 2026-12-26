@@ -33,6 +33,35 @@ test("get applies defaults and set round-trips through the file", () => {
   assert.equal(again.set({ xvtEnabled: true }).xvtEnabled.oldValue, false);
 });
 
+test("user preferences survive a store reload", () => {
+  const file = tempFile();
+  const store = new XvtStore(file);
+  store.set({
+    xvtAutoTranslate: false,
+    xvtChromeMenus: true,
+    xvtViewMode: "read",
+    xvtAutoplay: false,
+    xvtSleepChoice: "30",
+    xvtStudioTab: "analytics"
+  });
+  const again = new XvtStore(file);
+  assert.deepEqual(again.get({
+    xvtAutoTranslate: null,
+    xvtChromeMenus: null,
+    xvtViewMode: null,
+    xvtAutoplay: true,
+    xvtSleepChoice: "off",
+    xvtStudioTab: "content"
+  }), {
+    xvtAutoTranslate: false,
+    xvtChromeMenus: true,
+    xvtViewMode: "read",
+    xvtAutoplay: false,
+    xvtSleepChoice: "30",
+    xvtStudioTab: "analytics"
+  });
+});
+
 test("ignores prototype keys", () => {
   const store = new XvtStore(tempFile());
   const changes = store.set({ ["__proto__"]: { polluted: true }, constructor: "no", xvtEnabled: true });

@@ -455,7 +455,8 @@ test("the overlay exposes Watch and Read and keeps Back to Normal X", () => {
   assert.match(content, /function extractRead\(/);
   assert.match(content, /function renderReadList\(/);
   assert.match(content, /function submitReadSearch\(/);
-  assert.match(content, /ssSet\(SS_VIEW_MODE, viewMode\)/);
+  assert.match(content, /ssSet\(SS_VIEW_MODE, next\)/);
+  assert.match(content, /function persistViewMode\(/);
   assert.match(content, /Show photo|mediaToggleLabel/);
   assert.match(css, /\.xvt-mode-switch/);
   assert.match(css, /\.xvt-read-list/);

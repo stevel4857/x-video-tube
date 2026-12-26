@@ -68,6 +68,22 @@ class XvtStoreTest {
     }
 
     @Test
+    fun userPreferencesSurviveReload() {
+        val file = tempFile()
+        val store = XvtStore(file)
+        store.update("""{"xvtAutoTranslate":false,"xvtAutoTranslateUserSet":true,"xvtChromeMenus":true,"xvtViewMode":"read","xvtAutoplay":false}""")
+        val again = XvtStore(file)
+        val loaded = JSONObject(
+            again.query("""{"kind":"defaults","defaults":{"xvtAutoTranslate":null,"xvtAutoTranslateUserSet":null,"xvtChromeMenus":null,"xvtViewMode":null,"xvtAutoplay":true}}""")
+        )
+        assertFalse(loaded.getBoolean("xvtAutoTranslate"))
+        assertTrue(loaded.getBoolean("xvtAutoTranslateUserSet"))
+        assertTrue(loaded.getBoolean("xvtChromeMenus"))
+        assertEquals("read", loaded.getString("xvtViewMode"))
+        assertFalse(loaded.getBoolean("xvtAutoplay"))
+    }
+
+    @Test
     fun ignoresPrototypeKeys() {
         val store = XvtStore(tempFile())
         val changes = JSONObject(
