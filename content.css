@@ -200,14 +200,12 @@
   padding: 0 10px; font: inherit; font-size: 14px; outline: none;
 }
 .xvt-search-location:focus { border-color: #1c62b9; }
-.xvt-search-location-clear,
-.xvt-search-radius {
+.xvt-search-location-clear {
   flex: 0 0 auto; height: 36px; border: 1px solid var(--xvt-border);
   background: var(--xvt-surface-2); color: var(--xvt-text); border-radius: 8px;
-  font: inherit; font-size: 13px;
+  font: inherit; font-size: 13px; width: 36px; cursor: pointer;
 }
-.xvt-search-location-clear { width: 36px; cursor: pointer; }
-.xvt-search-radius { padding: 0 8px; }
+.xvt-search-near-me { flex: 0 0 auto; white-space: nowrap; }
 .xvt-search-filter-actions {
   display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px;
 }
@@ -574,7 +572,7 @@ html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
   .xvt-search-filter-pill,
   .xvt-search-location,
   .xvt-search-location-clear,
-  .xvt-search-radius,
+  .xvt-search-near-me,
   .xvt-search-filter-clear,
   .xvt-search-filter-apply,
   .xvt-empty-clear { min-height: 44px; }

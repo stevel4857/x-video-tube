@@ -5243,20 +5243,13 @@
   const SEARCH_TIME_MS = { "1h": 3600000, "24h": 86400000, "7d": 604800000 };
 
   function emptySearchFilters() {
-    return { time: "any", location: "", radius: "25mi", keyword: "" };
+    return { time: "any", location: "", nearMe: false, keyword: "" };
   }
 
   function normalizeSearchTime(value) {
     const raw = String(value || "").trim().toLowerCase();
     if (raw === "1h" || raw === "24h" || raw === "7d") return raw;
     return "any";
-  }
-
-  function normalizeSearchRadius(value) {
-    const raw = String(value || "").trim().toLowerCase().replace(/\s+/g, "");
-    if (raw === "50" || raw === "50mi") return "50mi";
-    if (raw === "100" || raw === "100mi") return "100mi";
-    return "25mi";
   }
 
   function sanitizeSearchLocation(value) {
@@ -5267,19 +5260,28 @@
       .slice(0, 80);
   }
 
+  function searchPlaceTerm(location) {
+    const label = sanitizeSearchLocation(location);
+    if (!label || /^near me$/i.test(label)) return "";
+    const city = (label.split(",")[0] || "").trim() || label;
+    if (!city) return "";
+    return /\s/.test(city) ? '"' + city + '"' : city;
+  }
+
   function normalizeSearchFilters(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
+    const nearMe = src.nearMe === true || /^near me$/i.test(String(src.location || "").trim());
     return {
       time: normalizeSearchTime(src.time),
-      location: sanitizeSearchLocation(src.location),
-      radius: normalizeSearchRadius(src.radius),
+      location: nearMe ? "" : sanitizeSearchLocation(src.location),
+      nearMe: nearMe,
       keyword: displaySearchKeyword(src.keyword)
     };
   }
 
   function searchFiltersActive(filters) {
     const next = normalizeSearchFilters(filters);
-    return next.time !== "any" || !!next.location;
+    return next.time !== "any" || !!next.location || next.nearMe;
   }
 
   function searchTimeMs(time) {
@@ -5294,10 +5296,10 @@
     return Math.floor((base - ms) / 1000);
   }
 
-  function searchNearOperator(location, radius) {
-    const place = sanitizeSearchLocation(location);
-    if (!place) return "";
-    return 'near:"' + place + '" within:' + normalizeSearchRadius(radius);
+  function searchLocationQueryTerm(filters) {
+    const next = normalizeSearchFilters(filters);
+    if (next.nearMe) return "near:me";
+    return searchPlaceTerm(next.location);
   }
 
   function stripSearchFilterOperators(query) {
@@ -5305,7 +5307,19 @@
       .replace(/\s*near:"[^"]*"\s*/ig, " ")
       .replace(/\s*near:[^\s"]+\s*/ig, " ")
       .replace(/\s*within:\d+(?:\.\d+)?(?:mi|km)\b/ig, " ")
+      .replace(/\s*geocode:[^\s]+\s*/ig, " ")
       .replace(/\s*since_time:\d+\b/ig, " ")
+      .replace(/\s*since:\d{4}-\d{2}-\d{2}\b/ig, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function stripSearchPlaceTerm(query, location) {
+    const term = searchPlaceTerm(location);
+    if (!term) return String(query || "").replace(/\s+/g, " ").trim();
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return String(query || "")
+      .replace(new RegExp("(?:^|\\s)" + escaped + "(?=\\s|$)", "ig"), " ")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -5322,15 +5336,16 @@
   function parseSearchFiltersFromQuery(query, now) {
     const text = String(query || "");
     const filters = emptySearchFilters();
-    const quoted = text.match(/\bnear:"([^"]*)"/i);
-    const bare = !quoted ? text.match(/\bnear:([^\s"]+)/i) : null;
-    if (quoted) filters.location = sanitizeSearchLocation(quoted[1]);
-    else if (bare) filters.location = sanitizeSearchLocation(bare[1]);
-    const within = text.match(/\bwithin:(\d+)\s*(mi|km)\b/i);
-    if (within && within[2].toLowerCase() === "mi") filters.radius = normalizeSearchRadius(within[1] + "mi");
+    if (/\bnear:me\b/i.test(text)) filters.nearMe = true;
+    else {
+      const quoted = text.match(/\bnear:"([^"]*)"/i);
+      const bare = !quoted ? text.match(/\bnear:([^\s"]+)/i) : null;
+      if (quoted) filters.location = sanitizeSearchLocation(quoted[1]);
+      else if (bare && !/^me$/i.test(bare[1])) filters.location = sanitizeSearchLocation(bare[1]);
+    }
     const since = text.match(/\bsince_time:(\d+)\b/i);
     if (since) filters.time = inferSearchTimeFromSince(since[1], now);
-    filters.keyword = displaySearchKeyword(text);
+    filters.keyword = stripSearchPlaceTerm(displaySearchKeyword(text), filters.location);
     return filters;
   }
 
@@ -5350,7 +5365,8 @@
     const next = normalizeSearchFilters(filters);
     const bits = [];
     if (next.time !== "any") bits.push(next.time);
-    if (next.location) bits.push(next.location);
+    if (next.nearMe) bits.push("Near me");
+    else if (next.location) bits.push(next.location);
     return bits.join(" · ");
   }
 
@@ -5380,8 +5396,8 @@
     const joined = parts.join(" ");
     if (mode === "watch" && media && !/\bfilter:native_video\b/i.test(joined)) parts.push(media);
     if (mode === "mosaic" && media && searchFiltersActive(filters) && !/\bfilter:images\b/i.test(joined)) parts.push(media);
-    const near = searchNearOperator(filters.location, filters.radius);
-    if (near) parts.push(near);
+    const place = searchLocationQueryTerm(filters);
+    if (place) parts.push(place);
     const since = searchSinceTime(filters.time, options.now);
     if (since != null) parts.push("since_time:" + since);
     return parts.join(" ").replace(/\s+/g, " ").trim();
@@ -5395,7 +5411,8 @@
   function searchFilterUrl(query, filters, feed) {
     const q = String(query || "").trim();
     const sort = searchFeedForFilters(filters, feed);
-    return "https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + sort;
+    const next = normalizeSearchFilters(filters);
+    return "https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + sort + (next.nearMe ? "&lf=on" : "");
   }
 
   function itemTimestampMs(item) {
@@ -5461,7 +5478,7 @@
 
   function clearSearchFilters(current) {
     const keyword = current && typeof current === "object" ? displaySearchKeyword(current.keyword) : "";
-    return { time: "any", location: "", radius: "25mi", keyword: keyword };
+    return { time: "any", location: "", nearMe: false, keyword: keyword };
   }
   /* SEARCH_FILTERS_END */
   /* XVT_FEATURES_END */
@@ -5820,7 +5837,7 @@
   let searchFilterChipText = null;
   let searchTimePills = [];
   let searchLocationInput = null;
-  let searchRadiusSelect = null;
+  let searchNearMeBtn = null;
   let searchLocationClear = null;
   let emptyClearFiltersBtn = null;
   let library = emptyLibrary();
@@ -9202,6 +9219,12 @@
       placeholder: "City or state (e.g. Denver, CO)",
       "aria-label": "Location", autocomplete: "off"
     });
+    searchLocationInput.addEventListener("input", () => {
+      if (sanitizeSearchLocation(searchLocationInput.value) && searchNearMeBtn) {
+        searchNearMeBtn.classList.remove("xvt-on");
+        searchNearMeBtn.setAttribute("aria-pressed", "false");
+      }
+    });
     searchLocationInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -9220,19 +9243,22 @@
       if (searchLocationInput) searchLocationInput.value = "";
       searchLocationInput && searchLocationInput.focus();
     });
-    searchRadiusSelect = el("select", {
-      class: "xvt-search-radius", "aria-label": "Radius", title: "Radius"
+    searchNearMeBtn = el("button", {
+      class: "xvt-search-filter-pill xvt-search-near-me", type: "button", text: "Near me",
+      title: "Search posts near your current location", "aria-label": "Near me", "aria-pressed": "false"
     });
-    for (const radius of ["25mi", "50mi", "100mi"]) {
-      const opt = document.createElement("option");
-      opt.value = radius;
-      opt.textContent = radius;
-      searchRadiusSelect.append(opt);
-    }
+    searchNearMeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const on = !searchNearMeBtn.classList.contains("xvt-on");
+      searchNearMeBtn.classList.toggle("xvt-on", on);
+      searchNearMeBtn.setAttribute("aria-pressed", on ? "true" : "false");
+      if (on && searchLocationInput) searchLocationInput.value = "";
+    });
     const locationRow = el("div", { class: "xvt-search-location-row" }, [
+      searchNearMeBtn,
       searchLocationInput,
-      searchLocationClear,
-      searchRadiusSelect
+      searchLocationClear
     ]);
     const clearBtn = el("button", { class: "xvt-btn xvt-search-filter-clear", type: "button", text: "Clear" });
     const applyBtn = el("button", { class: "xvt-btn xvt-btn-primary xvt-search-filter-apply", type: "button", text: "Apply" });
@@ -9269,7 +9295,10 @@
       pill.node.setAttribute("aria-pressed", on ? "true" : "false");
     }
     if (searchLocationInput) searchLocationInput.value = next.location;
-    if (searchRadiusSelect) searchRadiusSelect.value = next.radius;
+    if (searchNearMeBtn) {
+      searchNearMeBtn.classList.toggle("xvt-on", !!next.nearMe);
+      searchNearMeBtn.setAttribute("aria-pressed", next.nearMe ? "true" : "false");
+    }
     if (searchLocationClear) searchLocationClear.hidden = false;
   }
 
@@ -9353,34 +9382,40 @@
     const stored = ssGet(SEARCH_FILTERS_STORE);
     searchFilters = normalizeSearchFilters(stored || emptySearchFilters());
     const fromUrl = parseSearchFiltersFromQuery(searchQueryFromLocation());
-    if (fromUrl.location) {
+    if (fromUrl.nearMe) {
+      searchFilters.nearMe = true;
+      searchFilters.location = "";
+    } else if (fromUrl.location) {
       searchFilters.location = fromUrl.location;
-      searchFilters.radius = fromUrl.radius;
+      searchFilters.nearMe = false;
     }
     if (fromUrl.time !== "any" && searchFilters.time === "any") searchFilters.time = fromUrl.time;
-    if (fromUrl.keyword && !searchFilters.keyword) searchFilters.keyword = fromUrl.keyword;
+    if (!searchFilters.keyword) {
+      const rawKeyword = fromUrl.keyword || displaySearchKeyword(searchQueryFromLocation());
+      searchFilters.keyword = stripSearchPlaceTerm(rawKeyword, searchFilters.location);
+    }
   }
 
   function syncSearchFieldFromLocation() {
     if (!searchField) return;
     const typed = displaySearchKeyword(searchField.value);
     if (typed) return;
-    const fromUrl = displaySearchKeyword(searchQueryFromLocation());
+    const fromUrl = stripSearchPlaceTerm(displaySearchKeyword(searchQueryFromLocation()), searchFilters.location);
     const keyword = searchFilters.keyword || fromUrl;
     if (keyword) searchField.value = keyword;
   }
 
   function readSearchFiltersFromPanel() {
     const location = searchLocationInput ? sanitizeSearchLocation(searchLocationInput.value) : searchFilters.location;
-    const radius = searchRadiusSelect ? normalizeSearchRadius(searchRadiusSelect.value) : searchFilters.radius;
+    const nearMe = !!(searchNearMeBtn && searchNearMeBtn.classList.contains("xvt-on")) && !location;
     let time = searchFilters.time;
     for (const pill of searchTimePills) {
       if (pill.node.classList.contains("xvt-on")) time = pill.value;
     }
     return normalizeSearchFilters({
       time: time,
-      location: location,
-      radius: radius,
+      location: nearMe ? "" : location,
+      nearMe: nearMe,
       keyword: searchField ? searchField.value : searchFilters.keyword
     });
   }
@@ -9410,7 +9445,7 @@
       keyword: raw,
       time: searchFilters.time,
       location: searchFilters.location,
-      radius: searchFilters.radius,
+      nearMe: searchFilters.nearMe,
       mode: mode,
       now: Date.now()
     });

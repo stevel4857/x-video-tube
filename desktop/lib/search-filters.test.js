@@ -15,7 +15,7 @@ function loadSearchFilters() {
   assert.ok(start !== -1 && end > start, "search filters policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { emptySearchFilters, normalizeSearchTime, normalizeSearchRadius, sanitizeSearchLocation, normalizeSearchFilters, searchFiltersActive, searchTimeMs, searchSinceTime, searchNearOperator, stripSearchFilterOperators, displaySearchKeyword, parseSearchFiltersFromQuery, inferSearchTimeFromSince, searchFilterChipLabel, mediaFilterForMode, searchKeywordForQuery, buildFilteredSearchQuery, searchFeedForFilters, searchFilterUrl, itemTimestampMs, timeFilterCutoffMs, itemPassesTimeFilter, filterItemsByTime, searchFiltersEmptyCopy, clearSearchFilters, SEARCH_FILTERS_STORE };"
+    body + "\nreturn { emptySearchFilters, normalizeSearchTime, sanitizeSearchLocation, searchPlaceTerm, normalizeSearchFilters, searchFiltersActive, searchTimeMs, searchSinceTime, searchLocationQueryTerm, stripSearchFilterOperators, stripSearchPlaceTerm, displaySearchKeyword, parseSearchFiltersFromQuery, inferSearchTimeFromSince, searchFilterChipLabel, mediaFilterForMode, searchKeywordForQuery, buildFilteredSearchQuery, searchFeedForFilters, searchFilterUrl, itemTimestampMs, timeFilterCutoffMs, itemPassesTimeFilter, filterItemsByTime, searchFiltersEmptyCopy, clearSearchFilters, SEARCH_FILTERS_STORE };"
   )();
 }
 
@@ -34,45 +34,67 @@ test("since_time cutoff math covers 1h, 24h, 7d, and any", () => {
   assert.equal(api.normalizeSearchTime("week"), "any");
 });
 
-test("near and within operators quote the place and strip stray quotes", () => {
-  assert.equal(api.searchNearOperator("Denver, CO", "25mi"), 'near:"Denver, CO" within:25mi');
-  assert.equal(api.searchNearOperator('  "Denver, CO"  ', "50mi"), 'near:"Denver, CO" within:50mi');
-  assert.equal(api.searchNearOperator("Austin", "100"), 'near:"Austin" within:100mi');
-  assert.equal(api.searchNearOperator("", "25mi"), "");
-  assert.equal(api.searchNearOperator('near:"hack"', "25mi"), 'near:"near:hack" within:25mi');
+test("place terms drop state noise and quote multi-word cities", () => {
+  assert.equal(api.searchPlaceTerm("Denver, CO"), "Denver");
+  assert.equal(api.searchPlaceTerm('  "Denver, CO"  '), "Denver");
+  assert.equal(api.searchPlaceTerm("Los Angeles, CA"), '"Los Angeles"');
+  assert.equal(api.searchPlaceTerm("Boulder"), "Boulder");
+  assert.equal(api.searchPlaceTerm("Austin"), "Austin");
+  assert.equal(api.searchPlaceTerm(""), "");
+  assert.equal(api.searchPlaceTerm("Near me"), "");
   assert.equal(api.sanitizeSearchLocation('Denver "CO"'), "Denver CO");
-  assert.equal(api.normalizeSearchRadius("nope"), "25mi");
+  assert.equal(api.searchLocationQueryTerm({ nearMe: true, location: "Denver, CO" }), "near:me");
+  assert.equal(api.searchLocationQueryTerm({ location: "Denver, CO" }), "Denver");
+  assert.doesNotMatch(api.searchPlaceTerm("Denver, CO"), /near:|within:|geocode:/);
 });
 
-test("combined, location-only, and time-only queries stay valid for Watch, Read, and Mosaic", () => {
+test("combined, Near me, location-only, and time-only queries stay valid for Watch, Read, and Mosaic", () => {
   const combined = api.buildFilteredSearchQuery({
     keyword: "wildfire",
     time: "1h",
     location: "Denver, CO",
-    radius: "25mi",
     mode: "watch",
     now: NOW
   });
   assert.equal(
     combined,
-    'wildfire filter:native_video near:"Denver, CO" within:25mi since_time:' + api.searchSinceTime("1h", NOW)
+    "wildfire filter:native_video Denver since_time:" + api.searchSinceTime("1h", NOW)
   );
+  assert.doesNotMatch(combined, /near:|within:|geocode:/);
 
   const locationOnly = api.buildFilteredSearchQuery({
     keyword: "",
     time: "any",
     location: "Denver, CO",
-    radius: "50mi",
     mode: "watch",
     now: NOW
   });
-  assert.equal(locationOnly, 'filter:native_video near:"Denver, CO" within:50mi');
+  assert.equal(locationOnly, "filter:native_video Denver");
+
+  const nearMe = api.buildFilteredSearchQuery({
+    keyword: "fire",
+    time: "24h",
+    nearMe: true,
+    location: "Denver, CO",
+    mode: "watch",
+    now: NOW
+  });
+  assert.equal(nearMe, "fire filter:native_video near:me since_time:" + api.searchSinceTime("24h", NOW));
+  assert.match(api.searchFilterUrl(nearMe, { nearMe: true, time: "24h" }, "live"), /[?&]lf=on(?:&|$)/);
+
+  const losAngeles = api.buildFilteredSearchQuery({
+    keyword: "",
+    time: "any",
+    location: "Los Angeles, CA",
+    mode: "read",
+    now: NOW
+  });
+  assert.equal(losAngeles, '"Los Angeles"');
 
   const timeOnlyRead = api.buildFilteredSearchQuery({
     keyword: "",
     time: "24h",
     location: "",
-    radius: "25mi",
     mode: "read",
     now: NOW
   });
@@ -82,20 +104,18 @@ test("combined, location-only, and time-only queries stay valid for Watch, Read,
     keyword: "snow",
     time: "7d",
     location: "Boulder, CO",
-    radius: "100mi",
     mode: "mosaic",
     now: NOW
   });
   assert.equal(
     mosaic,
-    'snow filter:images near:"Boulder, CO" within:100mi since_time:' + api.searchSinceTime("7d", NOW)
+    "snow filter:images Boulder since_time:" + api.searchSinceTime("7d", NOW)
   );
 
   const handle = api.buildFilteredSearchQuery({
     keyword: "@ada",
     time: "1h",
     location: "",
-    radius: "25mi",
     mode: "watch",
     now: NOW
   });
@@ -104,20 +124,29 @@ test("combined, location-only, and time-only queries stay valid for Watch, Read,
   assert.equal(api.searchFeedForFilters({ time: "1h", location: "" }, ""), "live");
   assert.equal(api.searchFeedForFilters({ time: "any", location: "Denver" }, "top"), "top");
   assert.match(api.searchFilterUrl(combined, { time: "1h" }, "live"), /f=live$/);
-  assert.equal(api.displaySearchKeyword(combined), "wildfire");
-  assert.equal(api.displaySearchKeyword(locationOnly), "");
+  assert.equal(api.stripSearchPlaceTerm(api.displaySearchKeyword(combined), "Denver, CO"), "wildfire");
+  assert.equal(api.displaySearchKeyword(locationOnly), "Denver");
 });
 
-test("parsing a search URL restores structured filters without polluting the keyword", () => {
-  const query = 'fire filter:native_video near:"Denver, CO" within:25mi since_time:' + api.searchSinceTime("1h", NOW);
+test("parsing a search URL restores Near me and legacy place operators without polluting the keyword", () => {
+  const query = "fire filter:native_video Denver since_time:" + api.searchSinceTime("1h", NOW);
   const parsed = api.parseSearchFiltersFromQuery(query, NOW);
-  assert.equal(parsed.location, "Denver, CO");
-  assert.equal(parsed.radius, "25mi");
   assert.equal(parsed.time, "1h");
-  assert.equal(parsed.keyword, "fire");
-  assert.equal(api.searchFilterChipLabel(parsed), "1h · Denver, CO");
-  assert.equal(api.searchFiltersActive(parsed), true);
-  assert.equal(api.stripSearchFilterOperators(query).includes("near:"), false);
+  assert.equal(parsed.nearMe, false);
+  assert.equal(api.stripSearchPlaceTerm(parsed.keyword, "Denver, CO"), "fire");
+
+  const nearMe = api.parseSearchFiltersFromQuery("fire filter:native_video near:me since_time:" + api.searchSinceTime("24h", NOW), NOW);
+  assert.equal(nearMe.nearMe, true);
+  assert.equal(nearMe.location, "");
+  assert.equal(nearMe.keyword, "fire");
+  assert.equal(api.searchFilterChipLabel({ time: "24h", nearMe: true }), "24h · Near me");
+  assert.equal(api.searchFilterChipLabel({ time: "1h", location: "Denver, CO" }), "1h · Denver, CO");
+  assert.equal(api.searchFiltersActive(nearMe), true);
+
+  const legacy = api.parseSearchFiltersFromQuery('fire filter:native_video near:"Denver, CO" within:25mi since_time:' + api.searchSinceTime("1h", NOW), NOW);
+  assert.equal(legacy.location, "Denver, CO");
+  assert.equal(legacy.keyword, "fire");
+  assert.equal(api.stripSearchFilterOperators('near:"Denver, CO" within:25mi').includes("near:"), false);
 });
 
 test("client-side timestamp filtering respects windows, boundaries, and bad stamps", () => {
@@ -145,17 +174,17 @@ test("client-side timestamp filtering respects windows, boundaries, and bad stam
   assert.equal(api.filterItemsByTime([recent, old], "any", NOW).length, 2);
 });
 
-test("clearing filters resets time, location, and radius while keeping the keyword", () => {
+test("clearing filters resets time, location, and Near me while keeping the keyword", () => {
   const cleared = api.clearSearchFilters({
     time: "7d",
     location: "Denver, CO",
-    radius: "100mi",
+    nearMe: true,
     keyword: "wildfire filter:native_video"
   });
-  assert.deepEqual(cleared, { time: "any", location: "", radius: "25mi", keyword: "wildfire" });
+  assert.deepEqual(cleared, { time: "any", location: "", nearMe: false, keyword: "wildfire" });
   assert.equal(api.searchFiltersActive(cleared), false);
   assert.equal(api.searchFilterChipLabel(cleared), "");
-  assert.deepEqual(api.emptySearchFilters(), { time: "any", location: "", radius: "25mi", keyword: "" });
+  assert.deepEqual(api.emptySearchFilters(), { time: "any", location: "", nearMe: false, keyword: "" });
   assert.equal(api.searchFiltersEmptyCopy("watch").action, "Clear filters");
   assert.match(api.searchFiltersEmptyCopy("read").title, /posts/);
   assert.match(api.searchFiltersEmptyCopy("mosaic").title, /images/);
@@ -164,14 +193,18 @@ test("clearing filters resets time, location, and radius while keeping the keywo
 test("the overlay opens filters from the search box and does not add a top-bar button", () => {
   assert.match(content, /function buildSearchFiltersPanel\(/);
   assert.match(content, /placeholder: "City or state \(e.g. Denver, CO\)"/);
+  assert.match(content, /text: "Near me"/);
   assert.match(content, /searchInput.addEventListener\("focus"/);
   assert.match(content, /xvt-search-filter-chip/);
   assert.match(content, /text: "Clear filters"/);
   assert.match(content, /since_time:/);
-  assert.match(content, /near:"/);
+  assert.match(content, /near:me/);
+  assert.doesNotMatch(content, /within:25mi/);
+  assert.doesNotMatch(content, /xvt-search-radius/);
   assert.doesNotMatch(content, /xvt-search-filter-btn/);
   assert.match(css, /\.xvt-search-filters/);
   assert.match(css, /\.xvt-search-filter-chip/);
+  assert.match(css, /\.xvt-search-near-me/);
   assert.match(css, /@media \(max-width: 1199px\)/);
   assert.match(mobile, /\.xvt-search-filters/);
   const ui = content.slice(content.indexOf("function buildSearchFiltersPanel"), content.indexOf("function persistSearchFilters"));

@@ -251,7 +251,7 @@ html.xvt-theater #xvt-theater-bar {
   .xvt-search-filter-pill,
   .xvt-search-location,
   .xvt-search-location-clear,
-  .xvt-search-radius,
+  .xvt-search-near-me,
   .xvt-search-filter-chip,
   .xvt-empty-clear { min-height: 44px; }
   .xvt-search-location-clear { width: 44px; height: 44px; }
