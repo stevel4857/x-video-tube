@@ -33,11 +33,11 @@ test("phone viewports stay distinct from tablet and desktop sizes", () => {
   assert.equal(api.chromeMenusPhoneViewport(600, 900), false);
 });
 
-test("phone menus start collapsed, larger screens start open, and the last toggle is remembered", () => {
+test("menus start collapsed on phone, tablet, and desktop, and the last toggle is remembered", () => {
   assert.equal(api.chromeMenusStartOpen(true, null), false);
   assert.equal(api.chromeMenusStartOpen(true, true), true);
   assert.equal(api.chromeMenusStartOpen(true, false), false);
-  assert.equal(api.chromeMenusStartOpen(false, null), true);
+  assert.equal(api.chromeMenusStartOpen(false, null), false);
   assert.equal(api.chromeMenusStartOpen(false, true), true);
   assert.equal(api.chromeMenusStartOpen(false, false), false);
   assert.equal(api.chromeMenusToggleLabel(false), "Menus");
@@ -57,7 +57,7 @@ test("the Menus toggle state is saved and restored on reload or init", () => {
   assert.equal(api.chromeMenusStartOpen(false, api.chromeMenusReadStored("0", null, null)), false);
   assert.equal(api.chromeMenusStartOpen(true, api.chromeMenusReadStored("1", null, null)), true);
   assert.equal(api.chromeMenusStartOpen(true, api.chromeMenusReadStored(null, null, null)), false);
-  assert.equal(api.chromeMenusStartOpen(false, api.chromeMenusReadStored(null, null, null)), true);
+  assert.equal(api.chromeMenusStartOpen(false, api.chromeMenusReadStored(null, null, null)), false);
 
   const store = { local: {}, session: {}, extension: {} };
   function save(open) {
@@ -75,10 +75,17 @@ test("the Menus toggle state is saved and restored on reload or init", () => {
   save(false);
   store.session = {};
   assert.equal(restore(false), false);
+  assert.equal(restore(true), false);
   save(true);
   store.session = {};
   store.local = {};
   assert.equal(restore(true), true);
+  assert.equal(restore(false), true);
+  store.extension = {};
+  store.session = {};
+  store.local = {};
+  assert.equal(restore(false), false);
+  assert.equal(restore(true), false);
 
   assert.match(content, /localStorage\.setItem\(LS_CHROME_MENUS/);
   assert.match(content, /localStorage\.getItem\(LS_CHROME_MENUS/);
@@ -88,6 +95,7 @@ test("the Menus toggle state is saved and restored on reload or init", () => {
   assert.match(content, /function restoreChromeMenus\(/);
   assert.match(content, /function readChromeMenusStored\(/);
   assert.match(content, /restoreChromeMenus\(\)/);
+  assert.match(content, /hydrateLocalPrefs\(\)/);
 });
 
 test("the overlay exposes a Menus toggle and sliding chrome panels", () => {
@@ -111,8 +119,15 @@ test("the Menus toggle is available on phone, tablet, and desktop", () => {
   assert.match(css, /#xvt-overlay\.xvt-chrome-collapsed \.xvt-chrome-menus/);
   assert.match(css, /max-width:\s*1199px/);
   assert.match(css, /min-width:\s*1200px/);
-  const phoneBlock = css.slice(css.indexOf("Phone widths start collapsed"));
-  assert.match(phoneBlock, /max-width:\s*599px/);
-  assert.match(phoneBlock, /max-width:\s*959px/);
+  const collapsedBlock = css.slice(css.indexOf("Menus start hidden on phone, tablet, and desktop"));
+  assert.match(collapsedBlock, /max-width:\s*599px/);
+  assert.match(collapsedBlock, /max-width:\s*959px/);
   assert.match(css, /#xvt-overlay\.xvt-chrome-collapsed \.xvt-search-row/);
+});
+
+test("collapsed Menus is red with white text, and Hide stays subtle", () => {
+  assert.match(css, /\.xvt-chrome-toggle\s*\{[^}]*background:\s*var\(--xvt-accent\)/);
+  assert.match(css, /\.xvt-chrome-toggle\s*\{[^}]*color:\s*#fff/);
+  assert.match(css, /#xvt-overlay\.xvt-chrome-open \.xvt-chrome-toggle\s*\{[^}]*background:\s*var\(--xvt-surface-2\)/);
+  assert.match(css, /#xvt-overlay\.xvt-chrome-open \.xvt-chrome-toggle\s*\{[^}]*color:\s*var\(--xvt-text\)/);
 });

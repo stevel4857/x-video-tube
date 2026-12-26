@@ -101,9 +101,9 @@
   align-items: center;
   justify-content: center;
   appearance: none;
-  border: 1px solid var(--xvt-border);
-  background: var(--xvt-surface-2);
-  color: var(--xvt-text);
+  border: 1px solid var(--xvt-accent);
+  background: var(--xvt-accent);
+  color: #fff;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -114,15 +114,26 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
-.xvt-chrome-toggle:hover { background: var(--xvt-hover); }
+.xvt-chrome-toggle:hover { background: #c42420; color: #fff; border-color: #c42420; }
 .xvt-chrome-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .xvt-chrome-toggle[hidden] { display: none !important; }
+#xvt-overlay.xvt-chrome-open .xvt-chrome-toggle {
+  border-color: var(--xvt-border);
+  background: var(--xvt-surface-2);
+  color: var(--xvt-text);
+}
+#xvt-overlay.xvt-chrome-open .xvt-chrome-toggle:hover { background: var(--xvt-hover); color: var(--xvt-text); }
 .xvt-chrome-menus {
   display: grid;
-  grid-template-rows: 1fr;
+  grid-template-rows: 0fr;
   flex: 0 0 auto;
   min-width: 0;
+  pointer-events: none;
   transition: grid-template-rows 0.3s ease;
+}
+#xvt-overlay.xvt-chrome-open .xvt-chrome-menus {
+  grid-template-rows: 1fr;
+  pointer-events: auto;
 }
 .xvt-chrome-menus-inner {
   display: flex;
@@ -2919,14 +2930,15 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 }
 
 /* Collapse search, filters, and nav so the feed can use the screen.
-   Phone widths start collapsed. Tablet and desktop start open. */
+   Menus start hidden on phone, tablet, and desktop. */
 @media (max-width: 1199px),
        (orientation: landscape) and (max-height: 520px) and (max-width: 959px) {
   .xvt-search-row {
     display: grid;
-    grid-template-rows: 1fr;
+    grid-template-rows: 0fr;
     gap: 0;
     overflow: hidden;
+    pointer-events: none;
     transition: grid-template-rows 0.28s ease;
   }
   .xvt-search-row-inner {
@@ -2934,14 +2946,16 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
     overflow: hidden;
     width: 100%;
   }
+  #xvt-overlay.xvt-chrome-open .xvt-search-row {
+    grid-template-rows: 1fr;
+    pointer-events: auto;
+  }
   #xvt-overlay.xvt-chrome-collapsed .xvt-search-row {
     grid-template-rows: 0fr;
+    pointer-events: none;
   }
   #xvt-overlay.xvt-chrome-collapsed .xvt-topbar {
     row-gap: 0;
-  }
-  #xvt-overlay.xvt-chrome-collapsed .xvt-search-row {
-    pointer-events: none;
   }
 }
 
@@ -2966,6 +2980,10 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 }
 
 @media (min-width: 1200px) {
+  #xvt-overlay.xvt-chrome-collapsed .xvt-chrome-toggle {
+    margin-left: auto;
+  }
+  #xvt-overlay:not(.xvt-chrome-open) .xvt-search-row,
   #xvt-overlay.xvt-chrome-collapsed .xvt-search-row {
     flex: 0 0 0;
     width: 0;

@@ -402,6 +402,42 @@ async function runSmoke(win) {
   assert(shell.liveBadge, "live broadcast card badge");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
 
+  const menusStart = await wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const toggle = document.querySelector(".xvt-chrome-toggle");
+    const menus = document.getElementById("xvt-chrome-menus");
+    const style = toggle ? getComputedStyle(toggle) : null;
+    return {
+      collapsed: !!(overlay && overlay.classList.contains("xvt-chrome-collapsed")),
+      open: !!(overlay && overlay.classList.contains("xvt-chrome-open")),
+      label: toggle ? toggle.textContent : "",
+      hidden: !!(toggle && toggle.hidden),
+      visible: !!(toggle && toggle.getClientRects().length),
+      menusHidden: !!(menus && menus.getAttribute("aria-hidden") === "true"),
+      background: style ? style.backgroundColor : "",
+      color: style ? style.color : ""
+    };
+  })()`);
+  assert(menusStart.collapsed && !menusStart.open, "menus start hidden");
+  assert(menusStart.label === "Menus" && !menusStart.hidden && menusStart.visible, "Menus button is visible while collapsed");
+  assert(menusStart.menusHidden, "collapsed menus are hidden from assistive tech");
+  assert(menusStart.background === "rgb(229, 45, 39)", "collapsed Menus button is MorphX red, got " + menusStart.background);
+  assert(menusStart.color === "rgb(255, 255, 255)", "collapsed Menus button text is white, got " + menusStart.color);
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-chrome-toggle").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const toggle = document.querySelector(".xvt-chrome-toggle");
+    const style = toggle ? getComputedStyle(toggle) : null;
+    return !!(overlay && overlay.classList.contains("xvt-chrome-open") && toggle && toggle.textContent === "Hide" && style && style.backgroundColor !== "rgb(229, 45, 39)");
+  })()`), 4000, "Menus opens search and navigation");
+
+  await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu for auto-translate");
+  const translateDefault = await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => (n.textContent || "").indexOf("Auto-translate titles") === 0) || {}).textContent`);
+  assert(translateDefault === "Auto-translate titles: On", "auto-translate defaults on, got " + translateDefault);
+  await wc.executeJavaScript(`document.body.click()`);
+
   await wc.executeJavaScript(`document.querySelector(".xvt-search-input").focus()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const panel = document.querySelector(".xvt-search-filters");
@@ -477,6 +513,11 @@ async function runSmoke(win) {
 
   await wc.loadURL("https://x.com/home");
   await waitFor(() => wc.executeJavaScript(`(document.querySelector(".xvt-autoplay-btn") || {}).textContent === "Autoplay: OFF"`), 10000, "autoplay persisted");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const toggle = document.querySelector(".xvt-chrome-toggle");
+    return !!(overlay && overlay.classList.contains("xvt-visible") && overlay.classList.contains("xvt-chrome-open") && toggle && toggle.textContent === "Hide");
+  })()`), 10000, "menus stayed open after reload");
 
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu");

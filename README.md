@@ -130,7 +130,7 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 | Help, export, import | **☰** menu |
 | Fullscreen video | **☰** menu → Fullscreen, while a video is open |
 | Search X videos | Search box in the grid's top bar or in the popup |
-| Menus | **Menus** slides search, filters, and navigation down. **Hide** slides them up. On a phone, menus start hidden |
+| Menus | **Menus** slides search, filters, and navigation down. **Hide** slides them up. Menus start hidden on phone, tablet, and desktop |
 
 If `Alt+V` is already taken by another extension, change it at `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`).
 
