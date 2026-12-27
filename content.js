@@ -3388,6 +3388,8 @@
       replies: Math.max(0, Number(raw.replies) || 0),
       reposts: Math.max(0, Number(raw.reposts) || 0),
       likes: Math.max(0, Number(raw.likes) || 0),
+      liked: !!raw.liked,
+      reposted: !!raw.reposted,
       lang: clipRead(raw.lang, 16)
     };
   }
@@ -3761,6 +3763,142 @@
       }
     }
     return null;
+  }
+
+  function readLikeControlPlan(state) {
+    if (state && state.hasUnlike) return { action: "click", testid: "unlike", liked: true, available: true };
+    if (state && state.hasLike) return { action: "click", testid: "like", liked: false, available: true };
+    if (state && state.liked === true) return { action: "graphql", testid: null, liked: true, available: true };
+    if (state && (state.liked === false || state.graphql === true)) return { action: "graphql", testid: null, liked: false, available: true };
+    return { action: "missing", testid: null, liked: false, available: false };
+  }
+
+  function readRepostControlPlan(state) {
+    if (state && state.hasUnretweet) return { action: "click", testid: "unretweet", reposted: true, available: true };
+    if (state && state.hasRetweet) return { action: "click", testid: "retweet", reposted: false, available: true };
+    if (state && state.reposted === true) return { action: "graphql", testid: null, reposted: true, available: true };
+    if (state && (state.reposted === false || state.graphql === true)) return { action: "graphql", testid: null, reposted: false, available: true };
+    return { action: "missing", testid: null, reposted: false, available: false };
+  }
+
+  function readLikeButtonView(liked, available, count) {
+    const on = !!liked;
+    const n = Math.max(0, Number(count) || 0);
+    const label = on ? "Liked" : "Like";
+    return {
+      liked: on,
+      available: available !== false,
+      pressed: on,
+      label: n ? label + " · " + formatQuietCount(n) : label,
+      ariaLabel: on ? "Unlike" : "Like",
+      count: n
+    };
+  }
+
+  function readRepostButtonView(reposted, available, count) {
+    const on = !!reposted;
+    const n = Math.max(0, Number(count) || 0);
+    const label = on ? "Reposted" : "Repost";
+    return {
+      reposted: on,
+      available: available !== false,
+      pressed: on,
+      label: n ? label + " · " + formatQuietCount(n) : label,
+      ariaLabel: on ? "Undo repost" : "Repost",
+      count: n
+    };
+  }
+
+  function toggleReadLikeState(state) {
+    const plan = readLikeControlPlan(state);
+    const count = Math.max(0, Number(state && state.count) || 0);
+    if (!plan.available && !(state && state.graphql)) return readLikeButtonView(false, false, count);
+    const nextLiked = !plan.liked;
+    const nextCount = nextLiked ? count + 1 : Math.max(0, count - 1);
+    return readLikeButtonView(nextLiked, true, nextCount);
+  }
+
+  function toggleReadRepostState(state) {
+    const plan = readRepostControlPlan(state);
+    const count = Math.max(0, Number(state && state.count) || 0);
+    if (!plan.available && !(state && state.graphql)) return readRepostButtonView(false, false, count);
+    const nextReposted = !plan.reposted;
+    const nextCount = nextReposted ? count + 1 : Math.max(0, count - 1);
+    return readRepostButtonView(nextReposted, true, nextCount);
+  }
+
+  function readLikeMutationPlan(id, liked) {
+    const tweetId = String(id || "").trim();
+    if (liked) return { operation: "UnfavoriteTweet", method: "POST", variables: { tweet_id: tweetId, dark_request: false }, resultFields: ["unfavorite_tweet"] };
+    return { operation: "FavoriteTweet", method: "POST", variables: { tweet_id: tweetId }, resultFields: ["favorite_tweet"] };
+  }
+
+  function readRepostMutationPlan(id, reposted) {
+    const tweetId = String(id || "").trim();
+    if (reposted) return { operation: "DeleteRetweet", method: "POST", variables: { source_tweet_id: tweetId, dark_request: false }, resultFields: ["unretweet", "delete_retweet", "unretweet_retweet", "create_retweet"] };
+    return { operation: "CreateRetweet", method: "POST", variables: { tweet_id: tweetId, dark_request: false }, resultFields: ["create_retweet"] };
+  }
+
+  function readReplyMutationPlan(id, text) {
+    return {
+      operation: "CreateTweet",
+      method: "POST",
+      variables: {
+        tweet_text: String(text || ""),
+        reply: { in_reply_to_tweet_id: String(id || "").trim(), exclude_reply_user_ids: [] },
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        dark_request: false
+      },
+      resultFields: ["create_tweet"]
+    };
+  }
+
+  function readActionMutationResult(response, fields) {
+    if (!response || typeof response.httpStatus !== "number" || response.httpStatus < 200 || response.httpStatus >= 300) {
+      return { ok: false };
+    }
+    const body = response.body;
+    if (body && Array.isArray(body.errors) && body.errors.length) return { ok: false };
+    const data = body && body.data;
+    if (!data || typeof data !== "object") return { ok: false };
+    const names = Array.isArray(fields) ? fields : [fields];
+    for (let i = 0; i < names.length; i++) {
+      if (names[i] && data[names[i]] != null) return { ok: true };
+    }
+    return { ok: false };
+  }
+
+  async function runReadActionMutation(plan, transport) {
+    const response = await transport({
+      operation: plan.operation,
+      method: plan.method,
+      variables: plan.variables
+    });
+    return readActionMutationResult(response, plan.resultFields);
+  }
+
+  function readReplyComposerPlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const text = String(next.text == null ? "" : next.text).trim();
+    if (next.posting) return { ok: false, reason: "busy", message: "Sending reply…", text: text };
+    if (next.signedIn === false) return { ok: false, reason: "signed-out", message: "Sign in to X to reply.", text: text };
+    if (!text) return { ok: false, reason: "empty", message: "Write a reply first.", text: "" };
+    if (text.length > 25000) return { ok: false, reason: "too-long", message: "That reply is too long.", text: text };
+    return { ok: true, reason: "", message: "", text: text };
+  }
+
+  function readCardActionClickPlan(action) {
+    const kind = String(action || "");
+    if (kind === "reply") return { openDetail: true, focusComposer: true, stopCardOpen: true };
+    if (kind === "like" || kind === "repost") return { openDetail: false, focusComposer: false, stopCardOpen: true };
+    return { openDetail: false, focusComposer: false, stopCardOpen: false };
+  }
+
+  function readSignedOutMessage(action) {
+    if (action === "repost") return "Sign in to X to repost.";
+    if (action === "reply") return "Sign in to X to reply.";
+    return "Sign in to X to like this post.";
   }
   /* READ_MODE_END */
 
@@ -5953,6 +6091,13 @@
   let readRepliesLoading = false;
   let readRepliesError = "";
   let readRepliesToken = 0;
+  const readActionState = new Map();
+  let readReplyDraft = "";
+  let readReplyStatus = "";
+  let readReplyStatusWarn = false;
+  let readReplyPosting = false;
+  let readReplyFocusPending = false;
+  let readActionBusy = "";
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
   let stagePlayer = null;
@@ -7430,6 +7575,8 @@
     if (snap) {
       snap.parts = parts;
       snap.truncated = articleReadTruncated(article);
+      snap.liked = !!$('[data-testid="unlike"]', article);
+      snap.reposted = !!$('[data-testid="unretweet"]', article);
     }
     return snap;
   }
@@ -7585,6 +7732,8 @@
         for (const k of ["likes", "replies", "reposts"]) {
           if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
         }
+        if (!!read.liked !== !!prevRead.liked) { prevRead.liked = !!read.liked; changed = true; }
+        if (!!read.reposted !== !!prevRead.reposted) { prevRead.reposted = !!read.reposted; changed = true; }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
       if (read.truncated || readTextLooksTruncated(read.text)) queueReadFullText(read.id);
@@ -7982,7 +8131,50 @@
       e.stopPropagation();
       if (readArticleClickOpensDetail({ fromRepliesButton: true })) openReadDetail(post);
     });
-    const footKids = detail ? [metrics, open, saveBtn, markBtn] : [metrics, repliesBtn, open, saveBtn, markBtn];
+    const likeBtn = el("button", {
+      class: "xvt-read-action xvt-read-like", type: "button",
+      text: "Like", title: "Like", "aria-label": "Like", "aria-pressed": "false"
+    });
+    likeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const plan = readCardActionClickPlan("like");
+      if (plan.stopCardOpen) toggleReadLike(post, likeBtn);
+    });
+    const repostBtn = el("button", {
+      class: "xvt-read-action xvt-read-repost", type: "button",
+      text: "Repost", title: "Repost", "aria-label": "Repost", "aria-pressed": "false"
+    });
+    repostBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const plan = readCardActionClickPlan("repost");
+      if (plan.stopCardOpen) toggleReadRepost(post, repostBtn);
+    });
+    const replyBtn = el("button", {
+      class: "xvt-read-action xvt-read-reply-btn", type: "button",
+      text: "Reply", title: "Reply", "aria-label": "Reply"
+    });
+    replyBtn.addEventListener("pointerdown", () => {
+      const wrap = mosaicGridWrap();
+      if (!readDetailId && wrap) {
+        readListScroll = wrap.scrollTop;
+        readListScrollSaved = true;
+      }
+    });
+    replyBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const plan = readCardActionClickPlan("reply");
+      if (detail) {
+        focusReadReplyComposer();
+        return;
+      }
+      if (plan.openDetail) openReadDetail(post, { focusReply: plan.focusComposer });
+    });
+    const footKids = detail
+      ? [metrics, likeBtn, repostBtn, replyBtn, open, saveBtn, markBtn]
+      : [metrics, likeBtn, repostBtn, replyBtn, repliesBtn, open, saveBtn, markBtn];
     footKids.push(...pluginSurfaceButtons("read-card", {
       postUrl: post.url || ("https://x.com/i/status/" + post.id),
       title: post.title || post.text || "",
@@ -8170,17 +8362,21 @@
     if (!force && readDetail.dataset.sig === sig) {
       applyViewChrome();
       syncReadActions();
+      if (readReplyFocusPending) focusReadReplyComposer();
       return;
     }
+    captureReadReplyDraft();
     readDetail.dataset.sig = sig;
     readDetail.replaceChildren();
     readDetail.append(buildReadArticle(readDetailPost, 0, 1, { detail: true }));
     const footPager = buildReadDetailPager();
     if (footPager) readDetail.append(footPager);
+    readDetail.append(buildReadReplyComposer());
     readDetail.append(renderReadReplies());
     applyViewChrome();
     syncReadActions();
     syncReadDetailNav();
+    if (readReplyFocusPending) focusReadReplyComposer();
   }
 
   function currentReadDetailNav() {
@@ -8332,11 +8528,24 @@
     readRepliesError = failed && !readReplies.length ? "error" : "";
     readRepliesLoading = false;
     renderReadDetail(true);
+    if (readReplyFocusPending) {
+      focusReadReplyComposer();
+      requestAnimationFrame(() => {
+        focusReadReplyComposer();
+        readReplyFocusPending = false;
+      });
+    }
   }
 
-  function openReadDetail(post) {
+  function openReadDetail(post, opts) {
     const snap = snapshotReadPost(post) || post;
     if (!snap || !snap.id) return;
+    if (opts && opts.focusReply) readReplyFocusPending = true;
+    if (readDetailId && readDetailId !== snap.id) {
+      readReplyDraft = "";
+      readReplyStatus = "";
+      readReplyStatusWarn = false;
+    }
     const wrap = mosaicGridWrap();
     if (!readDetailId && wrap && !readListScrollSaved) {
       readListScroll = wrap.scrollTop;
@@ -8369,6 +8578,10 @@
     readRepliesLoading = false;
     readRepliesError = "";
     readRepliesToken++;
+    readReplyDraft = "";
+    readReplyStatus = "";
+    readReplyStatusWarn = false;
+    readReplyFocusPending = false;
     if (readDetail) {
       readDetail.hidden = true;
       readDetail.replaceChildren();
@@ -8391,6 +8604,10 @@
     readRepliesLoading = false;
     readRepliesError = "";
     readRepliesToken++;
+    readReplyDraft = "";
+    readReplyStatus = "";
+    readReplyStatusWarn = false;
+    readReplyFocusPending = false;
     if (readDetail) {
       readDetail.hidden = true;
       readDetail.replaceChildren();
@@ -8815,6 +9032,373 @@
     applyViewChrome();
   }
 
+  function readLivePost(id) {
+    const key = String(id || "");
+    return readItems.get(key) || (readDetailPost && readDetailPost.id === key ? readDetailPost : null) || currentReadPosts().find((post) => post && post.id === key) || null;
+  }
+
+  function readActionOverride(id) {
+    return readActionState.get(String(id || "")) || null;
+  }
+
+  function rememberReadAction(id, patch) {
+    const key = String(id || "");
+    if (!/^\d{1,30}$/.test(key)) return;
+    const prev = readActionState.get(key) || {};
+    readActionState.set(key, Object.assign({}, prev, patch || {}));
+    const live = readItems.get(key);
+    if (live) {
+      if (patch && patch.liked != null) live.liked = !!patch.liked;
+      if (patch && patch.reposted != null) live.reposted = !!patch.reposted;
+      if (patch && patch.likes != null) live.likes = Math.max(0, Number(patch.likes) || 0);
+      if (patch && patch.reposts != null) live.reposts = Math.max(0, Number(patch.reposts) || 0);
+    }
+    if (readDetailPost && readDetailPost.id === key) {
+      if (patch && patch.liked != null) readDetailPost.liked = !!patch.liked;
+      if (patch && patch.reposted != null) readDetailPost.reposted = !!patch.reposted;
+      if (patch && patch.likes != null) readDetailPost.likes = Math.max(0, Number(patch.likes) || 0);
+      if (patch && patch.reposts != null) readDetailPost.reposts = Math.max(0, Number(patch.reposts) || 0);
+    }
+  }
+
+  function readLikeFlagsFor(id, article) {
+    const unlike = article && $('[data-testid="unlike"]', article);
+    const like = article && ($('[data-testid="like"]', article) || $('[data-engagement-action="like"]', article));
+    const over = readActionOverride(id);
+    const post = readLivePost(id);
+    return {
+      hasUnlike: !!unlike,
+      hasLike: !!like && !unlike,
+      liked: over && over.liked != null ? !!over.liked : !!(unlike || (post && post.liked)),
+      graphql: true,
+      count: over && over.likes != null ? over.likes : (post && post.likes) || 0
+    };
+  }
+
+  function readRepostFlagsFor(id, article) {
+    const unretweet = article && $('[data-testid="unretweet"]', article);
+    const retweet = article && $('[data-testid="retweet"]', article);
+    const over = readActionOverride(id);
+    const post = readLivePost(id);
+    return {
+      hasUnretweet: !!unretweet,
+      hasRetweet: !!retweet && !unretweet,
+      reposted: over && over.reposted != null ? !!over.reposted : !!(unretweet || (post && post.reposted)),
+      graphql: true,
+      count: over && over.reposts != null ? over.reposts : (post && post.reposts) || 0
+    };
+  }
+
+  function paintReadActionButton(btn, view, kind) {
+    if (!btn || !view) return;
+    const on = kind === "repost" ? !!view.reposted : !!view.liked;
+    btn.classList.toggle("xvt-on", on);
+    btn.classList.toggle("xvt-liked", kind === "like" && on);
+    btn.classList.toggle("xvt-reposted", kind === "repost" && on);
+    btn.classList.toggle("xvt-unavailable", view.available === false);
+    btn.setAttribute("aria-pressed", view.pressed ? "true" : "false");
+    btn.setAttribute("aria-label", view.ariaLabel || view.label);
+    btn.title = view.ariaLabel || view.label;
+    btn.textContent = view.label;
+  }
+
+  function paintReadSocialActions(article, id, liveArticle) {
+    if (!article) return;
+    const likeFlags = readLikeFlagsFor(id, liveArticle);
+    const likePlan = readLikeControlPlan(likeFlags);
+    paintReadActionButton(article.querySelector(".xvt-read-like"), readLikeButtonView(likePlan.liked, true, likeFlags.count), "like");
+    const repostFlags = readRepostFlagsFor(id, liveArticle);
+    const repostPlan = readRepostControlPlan(repostFlags);
+    paintReadActionButton(article.querySelector(".xvt-read-repost"), readRepostButtonView(repostPlan.reposted, true, repostFlags.count), "repost");
+    const metrics = article.querySelector(".xvt-read-metrics");
+    const post = readLivePost(id);
+    if (metrics && post) {
+      metrics.textContent = readMetricLine({
+        id: post.id,
+        replies: post.replies,
+        reposts: repostFlags.count,
+        likes: likeFlags.count
+      });
+    }
+  }
+
+  function readSessionReady() {
+    return !!(typeof librarySignedIn === "function" ? librarySignedIn() : (signedInChromePresent() || readCt0()));
+  }
+
+  function findReadRepostMenuItem(wantReposted) {
+    const items = $$('[role="menuitem"], [data-testid="retweetConfirm"], [data-testid="unretweetConfirm"]');
+    for (const item of items) {
+      const testid = item.getAttribute("data-testid") || "";
+      const label = String(item.textContent || "").replace(/\s+/g, " ").trim();
+      if (wantReposted && (testid === "retweetConfirm" || /^repost$/i.test(label))) return item;
+      if (!wantReposted && (testid === "unretweetConfirm" || /undo repost/i.test(label))) return item;
+    }
+    return null;
+  }
+
+  async function clickNativeReadLike(article) {
+    const info = article ? likeInfo(article) : null;
+    const plan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
+    if (plan.action !== "click" || !info) return false;
+    try { info.button.click(); return true; } catch { return false; }
+  }
+
+  async function clickNativeReadRepost(article, currentlyReposted) {
+    if (!article) return false;
+    const flags = readRepostFlagsFor("", article);
+    const plan = readRepostControlPlan(flags);
+    if (plan.action !== "click") return false;
+    const node = plan.testid ? $('[data-testid="' + plan.testid + '"]', article) : null;
+    if (!node) return false;
+    try { node.click(); } catch { return false; }
+    await waitMs(180);
+    const confirm = findReadRepostMenuItem(!currentlyReposted);
+    if (!confirm) return false;
+    try { confirm.click(); return true; } catch { return false; }
+  }
+
+  async function runReadGraphqlAction(plan) {
+    try { await discoverXOpsFromBundles(); } catch { /* ignore */ }
+    const features = plan.operation === "CreateTweet" ? X_CREATE_TWEET_FEATURES : null;
+    return runReadActionMutation(plan, async (request) => {
+      try { return await gql(request.operation, request.variables, request.method, features); }
+      catch { return { httpStatus: 0, body: null }; }
+    });
+  }
+
+  async function toggleReadLike(post, btn) {
+    const id = String(post && post.id || "");
+    if (!id || readActionBusy === "like:" + id) return;
+    if (!readSessionReady()) {
+      showBookmarkToast(readSignedOutMessage("like"));
+      return;
+    }
+    const article = findArticleById(id);
+    const flags = readLikeFlagsFor(id, article);
+    const next = toggleReadLikeState(flags);
+    const prev = { liked: !!flags.liked, likes: flags.count };
+    rememberReadAction(id, { liked: next.liked, likes: next.count });
+    syncReadActions();
+    readActionBusy = "like:" + id;
+    if (btn) btn.disabled = true;
+    let ok = false;
+    try {
+      if (article) ok = await clickNativeReadLike(article);
+      if (ok) {
+        await waitMs(280);
+        let after = readLikeFlagsFor(id, findArticleById(id));
+        if (!!after.liked !== !!next.liked && !after.hasUnlike && !after.hasLike) {
+          await waitMs(500);
+          after = readLikeFlagsFor(id, findArticleById(id));
+        }
+        if ((after.hasUnlike || after.hasLike) && !!after.liked !== !!next.liked) ok = false;
+      }
+      if (!ok) {
+        const result = await runReadGraphqlAction(readLikeMutationPlan(id, prev.liked));
+        ok = !!result.ok;
+      }
+    } catch {
+      ok = false;
+    }
+    readActionBusy = "";
+    if (btn) btn.disabled = false;
+    if (!ok) {
+      rememberReadAction(id, prev);
+      syncReadActions();
+      showBookmarkToast("Couldn't update that like. Try again.");
+      return;
+    }
+    rememberReadAction(id, { liked: next.liked, likes: next.count });
+    syncReadActions();
+  }
+
+  async function toggleReadRepost(post, btn) {
+    const id = String(post && post.id || "");
+    if (!id || readActionBusy === "repost:" + id) return;
+    if (!readSessionReady()) {
+      showBookmarkToast(readSignedOutMessage("repost"));
+      return;
+    }
+    const article = findArticleById(id);
+    const flags = readRepostFlagsFor(id, article);
+    const next = toggleReadRepostState(flags);
+    const prev = { reposted: !!flags.reposted, reposts: flags.count };
+    rememberReadAction(id, { reposted: next.reposted, reposts: next.count });
+    syncReadActions();
+    readActionBusy = "repost:" + id;
+    if (btn) btn.disabled = true;
+    let ok = false;
+    try {
+      if (article) ok = await clickNativeReadRepost(article, !!flags.reposted);
+      if (!ok) {
+        const result = await runReadGraphqlAction(readRepostMutationPlan(id, prev.reposted));
+        ok = !!result.ok;
+      }
+    } catch {
+      ok = false;
+    }
+    readActionBusy = "";
+    if (btn) btn.disabled = false;
+    if (!ok) {
+      rememberReadAction(id, prev);
+      syncReadActions();
+      showBookmarkToast("Couldn't update that repost. Try again.");
+      return;
+    }
+    rememberReadAction(id, { reposted: next.reposted, reposts: next.count });
+    syncReadActions();
+  }
+
+  function captureReadReplyDraft() {
+    if (!readDetail) return;
+    const input = readDetail.querySelector(".xvt-read-reply-input");
+    if (input) readReplyDraft = input.value;
+  }
+
+  function setReadReplyStatus(message, warn) {
+    readReplyStatus = String(message || "");
+    readReplyStatusWarn = !!warn;
+    if (!readDetail) return;
+    const status = readDetail.querySelector(".xvt-read-reply-status");
+    if (!status) return;
+    status.textContent = readReplyStatus;
+    status.hidden = !readReplyStatus;
+    status.classList.toggle("xvt-warn", readReplyStatusWarn);
+  }
+
+  function focusReadReplyComposer() {
+    if (!readDetail) return;
+    const input = readDetail.querySelector(".xvt-read-reply-input");
+    if (!input) return;
+    try { input.focus({ preventScroll: false }); } catch {
+      try { input.focus(); } catch { /* ignore */ }
+    }
+    try { input.scrollIntoView({ block: "center", behavior: "smooth" }); } catch { /* ignore */ }
+  }
+
+  function buildReadReplyComposer() {
+    const wrap = el("section", { class: "xvt-read-reply-box", "aria-label": "Reply" });
+    const input = el("textarea", {
+      class: "xvt-read-reply-input",
+      rows: "2",
+      placeholder: "Write a reply…",
+      "aria-label": "Write a reply"
+    });
+    input.value = readReplyDraft;
+    const send = el("button", {
+      class: "xvt-btn xvt-read-reply-send",
+      type: "button",
+      text: readReplyPosting ? "Sending…" : "Reply"
+    });
+    send.disabled = !!readReplyPosting;
+    const status = el("div", {
+      class: "xvt-read-reply-status" + (readReplyStatusWarn ? " xvt-warn" : ""),
+      role: "status",
+      text: readReplyStatus
+    });
+    status.hidden = !readReplyStatus;
+    input.addEventListener("input", () => {
+      readReplyDraft = input.value;
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submitReadReply();
+      }
+    });
+    send.addEventListener("click", (e) => {
+      e.preventDefault();
+      submitReadReply();
+    });
+    wrap.append(input, el("div", { class: "xvt-read-reply-actions" }, [send]), status);
+    return wrap;
+  }
+
+  async function postReadReplyViaComposer(text) {
+    let editor = typeof findComposer === "function" ? findComposer() : null;
+    if (!editor) return false;
+    try { editor.click(); editor.focus(); } catch { /* ignore */ }
+    await waitMs(150);
+    editor = findComposer() || editor;
+    insertIntoEditor(editor, text);
+    let btn = null;
+    for (let i = 0; i < 15; i++) {
+      await waitMs(200);
+      btn = composerButton();
+      if (!buttonDisabled(btn)) break;
+    }
+    if (buttonDisabled(btn)) return false;
+    try { btn.click(); return true; } catch { return false; }
+  }
+
+  function appendLocalReadReply(text) {
+    const handle = (typeof detectMyHandle === "function" && detectMyHandle()) || (typeof storedMyHandle === "function" && storedMyHandle()) || "";
+    const row = snapshotReadReply({
+      id: String(Date.now()),
+      handle: handle ? (handle.startsWith("@") ? handle : "@" + handle) : "",
+      name: handle || "You",
+      text: text,
+      timeText: "now",
+      url: "https://x.com/i/status/" + (readDetailId || "0")
+    });
+    if (row) readReplies = mergeReadReplies([row], readReplies);
+  }
+
+  async function submitReadReply() {
+    captureReadReplyDraft();
+    const plan = readReplyComposerPlan({
+      text: readReplyDraft,
+      posting: readReplyPosting,
+      signedIn: readSessionReady()
+    });
+    if (!plan.ok) {
+      setReadReplyStatus(plan.message, plan.reason !== "busy");
+      if (plan.reason === "empty" || plan.reason === "signed-out") focusReadReplyComposer();
+      if (plan.reason === "signed-out") showBookmarkToast(plan.message);
+      return;
+    }
+    const id = readDetailId;
+    if (!id) return;
+    readReplyPosting = true;
+    setReadReplyStatus("Sending reply…", false);
+    const send = readDetail && readDetail.querySelector(".xvt-read-reply-send");
+    if (send) {
+      send.disabled = true;
+      send.textContent = "Sending…";
+    }
+    let ok = false;
+    try {
+      ok = await postReadReplyViaComposer(plan.text);
+      if (!ok) {
+        const result = await runReadGraphqlAction(readReplyMutationPlan(id, plan.text));
+        ok = !!result.ok;
+      }
+    } catch {
+      ok = false;
+    }
+    readReplyPosting = false;
+    if (!ok) {
+      setReadReplyStatus("Couldn't post that reply. Try again, or use Open on X.", true);
+      showBookmarkToast("Couldn't post that reply. Try again.");
+      const again = readDetail && readDetail.querySelector(".xvt-read-reply-send");
+      if (again) {
+        again.disabled = false;
+        again.textContent = "Reply";
+      }
+      return;
+    }
+    readReplyDraft = "";
+    appendLocalReadReply(plan.text);
+    const live = readLivePost(id);
+    if (live) live.replies = Math.max(0, Number(live.replies) || 0) + 1;
+    if (readDetailPost && readDetailPost.id === id) readDetailPost.replies = Math.max(0, Number(readDetailPost.replies) || 0) + 1;
+    setReadReplyStatus("Reply posted", false);
+    showBookmarkToast("Reply posted");
+    renderReadDetail(true);
+    setTimeout(() => { if (readDetailId === id) loadReadReplies(true); }, 900);
+  }
+
   function syncReadActions() {
     if (!readList && !readDetail) return;
     const map = articleByIdMap();
@@ -8834,9 +9418,11 @@
       const plan = bookmarkControlPlan(bookmarkFlagsFor(id, map.get(id) || null));
       const view = bookmarkButtonView(plan.bookmarked, plan.available);
       const btn = article.querySelector(".xvt-card-xbookmark");
-      if (!btn) continue;
-      btn.classList.toggle("xvt-on", view.bookmarked);
-      btn.textContent = view.bookmarked ? "Bookmarked" : "Bookmark";
+      if (btn) {
+        btn.classList.toggle("xvt-on", view.bookmarked);
+        btn.textContent = view.bookmarked ? "Bookmarked" : "Bookmark";
+      }
+      paintReadSocialActions(article, id, map.get(id) || null);
     }
   }
 
@@ -12427,7 +13013,38 @@
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
     CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q"],
     DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"],
-    DeleteBookmarkFolder: ["2UTTsO-6zs93XqlEUZPsSg"]
+    DeleteBookmarkFolder: ["2UTTsO-6zs93XqlEUZPsSg"],
+    FavoriteTweet: ["lI07N6Otwv1PhnEgXILM7A"],
+    UnfavoriteTweet: ["ZYKSe-w7KEslx3JhSIk5LA"],
+    CreateRetweet: ["mbRO74GrOvSfRcJnlMapnQ"],
+    DeleteRetweet: ["ZyZigVsNiFO6v1dEks1eWg"],
+    CreateTweet: ["l4hk8uVGvR-a8kzQ4nOhPA"]
+  };
+  const X_CREATE_TWEET_FEATURES = {
+    premium_content_api_read_enabled: false,
+    communities_web_enable_tweet_community_results_fetch: true,
+    c9s_tweet_anatomy_moderator_badge_enabled: true,
+    responsive_web_grok_analyze_button_fetch_trends_enabled: false,
+    responsive_web_grok_analyze_post_followups_enabled: true,
+    rweb_cashtags_composer_attachment_enabled: true,
+    responsive_web_jetfuel_frame: true,
+    responsive_web_edit_tweet_api_enabled: true,
+    graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
+    view_counts_everywhere_api_enabled: true,
+    longform_notetweets_consumption_enabled: true,
+    responsive_web_twitter_article_tweet_consumption_enabled: true,
+    longform_notetweets_rich_text_read_enabled: true,
+    longform_notetweets_inline_media_enabled: false,
+    profile_label_improvements_pcf_label_in_post_enabled: true,
+    responsive_web_profile_redirect_enabled: true,
+    rweb_tipjar_consumption_enabled: false,
+    verified_phone_label_enabled: false,
+    articles_preview_enabled: true,
+    rweb_cashtags_enabled: true,
+    freedom_of_speech_not_reach_fetch_enabled: true,
+    standardized_nudges_misinfo: true,
+    tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
+    responsive_web_graphql_timeline_navigation_enabled: true
   };
   const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
   const X_GQL_FEATURES = {
@@ -12568,11 +13185,11 @@
     return last;
   }
 
-  async function gql(name, variables, method) {
+  async function gql(name, variables, method, features) {
     const ids = opIds(name);
     let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
     for (const id of ids) {
-      try { last = await gqlOnce(id, name, variables, method); }
+      try { last = await gqlOnce(id, name, variables, method, features); }
       catch { last = { httpStatus: 0, body: null }; }
       last = Object.assign({}, last, { operation: name, queryId: id, variables: variables || {} });
       if (last.httpStatus !== 404 && last.httpStatus !== 403) {

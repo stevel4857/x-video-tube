@@ -590,6 +590,16 @@ async function runSmoke(win) {
     const link = [...document.querySelectorAll(".xvt-read-article .xvt-read-body a.xvt-text-link")].find((n) => (n.getAttribute("href") || "").indexOf("usemorphx.com") !== -1);
     return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.") && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
   })()`), 8000, "read list shows full long post");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const card = document.querySelector('.xvt-read-article[data-xvt-read-id="666"]');
+    if (!card) return false;
+    const labels = [...card.querySelectorAll(".xvt-read-foot button, .xvt-read-foot a")].map((n) => (n.textContent || "").trim());
+    return labels.some((t) => t === "Like" || t.indexOf("Like") === 0) && labels.some((t) => t === "Repost" || t.indexOf("Repost") === 0) && labels.includes("Reply") && labels.includes("View replies");
+  })()`), 4000, "read card shows Like Repost Reply");
+  await wc.executeJavaScript(`document.querySelector('.xvt-read-article[data-xvt-read-id="666"] .xvt-read-like').click()`);
+  await delay(250);
+  const likeDidNotOpen = await wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`);
+  assert(likeDidNotOpen, "read Like click stayed on the list");
   await wc.executeJavaScript(`document.querySelector('.xvt-read-article[data-xvt-read-id="666"]').click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const detail = document.querySelector(".xvt-read-detail-post .xvt-read-body");
@@ -597,6 +607,12 @@ async function runSmoke(win) {
     const link = detail && detail.querySelector("a.xvt-text-link");
     return text.includes("(https://usemorphx.com)") && text.includes("reader + in-app replies") && text.includes("Built for people who actually live on X.") && !/https:\\/\\/\\s*\\n/.test(text) && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
   })()`), 8000, "read detail shows full long post");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const detail = document.querySelector(".xvt-read-detail-post");
+    const box = document.querySelector(".xvt-read-reply-box");
+    const labels = detail ? [...detail.querySelectorAll(".xvt-read-foot button")].map((n) => (n.textContent || "").trim()) : [];
+    return !!(detail && box && box.querySelector(".xvt-read-reply-input") && labels.some((t) => t.indexOf("Like") === 0) && labels.some((t) => t.indexOf("Repost") === 0) && labels.includes("Reply"));
+  })()`), 4000, "read detail shows Like Repost Reply composer");
   await wc.executeJavaScript(`([...document.querySelectorAll("button, a")].find((n) => n.textContent === "Back to Read") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`), 4000, "back to read list");
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Watch") || { click() {} }).click()`);

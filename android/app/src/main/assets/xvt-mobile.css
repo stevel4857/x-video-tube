@@ -182,6 +182,11 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-read-nav-btn,
 .xvt-read-replies-btn,
 .xvt-read-replies-more,
+.xvt-read-like,
+.xvt-read-repost,
+.xvt-read-reply-btn,
+.xvt-read-reply-send,
+.xvt-read-reply-input,
 .xvt-mosaic-pane-btn,
 .xvt-mosaic-chip,
 .xvt-mosaic-add,
@@ -228,6 +233,8 @@ html.xvt-theater #xvt-theater-bar {
 .xvt-read-list { width: min(42rem, 100%); }
 .xvt-read-detail { width: min(42rem, 100%); }
 .xvt-read-nav { padding-left: 12px; padding-right: 12px; }
+.xvt-read-foot { gap: 10px 12px; }
+.xvt-read-reply-box { padding: 10px; }
 .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
 .xvt-tip-heart {
   -webkit-tap-highlight-color: transparent;
