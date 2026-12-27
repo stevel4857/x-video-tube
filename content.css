@@ -1872,8 +1872,50 @@ button.xvt-text-link { display: inline; }
   align-items: center;
   gap: 8px;
   min-width: 0;
+  width: 100%;
+  overflow: hidden;
 }
 .xvt-bookmarks-toggle { flex: 0 0 auto; gap: 6px; }
+.xvt-bookmarks-hide {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--xvt-border);
+  border-radius: 16px;
+  background: var(--xvt-surface-2);
+  color: var(--xvt-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.xvt-bookmarks-hide:hover { background: var(--xvt-hover); color: var(--xvt-text); }
+.xvt-bookmarks-hide:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.xvt-bookmarks-hide[hidden],
+.xvt-bookmarks-show[hidden] { display: none !important; }
+.xvt-bookmarks-show {
+  align-self: flex-start;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.xvt-bookmarks.xvt-bookmarks-section-closed {
+  gap: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.xvt-bookmarks.xvt-bookmarks-section-closed .xvt-bookmarks-banner,
+.xvt-bookmarks.xvt-bookmarks-section-closed .xvt-bookmarks-row,
+.xvt-bookmarks.xvt-bookmarks-section-closed .xvt-bookmarks-folders,
+.xvt-bookmarks.xvt-bookmarks-section-closed .xvt-bookmarks-load {
+  display: none;
+}
 .xvt-bookmarks-arrow { color: inherit; }
 .xvt-bookmarks.xvt-collapsed .xvt-bookmarks-folders,
 .xvt-bookmarks.xvt-collapsed .xvt-bookmarks-list,
@@ -1975,7 +2017,11 @@ button.xvt-text-link { display: inline; }
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 .xvt-bookmarks-banner {
   margin: 0;
@@ -2043,8 +2089,14 @@ button.xvt-text-link { display: inline; }
     min-width: 0;
     overflow: hidden;
   }
-  .xvt-saved-list,
-  .xvt-bookmarks-actions { flex: 1 1 auto; }
+  .xvt-saved-list { flex: 1 1 auto; min-width: 0; }
+  .xvt-bookmarks-actions {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  .xvt-bookmarks-hide,
+  .xvt-bookmarks-show { flex: 0 0 auto; flex-shrink: 0; }
   .xvt-pinned-list { flex: 0 1 auto; }
   .xvt-bookmarks-list {
     flex-wrap: wrap;
@@ -2065,11 +2117,26 @@ button.xvt-text-link { display: inline; }
   .xvt-saved-bar > .xvt-shuffle-btn,
   .xvt-saved-bar > .xvt-saved-note,
   .xvt-bookmarks-toggle,
+  .xvt-bookmarks-hide,
+  .xvt-bookmarks-show,
   .xvt-bookmarks-actions .xvt-btn {
     flex: 0 0 auto;
     flex-shrink: 0;
   }
+  .xvt-bookmarks-hide { min-height: 36px; }
   .xvt-bookmark-chip { min-height: 44px; flex: 0 0 auto; }
+  .xvt-bookmarks-row {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .xvt-bookmarks-toggle { order: 1; }
+  .xvt-bookmarks-hide { order: 2; margin-left: auto; }
+  .xvt-bookmarks-actions {
+    order: 3;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
   #xvt-card-menu:not([hidden]),
   #xvt-save-menu:not([hidden]),
   #xvt-folder-menu:not([hidden]) {

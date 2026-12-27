@@ -131,3 +131,11 @@ test("collapsed Menus is red with white text, and Hide stays subtle", () => {
   assert.match(css, /#xvt-overlay\.xvt-chrome-open \.xvt-chrome-toggle\s*\{[^}]*background:\s*var\(--xvt-surface-2\)/);
   assert.match(css, /#xvt-overlay\.xvt-chrome-open \.xvt-chrome-toggle\s*\{[^}]*color:\s*var\(--xvt-text\)/);
 });
+
+test("closing Menus does not rewrite the Bookmarks section preference", () => {
+  assert.match(content, /function setChromeMenusOpen\(/);
+  assert.match(content, /function persistChromeMenusOpen\(/);
+  assert.match(content, /function persistBookmarksSectionOpen\(/);
+  const menusFn = content.slice(content.indexOf("function setChromeMenusOpen("), content.indexOf("function restoreChromeMenus("));
+  assert.doesNotMatch(menusFn, /BookmarksSection|LS_BOOKMARKS_SECTION|xvtBookmarksSectionOpen/);
+});

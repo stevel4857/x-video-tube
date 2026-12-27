@@ -505,9 +505,25 @@ html.xvt-theater #xvt-toast {
     white-space: nowrap;
   }
   .xvt-saved-bar,
-  .xvt-bookmarks-row,
   .xvt-pinned-bar {
     flex-wrap: nowrap;
+  }
+  .xvt-bookmarks-row {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .xvt-bookmarks-actions {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .xvt-bookmarks-hide,
+  .xvt-bookmarks-show {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   /* Beats .xvt-topbar .xvt-btn padding so the short X stays in the middle. */
   .xvt-topbar .xvt-search-row .xvt-normal-x {

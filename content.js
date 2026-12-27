@@ -5286,6 +5286,31 @@
     if (flag !== null) return flag;
     return false;
   }
+
+  const SS_BOOKMARKS_SECTION = "xvt:bookmarksSection";
+  const LS_BOOKMARKS_SECTION = "xvtBookmarksSectionOpen";
+
+  function bookmarksSectionToggleLabel(open) {
+    return open ? "Hide Bookmarks" : "Show Bookmarks";
+  }
+
+  function bookmarksSectionToggleAria(open) {
+    return open ? "Hide Bookmarks" : "Show Bookmarks";
+  }
+
+  function bookmarksSectionStoredFlag(value) {
+    return chromeMenusStoredFlag(value);
+  }
+
+  function bookmarksSectionReadStored(localValue, sessionValue, extensionValue) {
+    return chromeMenusReadStored(localValue, sessionValue, extensionValue);
+  }
+
+  function bookmarksSectionStartOpen(stored) {
+    const flag = bookmarksSectionStoredFlag(stored);
+    if (flag !== null) return flag;
+    return true;
+  }
   /* CHROME_MENUS_END */
 
   /* USER_PREFS_START */
@@ -6197,6 +6222,10 @@
   let chromeMenusOpen = false;
   let chromeMenusExtensionStored = null;
   let chromeMenusTouched = false;
+  let bookmarksHideBtn, bookmarksShowBtn;
+  let bookmarksSectionOpen = true;
+  let bookmarksSectionExtensionStored = null;
+  let bookmarksSectionTouched = false;
   const prefTouched = Object.create(null);
   let viewModeExtensionStored = null;
   let readItems = new Map();
@@ -6914,11 +6943,35 @@
     bookmarksList.addEventListener("pointercancel", endBookmarkDrag);
     bookmarksBanner = el("div", { class: "xvt-bookmarks-banner", hidden: "" });
     bookmarksLoadNote = el("div", { class: "xvt-bookmarks-load", hidden: "", "aria-live": "polite" });
+    bookmarksHideBtn = el("button", {
+      class: "xvt-bookmarks-hide", type: "button",
+      "aria-expanded": "true", "aria-controls": "xvt-bookmarks",
+      title: "Hide Bookmarks", "aria-label": "Hide Bookmarks",
+      text: bookmarksSectionToggleLabel(true)
+    });
+    bookmarksHideBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setBookmarksSectionOpen(false);
+    });
+    bookmarksShowBtn = el("button", {
+      class: "xvt-chip xvt-bookmarks-show", type: "button", hidden: "",
+      "aria-expanded": "false", "aria-controls": "xvt-bookmarks",
+      title: "Show Bookmarks", "aria-label": "Show Bookmarks",
+      text: bookmarksSectionToggleLabel(false)
+    });
+    bookmarksShowBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setBookmarksSectionOpen(true);
+    });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
+      bookmarksShowBtn,
       bookmarksBanner,
       el("div", { class: "xvt-bookmarks-row" }, [
         bookmarksToggle,
-        bookmarksActions
+        bookmarksActions,
+        bookmarksHideBtn
       ]),
       el("div", { class: "xvt-bookmarks-folders" }, [bookmarksLeft, bookmarksList, bookmarksRight]),
       bookmarksLoadNote
@@ -7315,6 +7368,7 @@
     requestAnimationFrame(markScrollRows);
     renderSavedBar();
     restoreChromeMenus();
+    restoreBookmarksSection();
   }
 
   // Topic chips: one-click video-only searches on X.
@@ -9772,6 +9826,72 @@
     }
     chromeMenusOpen = chromeMenusStartOpen(chromeMenusPhoneNow(), readChromeMenusStored());
     applyChromeMenus();
+  }
+
+  function applyBookmarksSection() {
+    const open = !!bookmarksSectionOpen;
+    if (bookmarksSection) {
+      bookmarksSection.classList.toggle("xvt-bookmarks-section-closed", !open);
+      bookmarksSection.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+    if (bookmarksHideBtn) {
+      bookmarksHideBtn.hidden = !open;
+      bookmarksHideBtn.textContent = bookmarksSectionToggleLabel(true);
+      bookmarksHideBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      bookmarksHideBtn.setAttribute("aria-label", bookmarksSectionToggleAria(true));
+      bookmarksHideBtn.title = bookmarksSectionToggleAria(true);
+    }
+    if (bookmarksShowBtn) {
+      bookmarksShowBtn.hidden = open;
+      bookmarksShowBtn.textContent = bookmarksSectionToggleLabel(false);
+      bookmarksShowBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      bookmarksShowBtn.setAttribute("aria-label", bookmarksSectionToggleAria(false));
+      bookmarksShowBtn.title = bookmarksSectionToggleAria(false);
+    }
+  }
+
+  function persistBookmarksSectionOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_BOOKMARKS_SECTION, flag); } catch { /* ignore */ }
+    ssSet(SS_BOOKMARKS_SECTION, !!open);
+    try { chrome.storage.local.set({ xvtBookmarksSectionOpen: !!open }); } catch { /* ignore */ }
+  }
+
+  function mirrorBookmarksSectionOpen(open) {
+    const flag = open ? "1" : "0";
+    try { localStorage.setItem(LS_BOOKMARKS_SECTION, flag); } catch { /* ignore */ }
+    ssSet(SS_BOOKMARKS_SECTION, !!open);
+  }
+
+  function readBookmarksSectionStored() {
+    let localValue = null;
+    try { localValue = localStorage.getItem(LS_BOOKMARKS_SECTION); } catch { localValue = null; }
+    return bookmarksSectionReadStored(localValue, ssGet(SS_BOOKMARKS_SECTION), bookmarksSectionExtensionStored);
+  }
+
+  function focusBookmarksSectionToggle() {
+    const target = bookmarksSectionOpen ? bookmarksHideBtn : bookmarksShowBtn;
+    if (!target || target.hidden) return;
+    try { target.focus(); } catch { /* ignore */ }
+  }
+
+  function setBookmarksSectionOpen(open, persistSession = true) {
+    bookmarksSectionOpen = !!open;
+    if (persistSession) {
+      bookmarksSectionTouched = true;
+      persistBookmarksSectionOpen(bookmarksSectionOpen);
+    }
+    applyBookmarksSection();
+    if (persistSession) focusBookmarksSectionToggle();
+  }
+
+  function restoreBookmarksSection() {
+    if (bookmarksSectionTouched) {
+      applyBookmarksSection();
+      return;
+    }
+    bookmarksSectionOpen = bookmarksSectionStartOpen(readBookmarksSectionStored());
+    applyBookmarksSection();
   }
 
   function rememberMyHandle(handle) {
@@ -13423,6 +13543,7 @@
       placePlayTools(bookmarksSection && bookmarksSection._actions);
       renderBookmarks();
       syncMoveBanner();
+      applyBookmarksSection();
       return;
     }
     if (bookmarksSection) bookmarksSection.hidden = false;
@@ -13431,6 +13552,7 @@
     if (localHost && playAllBtn) localHost.parentElement.append(playAllBtn, shuffleBtn, savedNote);
     if (!xFolderView) setBookmarksCollapsed(true);
     renderSavedBar();
+    applyBookmarksSection();
   }
 
   function bookmarkToggleText() {
@@ -14151,6 +14273,7 @@
       if (title) title.textContent = "Loading bookmarks...";
       emptyMsg.hidden = false;
     }
+    if (!bookmarksSectionOpen) setBookmarksSectionOpen(true);
     renderBookmarks();
     applyVisibility();
     loadBookmarkVideos(kind, xFolderId);
@@ -18333,6 +18456,7 @@
     if (localBanner) xFolderBanner = String(localBanner);
     restoreViewMode();
     restoreChromeMenus();
+    restoreBookmarksSection();
   }
 
   function applyStoredUserPrefs(s) {
@@ -18343,6 +18467,14 @@
       let localMenus = null;
       try { localMenus = localStorage.getItem(LS_CHROME_MENUS); } catch { localMenus = null; }
       if (chromeMenusStoredFlag(localMenus) === null) mirrorChromeMenusOpen(stored.xvtChromeMenus);
+    }
+    if (stored.xvtBookmarksSectionOpen === true || stored.xvtBookmarksSectionOpen === false) {
+      bookmarksSectionExtensionStored = stored.xvtBookmarksSectionOpen;
+      let localSection = null;
+      try { localSection = localStorage.getItem(LS_BOOKMARKS_SECTION); } catch { localSection = null; }
+      if (!bookmarksSectionTouched && bookmarksSectionStoredFlag(localSection) === null) {
+        mirrorBookmarksSectionOpen(stored.xvtBookmarksSectionOpen);
+      }
     }
     if (!prefTouched.xvtPinnedChannels) {
       const pins = prefReadStored(readUserPref(LS_PINNED), stored.xvtPinnedChannels);
@@ -18780,6 +18912,7 @@
     updateAutoplayBtn();
     updateSleepBtn();
     setBookmarksCollapsed(bookmarksCollapsed);
+    restoreBookmarksSection();
     // Show the grid or Watch Stage before stored settings answer. The
     // document-start cover stays up until this adds xvt-overlay-on or xvt-theater.
     const pendingNow = pendingWatchEntry();
@@ -18812,6 +18945,7 @@
       xvtAutoTranslate: null,
       xvtAutoTranslateUserSet: null,
       xvtChromeMenus: null,
+      xvtBookmarksSectionOpen: null,
       xvtViewMode: null
     }, (s) => {
       applyStoredUserPrefs(s);
@@ -18829,6 +18963,7 @@
       updateAutoplayBtn();
       updateSleepBtn();
       setBookmarksCollapsed(bookmarksCollapsed);
+      restoreBookmarksSection();
 
       // Arrived on a permalink from a grid card? The early path above already
       // entered Watch Stage when the flag was in sessionStorage or the URL.
@@ -18850,6 +18985,7 @@
       }
       restoreViewMode();
       restoreChromeMenus();
+      restoreBookmarksSection();
       applyVisibility();
       applyPendingHomeTab();
       updateActiveChips();
@@ -18892,6 +19028,13 @@
         if (!chromeMenusTouched) {
           mirrorChromeMenusOpen(changes.xvtChromeMenus.newValue === true);
           restoreChromeMenus();
+        }
+      }
+      if (area === "local" && changes.xvtBookmarksSectionOpen) {
+        bookmarksSectionExtensionStored = changes.xvtBookmarksSectionOpen.newValue;
+        if (!bookmarksSectionTouched) {
+          mirrorBookmarksSectionOpen(changes.xvtBookmarksSectionOpen.newValue === true);
+          restoreBookmarksSection();
         }
       }
       if (area === "local" && changes.xvtViewMode && !prefTouched.xvtViewMode) {
