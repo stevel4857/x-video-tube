@@ -509,6 +509,12 @@ html.xvt-theater #xvt-toast {
   .xvt-pinned-bar {
     flex-wrap: nowrap;
   }
+  .xvt-bookmarks-hide,
+  .xvt-bookmarks-show {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
   /* Beats .xvt-topbar .xvt-btn padding so the short X stays in the middle. */
   .xvt-topbar .xvt-search-row .xvt-normal-x {
     display: inline-flex;

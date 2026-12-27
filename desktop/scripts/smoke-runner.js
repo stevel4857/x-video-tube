@@ -457,6 +457,66 @@ async function runSmoke(win) {
     return !!(overlay && overlay.classList.contains("xvt-chrome-open") && toggle && toggle.textContent === "Hide" && style && style.backgroundColor !== "rgb(229, 45, 39)");
   })()`), 4000, "Menus opens search and navigation");
 
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const section = document.getElementById("xvt-bookmarks");
+    const hide = document.querySelector(".xvt-bookmarks-hide");
+    return !!(section && !section.hidden && hide && !hide.hidden && hide.getClientRects().length && hide.textContent === "Hide");
+  })()`), 8000, "Bookmarks Hide control is visible");
+  await wc.executeJavaScript(`document.querySelector(".xvt-bookmarks-hide").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const section = document.getElementById("xvt-bookmarks");
+    const show = document.querySelector(".xvt-bookmarks-show");
+    const hide = document.querySelector(".xvt-bookmarks-hide");
+    const row = document.querySelector(".xvt-bookmarks-row");
+    const pinned = document.querySelector(".xvt-pinned-bar");
+    const search = document.querySelector(".xvt-search-row");
+    const menus = document.querySelector(".xvt-chrome-toggle");
+    const rowHidden = !row || getComputedStyle(row).display === "none";
+    return !!(
+      overlay && overlay.classList.contains("xvt-chrome-open") &&
+      menus && menus.textContent === "Hide" &&
+      section && section.classList.contains("xvt-bookmarks-section-closed") &&
+      show && !show.hidden && show.textContent === "Show Bookmarks" && show.getClientRects().length &&
+      hide && hide.hidden &&
+      rowHidden &&
+      pinned && pinned.getClientRects().length &&
+      search && search.getClientRects().length
+    );
+  })()`), 4000, "Hide closes only the Bookmarks section");
+  await wc.executeJavaScript(`document.querySelector(".xvt-bookmarks-show").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const section = document.getElementById("xvt-bookmarks");
+    const hide = document.querySelector(".xvt-bookmarks-hide");
+    const show = document.querySelector(".xvt-bookmarks-show");
+    const row = document.querySelector(".xvt-bookmarks-row");
+    return !!(
+      section && !section.classList.contains("xvt-bookmarks-section-closed") &&
+      hide && !hide.hidden && hide.getClientRects().length &&
+      show && show.hidden &&
+      row && getComputedStyle(row).display !== "none"
+    );
+  })()`), 4000, "Show Bookmarks reopens the section");
+  await wc.executeJavaScript(`document.querySelector(".xvt-bookmarks-hide").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-bookmarks").classList.contains("xvt-bookmarks-section-closed")`), 4000, "Bookmarks can close again");
+  await wc.executeJavaScript(`document.querySelector(".xvt-chrome-toggle").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const toggle = document.querySelector(".xvt-chrome-toggle");
+    return !!(overlay && overlay.classList.contains("xvt-chrome-collapsed") && toggle && toggle.textContent === "Menus");
+  })()`), 4000, "Menus Hide still closes the rest of the menu");
+  await wc.executeJavaScript(`document.querySelector(".xvt-chrome-toggle").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const overlay = document.getElementById("xvt-overlay");
+    const section = document.getElementById("xvt-bookmarks");
+    const show = document.querySelector(".xvt-bookmarks-show");
+    return !!(
+      overlay && overlay.classList.contains("xvt-chrome-open") &&
+      section && section.classList.contains("xvt-bookmarks-section-closed") &&
+      show && !show.hidden && show.textContent === "Show Bookmarks"
+    );
+  })()`), 4000, "reopening Menus keeps Bookmarks closed");
+
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu for auto-translate");
   const translateDefault = await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => (n.textContent || "").indexOf("Auto-translate titles") === 0) || {}).textContent`);
@@ -552,6 +612,17 @@ async function runSmoke(win) {
     const toggle = document.querySelector(".xvt-chrome-toggle");
     return !!(overlay && overlay.classList.contains("xvt-visible") && overlay.classList.contains("xvt-chrome-open") && toggle && toggle.textContent === "Hide");
   })()`), 10000, "menus stayed open after reload");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const section = document.getElementById("xvt-bookmarks");
+    const show = document.querySelector(".xvt-bookmarks-show");
+    return !!(section && !section.hidden && section.classList.contains("xvt-bookmarks-section-closed") && show && !show.hidden && show.textContent === "Show Bookmarks");
+  })()`), 10000, "Bookmarks stayed closed after reload");
+  await wc.executeJavaScript(`document.querySelector(".xvt-bookmarks-show").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const section = document.getElementById("xvt-bookmarks");
+    const hide = document.querySelector(".xvt-bookmarks-hide");
+    return !!(section && !section.classList.contains("xvt-bookmarks-section-closed") && hide && !hide.hidden);
+  })()`), 4000, "Show Bookmarks works after reload");
 
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu");
