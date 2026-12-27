@@ -184,6 +184,7 @@ async function start() {
     downloads: app.getPath("downloads"),
     dialog,
     shell,
+    BrowserWindow,
     getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getFocusedWindow())
   });
   ipcMain.handle("xvt-plugins-list", () => pluginHost.listPlugins());

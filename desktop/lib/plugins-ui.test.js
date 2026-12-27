@@ -25,6 +25,9 @@ test("plugin UI is gated on the Desktop bridge and lists the Plugins menu", () =
   assert.match(ui, /studioDownloadSource/);
   assert.match(ui, /TweetDetail/);
   assert.match(ui, /pluginPayloadAtClick/);
+  assert.match(ui, /pluginReadCardPayload/);
+  assert.match(ui, /authorName/);
+  assert.match(content, /pluginReadCardPayload\(post\)/);
   assert.match(ui, /action\.busyLabel\) \|\| "Running…"/);
   assert.doesNotMatch(ui, /Saving…/);
   assert.match(css, /#xvt-plugins-modal/);

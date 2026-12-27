@@ -22,12 +22,12 @@ cd desktop && npm install && npm start
 
 MorphX Desktop can load local plugins from a folder or `.zip`. Open the **☰** menu, choose **Plugins**, then **Install Plugin…**. Installed plugins live in the app's user data folder under `plugins/`. **Open Folder** shows that directory.
 
-The Save Video plugin is separate and is not pre-installed:
+The Save Video and Save to PDF plugins are separate and are not pre-installed:
 
 ```bash
 cd desktop && npm run package-plugins
 ```
 
-That writes `desktop/dist-plugins/morphx-plugin-save-video-1.0.0.zip`. Install the zip or the `plugins/save-video` folder, then use **Save Video** on the Watch player. MorphX looks up the current post and saves a direct `.mp4` when X provides one. Other streams need `yt-dlp` on PATH or in the plugin `bin/` folder.
+That writes `desktop/dist-plugins/morphx-plugin-save-video-1.0.0.zip` and `desktop/dist-plugins/morphx-plugin-save-pdf-1.0.0.zip`. Install a zip or the matching `plugins/` folder. **Save Video** appears on the Watch player. MorphX looks up the current post and saves a direct `.mp4` when X provides one. Other streams need `yt-dlp` on PATH or in the plugin `bin/` folder. **Save PDF** appears on Read cards and article view, and on Watch and Mosaic cards. It writes a PDF to `Downloads/MorphX PDFs`.
 
 Browser extensions and the Android app do not load plugins.

@@ -1,6 +1,7 @@
 // Desktop-only local plugin host. Browser extensions and Android never load this.
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { extractZip, MAX_ZIP_BYTES } = require("./zip");
 
@@ -9,6 +10,7 @@ const ACTION_ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SURFACES = new Set(["watch-player", "watch-card", "read-card", "mosaic-card"]);
 const SETTINGS_FILE = "desktop-plugins.json";
 const MAX_MANIFEST_BYTES = 64 * 1024;
+const MAX_PDF_HTML_BYTES = 12 * 1024 * 1024;
 
 function pluginsRoot(userData) {
   return path.join(userData, "plugins");
@@ -157,6 +159,55 @@ function rmDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+function pdfOutputPath(outputPath) {
+  const raw = String(outputPath || "").trim();
+  if (!raw || raw.includes("\0") || !/\.pdf$/i.test(raw)) {
+    throw new Error("PDF output path is invalid.");
+  }
+  return path.resolve(raw);
+}
+
+async function renderHtmlToPdfWithWindow(BrowserWindow, html, outputPath) {
+  if (typeof BrowserWindow !== "function") throw new Error("PDF rendering needs MorphX Desktop.");
+  const source = String(html || "");
+  if (!source.trim()) throw new Error("PDF HTML is empty.");
+  if (Buffer.byteLength(source, "utf8") > MAX_PDF_HTML_BYTES) {
+    throw new Error("This post is too large to save as a PDF.");
+  }
+  const dest = pdfOutputPath(outputPath);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "morphx-pdf-"));
+  const htmlPath = path.join(tmpDir, "post.html");
+  fs.writeFileSync(htmlPath, source, "utf8");
+  const win = new BrowserWindow({
+    show: false,
+    width: 816,
+    height: 1056,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      javascript: false,
+      webSecurity: true,
+      images: true
+    }
+  });
+  try {
+    await win.loadFile(htmlPath);
+    const pdf = await win.webContents.printToPDF({
+      printBackground: true,
+      pageSize: "Letter",
+      margins: { marginType: "default" }
+    });
+    if (!pdf || !pdf.length) throw new Error("Could not render this PDF.");
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, pdf);
+    return dest;
+  } finally {
+    if (win && typeof win.isDestroyed === "function" && !win.isDestroyed()) win.destroy();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
 function publicPlugin(record) {
   return {
     id: record.id,
@@ -177,6 +228,7 @@ function createPluginHost(options) {
   const getWindow = typeof options.getWindow === "function" ? options.getWindow : () => null;
   const requireModule = options.requireModule || require;
   const now = typeof options.now === "function" ? options.now : () => Date.now();
+  const BrowserWindow = options.BrowserWindow || null;
 
   function ensurePluginsDir() {
     const dir = pluginsRoot(userData);
@@ -317,7 +369,7 @@ function createPluginHost(options) {
   }
 
   function makeContext(plugin) {
-    return {
+    const ctx = {
       pluginId: plugin.id,
       pluginDir: plugin.dir,
       downloadsDir: downloads,
@@ -361,6 +413,29 @@ function createPluginHost(options) {
         return merged;
       }
     };
+    if (BrowserWindow || typeof options.renderHtmlToPdf === "function") {
+      ctx.renderHtmlToPdf = async (html, outputPath) => {
+        if (typeof options.renderHtmlToPdf === "function") {
+          return options.renderHtmlToPdf(html, outputPath);
+        }
+        return renderHtmlToPdfWithWindow(BrowserWindow, html, outputPath);
+      };
+    }
+    return ctx;
+  }
+
+  function sanitizeImages(value) {
+    const list = Array.isArray(value) ? value : [];
+    const out = [];
+    const seen = new Set();
+    for (const raw of list) {
+      const url = String(raw || "").trim().slice(0, 500);
+      if (!/^https:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      out.push(url);
+      if (out.length >= 8) break;
+    }
+    return out;
   }
 
   function sanitizePayload(payload) {
@@ -370,7 +445,11 @@ function createPluginHost(options) {
       title: String(src.title || "").slice(0, 280),
       author: String(src.author || "").slice(0, 80),
       mediaUrl: String(src.mediaUrl || "").slice(0, 1000),
-      mode: String(src.mode || "").slice(0, 40)
+      mode: String(src.mode || "").slice(0, 40),
+      text: String(src.text || "").slice(0, 12000),
+      authorName: String(src.authorName || "").slice(0, 80),
+      timestamp: String(src.timestamp || "").slice(0, 80),
+      images: sanitizeImages(src.images)
     };
   }
 
@@ -430,5 +509,7 @@ module.exports = {
   findPluginRoot,
   PLUGIN_ID_RE,
   SURFACES,
-  SETTINGS_FILE
+  SETTINGS_FILE,
+  renderHtmlToPdfWithWindow,
+  pdfOutputPath
 };

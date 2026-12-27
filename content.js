@@ -7983,13 +7983,7 @@
       if (readArticleClickOpensDetail({ fromRepliesButton: true })) openReadDetail(post);
     });
     const footKids = detail ? [metrics, open, saveBtn, markBtn] : [metrics, repliesBtn, open, saveBtn, markBtn];
-    footKids.push(...pluginSurfaceButtons("read-card", {
-      postUrl: post.url || ("https://x.com/i/status/" + post.id),
-      title: post.title || post.text || "",
-      author: post.handle || post.name || "",
-      mediaUrl: "",
-      mode: "read"
-    }, "xvt-read-action"));
+    footKids.push(...pluginSurfaceButtons("read-card", pluginReadCardPayload(post), "xvt-read-action"));
     const foot = el("footer", { class: "xvt-read-foot" }, footKids);
     article.append(foot);
     if (!detail) {
@@ -8756,13 +8750,7 @@
       openMosaicPinMenu(pinBtn, pin);
     });
     const mosaicActions = [open, pinBtn];
-    mosaicActions.push(...pluginSurfaceButtons("mosaic-card", {
-      postUrl: pin.url || "",
-      title: pin.caption || pin.name || "",
-      author: pin.handle || pin.name || "",
-      mediaUrl: pin.image || "",
-      mode: "mosaic"
-    }, "xvt-mosaic-plugin"));
+    mosaicActions.push(...pluginSurfaceButtons("mosaic-card", pluginMosaicCardPayload(pin), "xvt-mosaic-plugin"));
     const meta = el("div", { class: "xvt-mosaic-meta" }, [name, handle, el("div", { class: "xvt-mosaic-actions" }, mosaicActions)]);
     node.append(media, meta);
     return node;
@@ -17615,6 +17603,66 @@
     return "";
   }
 
+  function pluginImageList(source) {
+    const out = [];
+    const seen = new Set();
+    const push = (raw) => {
+      const url = String(raw || "").trim();
+      if (!/^https?:\/\//i.test(url) || seen.has(url)) return;
+      seen.add(url);
+      out.push(url);
+    };
+    const lists = [source && source.images, source && source.photos];
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        push(item);
+        if (out.length >= 8) return out;
+      }
+    }
+    if (!out.length) push(source && (source.image || source.poster || source.videoPoster || source.mediaUrl));
+    return out;
+  }
+
+  function pluginPdfFields(source) {
+    return {
+      text: String((source && (source.text || source.caption || source.title)) || ""),
+      authorName: String((source && (source.authorName || source.name)) || ""),
+      timestamp: String((source && (source.timestamp || source.datetime || source.timeText)) || ""),
+      images: pluginImageList(source)
+    };
+  }
+
+  function pluginReadCardPayload(post) {
+    const photos = Array.isArray(post && post.photos) ? post.photos.slice() : [];
+    if (post && post.videoPoster && photos.indexOf(post.videoPoster) === -1) photos.push(post.videoPoster);
+    return {
+      postUrl: (post && post.url) || ("https://x.com/i/status/" + ((post && post.id) || "")),
+      title: String((post && (post.title || post.text)) || ""),
+      text: String((post && post.text) || ""),
+      author: String((post && (post.handle || post.name)) || ""),
+      authorName: String((post && post.name) || ""),
+      timestamp: String((post && (post.datetime || post.timeText)) || ""),
+      images: photos,
+      mediaUrl: "",
+      mode: "read"
+    };
+  }
+
+  function pluginMosaicCardPayload(pin) {
+    return {
+      postUrl: String((pin && pin.url) || ""),
+      title: String((pin && (pin.caption || pin.name)) || ""),
+      text: String((pin && pin.caption) || ""),
+      author: String((pin && (pin.handle || pin.name)) || ""),
+      authorName: String((pin && pin.name) || ""),
+      timestamp: String((pin && (pin.datetime || pin.timeText)) || ""),
+      images: pluginImageList(pin),
+      mediaUrl: String((pin && pin.image) || ""),
+      mode: "mosaic"
+    };
+  }
+
   function pluginPayloadFromItem(item, modeName) {
     const postUrl = canonicalWatchPostUrl({
       url: item && item.url,
@@ -17627,7 +17675,8 @@
       title: String((item && (item.caption || item.title || item.text)) || ""),
       author: String((item && (item.handle || item.name)) || ""),
       mediaUrl: modeName === "watch" ? pluginMediaUrlFromWatch() : String((item && item.mediaUrl) || ""),
-      mode: modeName || "watch"
+      mode: modeName || "watch",
+      ...pluginPdfFields(item)
     };
   }
 
@@ -17688,7 +17737,11 @@
         title: String(item.title || ""),
         author: String(item.author || ""),
         mediaUrl: String(item.mediaUrl || ""),
-        mode: String(item.mode || modeName || "")
+        mode: String(item.mode || modeName || ""),
+        text: String(item.text || item.title || ""),
+        authorName: String(item.authorName || ""),
+        timestamp: String(item.timestamp || ""),
+        images: pluginImageList(item)
       };
     }
     const liveItem = modeName === "watch" && typeof currentWatchItem === "function"
