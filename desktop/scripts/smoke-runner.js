@@ -280,6 +280,16 @@ function install() {
   };
   global.__xvtInjections = injections;
 
+  try {
+    const { app } = require("electron");
+    const pluginSrc = require("path").join(__dirname, "..", "..", "plugins", "save-video");
+    const pluginDest = require("path").join(app.getPath("userData"), "plugins", "save-video");
+    require("fs").mkdirSync(require("path").dirname(pluginDest), { recursive: true });
+    require("fs").cpSync(pluginSrc, pluginDest, { recursive: true });
+  } catch (err) {
+    console.error("smoke plugin copy failed", err);
+  }
+
   global.__xvtSmokeBeforeLoad = async (ses) => {
     await ses.cookies.set({
       url: "https://x.com/",
@@ -436,6 +446,8 @@ async function runSmoke(win) {
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu for auto-translate");
   const translateDefault = await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => (n.textContent || "").indexOf("Auto-translate titles") === 0) || {}).textContent`);
   assert(translateDefault === "Auto-translate titles: On", "auto-translate defaults on, got " + translateDefault);
+  const pluginsItem = await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => n.textContent === "Plugins") || {}).textContent`);
+  assert(pluginsItem === "Plugins", "Desktop Plugins menu item");
   await wc.executeJavaScript(`document.body.click()`);
 
   await wc.executeJavaScript(`document.querySelector(".xvt-search-input").focus()`);
@@ -479,6 +491,13 @@ async function runSmoke(win) {
   await wc.executeJavaScript(`document.querySelector(".xvt-card").click()`);
   await waitFor(() => wc.executeJavaScript(`document.documentElement.classList.contains("xvt-theater") && document.getElementById("xvt-theater-bar").classList.contains("xvt-visible") && !!document.querySelector("[data-xvt-stage-player]")`), 8000, "watch stage");
   await waitFor(() => wc.executeJavaScript(`!!document.getElementById("xvt-watch-share")`), 4000, "copy link button");
+  await waitFor(() => wc.executeJavaScript(`[...document.querySelectorAll(".xvt-watch-actions .xvt-plugin-action")].some((n) => (n.textContent || "").includes("Save Video"))`), 4000, "Save Video plugin button");
+  await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu for plugins");
+  await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => n.textContent === "Plugins") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-plugins-modal") && document.getElementById("xvt-plugins-modal").hidden === false && document.getElementById("xvt-plugins-list") && document.getElementById("xvt-plugins-list").textContent.includes("Save Video")`), 4000, "plugins modal");
+  await wc.executeJavaScript(`document.querySelector("#xvt-plugins-modal .xvt-help-close").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-plugins-modal").hidden === true`), 4000, "plugins modal close");
   await wc.executeJavaScript(`document.getElementById("xvt-watch-share").click()`);
   await waitFor(() => wc.executeJavaScript(`(document.querySelector("#xvt-watch-share .xvt-watch-action-label") || {}).textContent === "Copied"`), 4000, "copy link confirmation");
   const copied = await wc.executeJavaScript(`navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : ""`);

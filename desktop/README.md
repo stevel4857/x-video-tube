@@ -17,3 +17,17 @@ cd desktop && npm install && npm start
 ```
 
 `npm test` checks syntax, unit tests, and that the extension manifest at the repo root is unchanged. Feature notes for the video grid are in the repository [README](../README.md).
+
+## Plugins
+
+MorphX Desktop can load local plugins from a folder or `.zip`. Open the **☰** menu, choose **Plugins**, then **Install Plugin…**. Installed plugins live in the app's user data folder under `plugins/`. **Open Folder** shows that directory.
+
+The Save Video plugin is separate and is not pre-installed:
+
+```bash
+cd desktop && npm run package-plugins
+```
+
+That writes `desktop/dist-plugins/morphx-plugin-save-video-1.0.0.zip`. Install the zip or the `plugins/save-video` folder, then use **Save Video** on the Watch player. Direct `.mp4` links download with Node. Other streams need `yt-dlp` on PATH or in the plugin `bin/` folder.
+
+Browser extensions and the Android app do not load plugins.

@@ -23,6 +23,7 @@
     "presmoke": "node scripts/generate-icons.js",
     "smoke": "electron . --smoke --no-sandbox --disable-gpu --disable-dev-shm-usage",
     "test": "node scripts/check.js",
+    "package-plugins": "node scripts/package-plugins.js",
     "pack:linux": "node scripts/sync-version.js && node scripts/generate-icons.js && electron-builder --linux --dir",
     "dist": "node scripts/sync-version.js && node scripts/generate-icons.js && electron-builder"
   },

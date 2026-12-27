@@ -17,6 +17,7 @@ desktop.ini
 *.aab
 node_modules/
 desktop/dist/
+desktop/dist-plugins/
 desktop/build/
 /chrome-edge/
 /firefox/

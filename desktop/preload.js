@@ -90,6 +90,13 @@ try {
       const listener = (_event, data) => callback(data);
       ipcRenderer.on("xvt-download-progress", listener);
       return () => ipcRenderer.removeListener("xvt-download-progress", listener);
-    }
+    },
+    listPlugins: () => ipcRenderer.invoke("xvt-plugins-list"),
+    installPlugin: () => ipcRenderer.invoke("xvt-plugins-install"),
+    setPluginEnabled: (id, enabled) => ipcRenderer.invoke("xvt-plugins-set-enabled", id, enabled),
+    removePlugin: (id) => ipcRenderer.invoke("xvt-plugins-remove", id),
+    openPluginsFolder: () => ipcRenderer.invoke("xvt-plugins-open-folder"),
+    runPluginAction: (pluginId, actionId, payload) => ipcRenderer.invoke("xvt-plugins-run-action", pluginId, actionId, payload),
+    showItemInFolder: (filePath) => ipcRenderer.invoke("xvt-plugins-show-item", filePath)
   });
 }

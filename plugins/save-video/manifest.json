@@ -1,0 +1,14 @@
+{
+  "id": "save-video",
+  "name": "Save Video",
+  "version": "1.0.0",
+  "description": "Save the current X video to a local folder on your computer.",
+  "entry": "index.js",
+  "actions": [
+    {
+      "id": "save-current-video",
+      "label": "Save Video",
+      "surface": "watch-player"
+    }
+  ]
+}

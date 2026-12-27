@@ -1332,6 +1332,50 @@ button.xvt-text-link { display: inline; }
 }
 .xvt-tip-link:hover { background: #3a3a3a; }
 
+/* Desktop plugins: only shown when the MorphX Desktop plugin bridge exists. */
+#xvt-plugins-modal {
+  position: fixed; inset: 0;
+  z-index: 2147483021;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, 0.65);
+  padding: 20px;
+  font: 14px "Segoe UI", Roboto, Arial, sans-serif;
+}
+#xvt-plugins-modal[hidden] { display: none; }
+#xvt-plugins-modal * { box-sizing: border-box; }
+.xvt-plugins-dialog { width: 560px; }
+.xvt-plugins-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  padding: 12px 18px 0;
+}
+.xvt-plugins-body { padding-top: 12px; }
+.xvt-plugins-empty { color: #bbb; line-height: 1.45; margin: 0 0 12px; }
+.xvt-plugins-empty[hidden] { display: none; }
+.xvt-plugins-list { display: flex; flex-direction: column; gap: 10px; }
+.xvt-plugins-item {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 12px; border: 1px solid #3a3a3a; border-radius: 12px; background: #1a1a1a;
+}
+.xvt-plugins-copy { min-width: 0; flex: 1 1 auto; }
+.xvt-plugins-name { font-weight: 600; }
+.xvt-plugins-desc { color: #bbb; margin-top: 4px; line-height: 1.4; }
+.xvt-plugins-item-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
+.xvt-plugins-toggle.xvt-on { background: #f1f1f1; color: #0f0f0f; }
+.xvt-plugin-action.xvt-watch-action .xvt-watch-action-label { display: inline; }
+.xvt-read-action.xvt-plugin-action,
+.xvt-mosaic-plugin {
+  appearance: none; border: 0; cursor: pointer;
+  background: #272727; color: #f1f1f1;
+  font: inherit; font-size: 13px; font-weight: 600;
+  padding: 6px 10px; border-radius: 16px;
+}
+@media (max-width: 599px) {
+  #xvt-plugins-modal { padding: 12px; }
+  .xvt-plugins-dialog { width: 100%; max-height: 92vh; }
+  .xvt-plugins-item { flex-direction: column; }
+  .xvt-watch-actions .xvt-plugin-action { min-height: 44px; }
+}
+
 /* ======================= v1.5: Pinned Channels ======================= */
 .xvt-channel-lead { margin-bottom: 28px; }
 .xvt-channel-lead[hidden] { display: none !important; }
