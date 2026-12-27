@@ -37,10 +37,20 @@ html {
 .xvt-watch-action,
 .xvt-card-action,
 .xvt-saved-rename,
-.xvt-saved-x {
+.xvt-saved-x,
+.xvt-length-pill,
+.xvt-empty-length-reset,
+.xvt-empty-length-more {
   min-height: 44px;
   min-width: 44px;
 }
+.xvt-length-bar {
+  padding: 8px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+.xvt-length-pills { flex-wrap: nowrap; }
 .xvt-card-actions { opacity: 1; }
 
 video,
