@@ -29,10 +29,12 @@ for (const file of walk(desktop)) {
   const result = spawnSync(process.execPath, ["--check", file], { stdio: "inherit" });
   if (result.status !== 0) fail("Syntax check failed: " + file);
 }
-const pluginEntry = path.join(repo, "plugins", "save-video", "index.js");
-if (fs.existsSync(pluginEntry)) {
-  const pluginCheck = spawnSync(process.execPath, ["--check", pluginEntry], { stdio: "inherit" });
-  if (pluginCheck.status !== 0) fail("Syntax check failed: " + pluginEntry);
+for (const pluginId of ["save-video", "save-pdf"]) {
+  const pluginEntry = path.join(repo, "plugins", pluginId, "index.js");
+  if (fs.existsSync(pluginEntry)) {
+    const pluginCheck = spawnSync(process.execPath, ["--check", pluginEntry], { stdio: "inherit" });
+    if (pluginCheck.status !== 0) fail("Syntax check failed: " + pluginEntry);
+  }
 }
 
 const testFiles = fs.readdirSync(path.join(desktop, "lib"))
@@ -92,7 +94,7 @@ for (const rel of runtime) {
 }
 
 const packager = fs.readFileSync(path.join(repo, "scripts", "package-extensions.js"), "utf8");
-if (/plugins\/|save-video|yt-dlp|package-plugins/.test(packager)) {
+if (/plugins\/|save-video|save-pdf|yt-dlp|package-plugins/.test(packager)) {
   fail("package-extensions.js must stay free of Desktop plugin and downloader code");
 }
 const builderFiles = (pkg.build && pkg.build.files) || [];

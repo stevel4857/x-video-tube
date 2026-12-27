@@ -1,0 +1,27 @@
+{
+  "id": "save-pdf",
+  "name": "Save to PDF",
+  "version": "1.0.0",
+  "description": "Save the current X post as a PDF on your computer.",
+  "entry": "index.js",
+  "actions": [
+    {
+      "id": "save-current-pdf",
+      "label": "Save PDF",
+      "busyLabel": "Saving PDF…",
+      "surface": "read-card"
+    },
+    {
+      "id": "save-watch-pdf",
+      "label": "Save PDF",
+      "busyLabel": "Saving PDF…",
+      "surface": "watch-card"
+    },
+    {
+      "id": "save-mosaic-pdf",
+      "label": "Save PDF",
+      "busyLabel": "Saving PDF…",
+      "surface": "mosaic-card"
+    }
+  ]
+}
