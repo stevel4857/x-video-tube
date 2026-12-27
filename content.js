@@ -5614,6 +5614,53 @@
     if (Number.isFinite(stamp) && stamp > 0 && (base - stamp) <= 6 * 3600000) return "LIVE";
     return "BROADCAST";
   }
+
+  const SS_HOME_SEARCH_CLEAR = "xvt:homeSearchClear";
+  const HOME_SEARCH_CLEAR_SETTLE_MS = 1500;
+  const HOME_SEARCH_CLEAR_MAX_MS = 8000;
+
+  function homeTabClearsSearch(name) {
+    const tab = String(name || "").trim().toLowerCase();
+    return tab === "following" || tab === "for you";
+  }
+
+  function homeSearchPathname(path) {
+    let pathname = "/";
+    try {
+      pathname = new URL(String(path || "/"), "https://x.com").pathname;
+    } catch {
+      pathname = String(path || "/");
+    }
+    if (pathname.length > 1 && pathname.endsWith("/")) pathname = pathname.slice(0, -1);
+    return pathname || "/";
+  }
+
+  function homeSearchQueryKey(query) {
+    return String(query || "").replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  // After For You / Following, keep the Search box empty while X finishes
+  // leaving /search?q=... and while /home settles. A new query or typed edit
+  // releases the hold so later searches still fill the field.
+  function homeSearchHydrationHold(state) {
+    const src = state && typeof state === "object" ? state : {};
+    if (!src.held || src.userEdited) return false;
+    const now = Number(src.now);
+    const at = Number(src.at);
+    const stamp = Number.isFinite(now) ? now : Date.now();
+    const started = Number.isFinite(at) ? at : 0;
+    if (started <= 0) return false;
+    const age = stamp - started;
+    if (age > HOME_SEARCH_CLEAR_MAX_MS) return false;
+    const pathname = homeSearchPathname(src.path || src.pathname || "/");
+    if (pathname === "/search" || pathname.indexOf("/search/") === 0) {
+      const current = homeSearchQueryKey(src.query);
+      const from = homeSearchQueryKey(src.fromQuery);
+      if (!current || current === from) return true;
+      return false;
+    }
+    return age < HOME_SEARCH_CLEAR_SETTLE_MS;
+  }
   /* SEARCH_FILTERS_END */
   /* XVT_FEATURES_END */
 
@@ -6330,6 +6377,9 @@
     });
     searchInput.addEventListener("focus", () => openSearchFiltersPanel());
     searchInput.addEventListener("click", () => openSearchFiltersPanel());
+    searchInput.addEventListener("input", () => {
+      if (String(searchInput.value || "").trim()) releaseHomeSearchClear();
+    });
     restoreSearchFilters();
     syncSearchFieldFromLocation();
     syncSearchFiltersPanel();
@@ -6370,6 +6420,7 @@
       pill("For You", () => goHomeTab("For you")),
       pill("Explore Videos", () => {
         dismissSavedFilter();
+        beginHomeSearchClear();
         if (viewMode === "read" || viewMode === "mosaic") navigateApp("https://x.com/explore");
         else navigateApp("https://x.com/search?q=" + encodeURIComponent("filter:native_video") + "&f=live");
       }),
@@ -7003,6 +7054,7 @@
   // Switch between X home tabs. If we're not on /home, go there and finish after load.
   function goHomeTab(name) {
     dismissSavedFilter();
+    if (homeTabClearsSearch(name)) beginHomeSearchClear();
     const tabs = $$('[role="tablist"] [role="tab"]');
     const tab = tabs.find((t) => t.textContent.trim().toLowerCase() === name.toLowerCase());
     if (location.pathname === "/home" && tab) {
@@ -9094,6 +9146,7 @@
       if (handle) { try { localStorage.setItem("xvt_my_handle", handle); } catch {} }
     }
     if (!handle) return;
+    beginHomeSearchClear();
     if (viewMode === "watch") {
       openCreatorChannel(handle);
       return;
@@ -9648,12 +9701,24 @@
   }
 
   function persistSearchFilters() {
+    if (homeSearchClearActive()) {
+      searchFilters = emptySearchFilters();
+      if (searchField) searchField.value = "";
+      ssSet(SEARCH_FILTERS_STORE, searchFilters);
+      return;
+    }
     const keyword = searchField ? displaySearchKeyword(searchField.value) : displaySearchKeyword(searchFilters.keyword);
     searchFilters = normalizeSearchFilters(Object.assign({}, searchFilters, { keyword: keyword }));
     ssSet(SEARCH_FILTERS_STORE, searchFilters);
   }
 
   function restoreSearchFilters() {
+    if (homeSearchClearActive()) {
+      searchFilters = emptySearchFilters();
+      if (searchField) searchField.value = "";
+      ssSet(SEARCH_FILTERS_STORE, searchFilters);
+      return;
+    }
     const stored = ssGet(SEARCH_FILTERS_STORE);
     searchFilters = normalizeSearchFilters(stored || emptySearchFilters());
     const fromUrl = parseSearchFiltersFromQuery(searchQueryFromLocation());
@@ -9674,11 +9739,51 @@
 
   function syncSearchFieldFromLocation() {
     if (!searchField) return;
+    if (homeSearchClearActive()) {
+      searchField.value = "";
+      return;
+    }
     const typed = displaySearchKeyword(searchField.value);
     if (typed) return;
     const fromUrl = stripSearchPlaceTerm(displaySearchKeyword(searchQueryFromLocation()), searchFilters.location);
     const keyword = searchFilters.keyword || fromUrl;
     if (keyword) searchField.value = keyword;
+  }
+
+  function readHomeSearchClearHold() {
+    const stored = ssGet(SS_HOME_SEARCH_CLEAR);
+    return stored && typeof stored === "object" ? stored : null;
+  }
+
+  function homeSearchClearActive() {
+    const stored = readHomeSearchClearHold();
+    const held = homeSearchHydrationHold({
+      held: !!(stored && stored.at),
+      at: stored && stored.at,
+      now: Date.now(),
+      path: location.pathname + location.search,
+      pathname: location.pathname,
+      query: searchQueryFromLocation(),
+      fromQuery: stored && stored.fromQuery,
+      userEdited: !!(stored && stored.userEdited)
+    });
+    if (!held && stored) ssDel(SS_HOME_SEARCH_CLEAR);
+    return held;
+  }
+
+  function beginHomeSearchClear() {
+    const fromQuery = searchQueryFromLocation() || (searchField ? displaySearchKeyword(searchField.value) : "") || (searchFilters && searchFilters.keyword) || "";
+    ssSet(SS_HOME_SEARCH_CLEAR, { at: Date.now(), fromQuery: fromQuery });
+    if (searchField) searchField.value = "";
+    searchFilters = emptySearchFilters();
+    persistSearchFilters();
+    renderSearchFilterChip();
+    syncSearchFiltersPanel();
+    closeSearchFiltersPanel(false);
+  }
+
+  function releaseHomeSearchClear() {
+    ssDel(SS_HOME_SEARCH_CLEAR);
   }
 
   function readSearchFiltersFromPanel() {
@@ -9705,6 +9810,7 @@
   }
 
   function runSearchFromFields() {
+    releaseHomeSearchClear();
     applySearchFiltersFromPanel();
     const raw = searchField ? searchField.value : "";
     if (viewMode === "mosaic") submitMosaicSearch(raw);
@@ -12176,11 +12282,7 @@
     closeLibraryHelp();
     if (libraryOpen) closeLibraryPanel(false);
     const plan = homeClickPlan({ path: location.pathname + location.search, mode });
-    if (searchField) searchField.value = "";
-    searchFilters = emptySearchFilters();
-    persistSearchFilters();
-    renderSearchFilterChip();
-    closeSearchFiltersPanel(false);
+    beginHomeSearchClear();
     if (plan.exitTheater && mode === "theater") {
       leaveTheaterUI();
       theaterFrom = null;
@@ -17207,6 +17309,7 @@
     updateActiveChips();
     restoreSearchFilters();
     syncSearchFieldFromLocation();
+    homeSearchClearActive();
     syncSearchFiltersPanel();
     renderSearchFilterChip();
     renderPinnedBar();
