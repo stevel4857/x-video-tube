@@ -25,6 +25,7 @@ html {
 #xvt-theater-bar button,
 #xvt-fab,
 .xvt-chip,
+.xvt-watch-length-btn,
 .xvt-pill,
 .xvt-pin-add,
 .xvt-pin-toggle,
@@ -480,7 +481,8 @@ html.xvt-theater #xvt-toast {
 @media (max-width: 599px) {
   .xvt-pills,
   .xvt-topics,
-  .xvt-saved-list {
+  .xvt-saved-list,
+  .xvt-watch-length-group {
     flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;

@@ -257,7 +257,7 @@ test("translation is offered only for a different language and reads X's respons
   assert.match(content, /bookmarkChip\("All Bookmarks"/);
   assert.match(content, /bookmarkChip\("\+ New folder"/);
   assert.match(content, /xvtBookmarksCollapsed/);
-  assert.match(content, /if \(xFolderView\) return xFolderVideos\.slice\(\)/);
+  assert.match(content, /if \(xFolderView\) return filterWatchItemsByLength\(xFolderVideos, watchLengthFilter\)/);
 });
 
 function contrast(fg, bg) {
