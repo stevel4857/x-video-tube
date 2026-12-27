@@ -282,10 +282,12 @@ function install() {
 
   try {
     const { app } = require("electron");
-    const pluginSrc = require("path").join(__dirname, "..", "..", "plugins", "save-video");
-    const pluginDest = require("path").join(app.getPath("userData"), "plugins", "save-video");
-    require("fs").mkdirSync(require("path").dirname(pluginDest), { recursive: true });
-    require("fs").cpSync(pluginSrc, pluginDest, { recursive: true });
+    const pluginRoot = require("path").join(__dirname, "..", "..", "plugins");
+    const pluginDestRoot = require("path").join(app.getPath("userData"), "plugins");
+    require("fs").mkdirSync(pluginDestRoot, { recursive: true });
+    for (const pluginId of ["save-video", "save-pdf"]) {
+      require("fs").cpSync(require("path").join(pluginRoot, pluginId), require("path").join(pluginDestRoot, pluginId), { recursive: true });
+    }
   } catch (err) {
     console.error("smoke plugin copy failed", err);
   }
@@ -410,6 +412,19 @@ async function runSmoke(win) {
   assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
   assert(shell.cards >= 1, "video card");
   assert(shell.liveBadge, "live broadcast card badge");
+  const lengthBar = await wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    const buttons = bar ? [...bar.querySelectorAll(".xvt-watch-length-btn")].map((n) => n.textContent) : [];
+    const active = bar ? (bar.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent : "";
+    return {
+      visible: !!(bar && !bar.hidden && bar.getClientRects().length),
+      buttons,
+      active
+    };
+  })()`);
+  assert(lengthBar.visible, "Watch length filter is visible");
+  assert(lengthBar.buttons.join("|") === "All|Short <2m|Long 5m+|Full 20m+", "Watch length filter labels");
+  assert(lengthBar.active === "All", "Watch length filter starts on All");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
 
   const menusStart = await wc.executeJavaScript(`(() => {
@@ -495,7 +510,7 @@ async function runSmoke(win) {
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-app-menu") && document.getElementById("xvt-app-menu").hidden === false`), 4000, "app menu for plugins");
   await wc.executeJavaScript(`([...document.querySelectorAll("#xvt-app-menu .xvt-menu-item")].find((n) => n.textContent === "Plugins") || { click() {} }).click()`);
-  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-plugins-modal") && document.getElementById("xvt-plugins-modal").hidden === false && document.getElementById("xvt-plugins-list") && document.getElementById("xvt-plugins-list").textContent.includes("Save Video")`), 4000, "plugins modal");
+  await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-plugins-modal") && document.getElementById("xvt-plugins-modal").hidden === false && document.getElementById("xvt-plugins-list") && document.getElementById("xvt-plugins-list").textContent.includes("Save Video") && document.getElementById("xvt-plugins-list").textContent.includes("Save to PDF")`), 4000, "plugins modal");
   await wc.executeJavaScript(`document.querySelector("#xvt-plugins-modal .xvt-help-close").click()`);
   await waitFor(() => wc.executeJavaScript(`document.getElementById("xvt-plugins-modal").hidden === true`), 4000, "plugins modal close");
   await wc.executeJavaScript(`document.getElementById("xvt-watch-share").click()`);
@@ -586,6 +601,10 @@ async function runSmoke(win) {
 
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Read") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    return !!(bar && (bar.hidden || bar.getClientRects().length === 0));
+  })()`), 4000, "length filter hidden in Read");
+  await waitFor(() => wc.executeJavaScript(`(() => {
     const body = [...document.querySelectorAll(".xvt-read-article .xvt-read-body")].map((n) => n.textContent).join("\\n");
     const link = [...document.querySelectorAll(".xvt-read-article .xvt-read-body a.xvt-text-link")].find((n) => (n.getAttribute("href") || "").indexOf("usemorphx.com") !== -1);
     return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.") && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
@@ -600,6 +619,20 @@ async function runSmoke(win) {
   await delay(250);
   const likeDidNotOpen = await wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`);
   assert(likeDidNotOpen, "read Like click stayed on the list");
+  await waitFor(() => wc.executeJavaScript(`[...document.querySelectorAll(".xvt-read-article .xvt-plugin-action")].some((n) => (n.textContent || "").includes("Save PDF"))`), 4000, "Save PDF plugin button");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-read-article .xvt-plugin-action")].find((n) => (n.textContent || "").includes("Save PDF")) || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const toast = document.getElementById("xvt-toast");
+    return !!(toast && toast.hidden === false && /Saved .+\.pdf/.test(toast.textContent || ""));
+  })()`), 12000, "Save PDF toast");
+  const pdfDir = require("path").join(require("electron").app.getPath("downloads"), "MorphX PDFs");
+  await waitFor(() => {
+    try {
+      return require("fs").readdirSync(pdfDir).some((name) => /\.pdf$/i.test(name));
+    } catch {
+      return false;
+    }
+  }, 8000, "Save PDF file");
   await wc.executeJavaScript(`document.querySelector('.xvt-read-article[data-xvt-read-id="666"]').click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const detail = document.querySelector(".xvt-read-detail-post .xvt-read-body");
@@ -617,6 +650,22 @@ async function runSmoke(win) {
   await waitFor(() => wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`), 4000, "back to read list");
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Watch") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`document.querySelectorAll(".xvt-card").length >= 1`), 4000, "watch mode after read");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    return !!(bar && !bar.hidden && bar.getClientRects().length);
+  })()`), 4000, "length filter returns in Watch");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-watch-length-btn")].find((n) => n.textContent === "Short <2m") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const active = (document.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent;
+    const durations = [...document.querySelectorAll(".xvt-card .xvt-duration")].filter((n) => !n.hidden).map((n) => n.textContent.trim());
+    return active === "Short <2m" && durations.length >= 1 && durations.every((text) => {
+      const parts = text.split(":").map(Number);
+      const seconds = parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+      return Number.isFinite(seconds) && seconds < 120;
+    });
+  })()`), 4000, "short length filter keeps clips under 2 minutes");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-watch-length-btn")].find((n) => n.textContent === "All") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(document.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent === "All"`), 4000, "length filter reset to All");
 
   await delay(700);
   await keyAltV(wc);

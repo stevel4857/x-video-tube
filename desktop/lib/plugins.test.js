@@ -7,6 +7,7 @@ const { createPluginHost, validateManifest, safeEntryPath } = require("./plugins
 const { extractZip, buildZip, safeJoin } = require("./zip");
 
 const SAVE_VIDEO = path.join(__dirname, "..", "..", "plugins", "save-video");
+const SAVE_PDF = path.join(__dirname, "..", "..", "plugins", "save-pdf");
 
 function tempRoot() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "xvt-plugins-"));
@@ -124,4 +125,50 @@ test("the Save Video plugin folder validates and installs", () => {
   assert.equal(installed[0].actions[0].surface, "watch-player");
   assert.equal(installed[0].actions[0].busyLabel, "Saving…");
   assert.equal(installed[0].name, "Save Video");
+});
+
+test("the Save to PDF plugin folder validates and installs", () => {
+  const userData = tempRoot();
+  const host = createPluginHost({ userData, downloads: path.join(userData, "Downloads") });
+  const installed = host.installFromPath(SAVE_PDF);
+  assert.equal(installed[0].id, "save-pdf");
+  assert.equal(installed[0].name, "Save to PDF");
+  assert.equal(installed[0].actions[0].surface, "read-card");
+  assert.equal(installed[0].actions[0].label, "Save PDF");
+  assert.equal(installed[0].actions[0].busyLabel, "Saving PDF…");
+});
+
+test("plugin payloads keep Save Video fields and pass PDF post details", async () => {
+  const userData = tempRoot();
+  const source = path.join(userData, "src-plugin");
+  writePlugin(source, sampleManifest(), `
+    module.exports = {
+      async runAction(actionId, payload) {
+        return { ok: true, message: JSON.stringify(payload) };
+      }
+    };
+  `);
+  const host = createPluginHost({ userData, downloads: path.join(userData, "Downloads") });
+  host.installFromPath(source);
+  const result = await host.runPluginAction("demo-plugin", "hello", {
+    postUrl: "https://x.com/ada/status/1",
+    title: "Clip",
+    author: "@ada",
+    mediaUrl: "https://cdn.example/clip.mp4",
+    mode: "read",
+    text: "Full post text",
+    authorName: "Ada Lovelace",
+    timestamp: "2026-12-01T00:00:00.000Z",
+    images: ["https://pbs.twimg.com/media/a.jpg", "javascript:alert(1)", "http://insecure.example/a.jpg"]
+  });
+  const payload = JSON.parse(result.message);
+  assert.equal(payload.postUrl, "https://x.com/ada/status/1");
+  assert.equal(payload.title, "Clip");
+  assert.equal(payload.author, "@ada");
+  assert.equal(payload.mediaUrl, "https://cdn.example/clip.mp4");
+  assert.equal(payload.mode, "read");
+  assert.equal(payload.text, "Full post text");
+  assert.equal(payload.authorName, "Ada Lovelace");
+  assert.equal(payload.timestamp, "2026-12-01T00:00:00.000Z");
+  assert.deepEqual(payload.images, ["https://pbs.twimg.com/media/a.jpg"]);
 });
