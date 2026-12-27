@@ -401,6 +401,8 @@ async function runSmoke(win) {
       watchCommentsBtn: !!document.getElementById("xvt-watch-comments"),
       watchShareBtn: !!document.getElementById("xvt-watch-share"),
       watchFullLinkBtn: !!document.getElementById("xvt-watch-full-link"),
+      lengthFilter: !!document.getElementById("xvt-length-filter"),
+      lengthAllOn: !!(document.querySelector('#xvt-length-filter .xvt-length-pill[data-xvt-length="all"]') || {}).classList?.contains("xvt-on"),
       autoplay: text(".xvt-autoplay-btn"),
       theater: !!document.getElementById("xvt-theater-bar"),
       upNext: !!document.getElementById("xvt-upnext")
@@ -411,6 +413,7 @@ async function runSmoke(win) {
   assert(shell.cards >= 1, "video card");
   assert(shell.liveBadge, "live broadcast card badge");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
+  assert(shell.lengthFilter && shell.lengthAllOn, "Watch length filter starts on All");
 
   const menusStart = await wc.executeJavaScript(`(() => {
     const overlay = document.getElementById("xvt-overlay");
@@ -433,6 +436,25 @@ async function runSmoke(win) {
   assert(menusStart.menusHidden, "collapsed menus are hidden from assistive tech");
   assert(menusStart.background === "rgb(229, 45, 39)", "collapsed Menus button is MorphX red, got " + menusStart.background);
   assert(menusStart.color === "rgb(255, 255, 255)", "collapsed Menus button text is white, got " + menusStart.color);
+  const lengthWhileCollapsed = await wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-length-filter");
+    const labels = [...(bar ? bar.querySelectorAll(".xvt-length-pill") : [])].map((n) => n.textContent);
+    return {
+      hidden: !!(bar && bar.hidden),
+      visible: !!(bar && bar.getClientRects().length),
+      labels
+    };
+  })()`);
+  assert(!lengthWhileCollapsed.hidden && lengthWhileCollapsed.visible, "Watch length filter stays visible while Menus are hidden");
+  assert(lengthWhileCollapsed.labels.join("|") === "All|Short <2m|Long 5m+|Full 20m+", "Watch length filter labels, got " + lengthWhileCollapsed.labels.join("|"));
+  await wc.executeJavaScript(`document.querySelector('#xvt-length-filter .xvt-length-pill[data-xvt-length="long"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const empty = document.querySelector(".xvt-empty");
+    const reset = document.querySelector(".xvt-empty-length-reset");
+    return !!(empty && empty.hidden === false && reset && reset.hidden === false);
+  })()`), 4000, "Long length filter empty state");
+  await wc.executeJavaScript(`document.querySelector(".xvt-empty-length-reset").click()`);
+  await waitFor(() => wc.executeJavaScript(`document.querySelector('#xvt-length-filter .xvt-length-pill[data-xvt-length="all"]').classList.contains("xvt-on") && document.querySelectorAll(".xvt-card").length >= 1`), 4000, "length filter resets to All");
 
   await wc.executeJavaScript(`document.querySelector(".xvt-chrome-toggle").click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {

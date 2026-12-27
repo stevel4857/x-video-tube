@@ -34,6 +34,7 @@
   let renderedIds = new Set(); // ids currently drawn as cards
   let mode = "grid";           // "grid" | "theater"
   let viewMode = "watch";      // "watch" | "read" | "mosaic" — session choice, default Watch
+  let watchLengthFilter = "all"; // Watch length: all | short | long | full — always All on a fresh load
   let theaterId = null;
   let theaterFrom = null;      // URL of the feed the theater was opened from
   let lastPath = location.pathname + location.search;
@@ -5662,6 +5663,138 @@
     return age < HOME_SEARCH_CLEAR_SETTLE_MS;
   }
   /* SEARCH_FILTERS_END */
+  /* WATCH_LENGTH_FILTER_START */
+  const WATCH_LENGTH_FILTERS = ["all", "short", "long", "full"];
+  const WATCH_LENGTH_SHORT_MAX = 120;
+  const WATCH_LENGTH_LONG_MIN = 300;
+  const WATCH_LENGTH_FULL_MIN = 1200;
+  const WATCH_LENGTH_LABELS = {
+    all: "All",
+    short: "Short <2m",
+    long: "Long 5m+",
+    full: "Full 20m+"
+  };
+
+  function normalizeWatchLengthFilter(value) {
+    const raw = String(value || "").trim().toLowerCase();
+    return WATCH_LENGTH_FILTERS.indexOf(raw) === -1 ? "all" : raw;
+  }
+
+  function watchLengthFilterLabel(value) {
+    return WATCH_LENGTH_LABELS[normalizeWatchLengthFilter(value)] || WATCH_LENGTH_LABELS.all;
+  }
+
+  function watchLengthFilterOn(value) {
+    return normalizeWatchLengthFilter(value) !== "all";
+  }
+
+  function watchLengthFilterVisible(mode, libraryOpen) {
+    return String(mode || "watch") === "watch" && !libraryOpen;
+  }
+
+  function parseClockDurationSeconds(text) {
+    const raw = String(text || "").trim();
+    const hms = raw.match(/^(\d{1,3}):([0-5]?\d):([0-5]\d)$/);
+    if (hms) return Number(hms[1]) * 3600 + Number(hms[2]) * 60 + Number(hms[3]);
+    const ms = raw.match(/^(\d{1,4}):([0-5]?\d)$/);
+    if (ms) return Number(ms[1]) * 60 + Number(ms[2]);
+    return null;
+  }
+
+  function parseNumericDurationSeconds(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    if (!Number.isInteger(n)) return n;
+    if (n > 86400) return n / 1000;
+    return n;
+  }
+
+  function parseDurationSeconds(value) {
+    if (value == null || value === "") return null;
+    if (typeof value === "object") {
+      if (value.duration_millis != null && value.duration_millis !== "") {
+        const ms = Number(value.duration_millis);
+        if (Number.isFinite(ms) && ms > 0) return ms / 1000;
+      }
+      if (value.durationMs != null && value.durationMs !== "") {
+        const ms = Number(value.durationMs);
+        if (Number.isFinite(ms) && ms > 0) return ms / 1000;
+      }
+      if (value.video_info && value.video_info.duration_millis != null) {
+        return parseDurationSeconds({ duration_millis: value.video_info.duration_millis });
+      }
+      if (value.duration != null && value.duration !== "") return parseDurationSeconds(value.duration);
+      return null;
+    }
+    if (typeof value === "number") return parseNumericDurationSeconds(value);
+    const raw = String(value).trim();
+    if (!raw) return null;
+    if (/^(gif|video|live|broadcast)$/i.test(raw)) return null;
+    const clock = parseClockDurationSeconds(raw);
+    if (clock != null) return clock;
+    if (/^\d+(\.\d+)?$/.test(raw)) return parseNumericDurationSeconds(Number(raw));
+    return null;
+  }
+
+  function itemDurationSeconds(item) {
+    if (item == null || item === "") return null;
+    if (typeof item !== "object") return parseDurationSeconds(item);
+    const namedMs = parseDurationSeconds({
+      duration_millis: item.duration_millis,
+      durationMs: item.durationMs
+    });
+    if (namedMs != null) return namedMs;
+    if (item.video_info) {
+      const fromInfo = parseDurationSeconds(item.video_info);
+      if (fromInfo != null) return fromInfo;
+    }
+    return parseDurationSeconds(item.duration);
+  }
+
+  function itemMatchesWatchLength(item, filter) {
+    const next = normalizeWatchLengthFilter(filter);
+    if (next === "all") return true;
+    const seconds = itemDurationSeconds(item);
+    if (seconds == null) return false;
+    if (next === "short") return seconds < WATCH_LENGTH_SHORT_MAX;
+    if (next === "long") return seconds >= WATCH_LENGTH_LONG_MIN;
+    if (next === "full") return seconds >= WATCH_LENGTH_FULL_MIN;
+    return true;
+  }
+
+  function filterItemsByWatchLength(list, filter) {
+    const rows = Array.isArray(list) ? list : [];
+    const next = normalizeWatchLengthFilter(filter);
+    if (next === "all") return rows.filter(Boolean);
+    return rows.filter((item) => item && itemMatchesWatchLength(item, next));
+  }
+
+  function watchLengthEmptyCopy(filter) {
+    const next = normalizeWatchLengthFilter(filter);
+    if (next === "short") {
+      return {
+        title: "No Short videos loaded",
+        sub: "None of the videos loaded so far are under 2 minutes. Show all lengths, or load more."
+      };
+    }
+    if (next === "long") {
+      return {
+        title: "No Long videos loaded",
+        sub: "None of the videos loaded so far are 5 minutes or longer. Show all lengths, or load more."
+      };
+    }
+    if (next === "full") {
+      return {
+        title: "No Full videos loaded",
+        sub: "None of the videos loaded so far are 20 minutes or longer. Show all lengths, or load more."
+      };
+    }
+    return {
+      title: "Looking for videos…",
+      sub: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above."
+    };
+  }
+  /* WATCH_LENGTH_FILTER_END */
   /* XVT_FEATURES_END */
 
   function ssGet(key) {
@@ -5919,6 +6052,7 @@
 
   // ---------------------------------------------------------------- DOM refs
   let overlay, grid, countBadge, loadMoreBtn, loadMoreStatus, fab, theaterBar, emptyMsg;
+  let lengthFilterBar, lengthFilterPills = [], emptyLengthResetBtn, emptyLengthMoreBtn;
   let readList, readDetail, readBackBar, readNavBar, readPager, readPrevBtn, readNextBtn, readNavPos, mosaicList, mosaicBar, mosaicBackBar, mosaicLiveBtn, mosaicPinnedBtn, mosaicCollectionsEl, modeWatchBtn, modeReadBtn, modeMosaicBtn, searchFormEl;
   let chromeToggle, chromeMenus, chromeMenusInner, searchRowEl, topbarEl;
   let chromeMenusOpen = false;
@@ -6715,10 +6849,19 @@
       class: "xvt-btn xvt-empty-clear", type: "button", hidden: "", text: "Clear filters"
     });
     emptyClearFiltersBtn.addEventListener("click", () => clearActiveSearchFilters(true));
+    emptyLengthResetBtn = el("button", {
+      class: "xvt-btn xvt-empty-length-reset", type: "button", hidden: "", text: "Show all lengths"
+    });
+    emptyLengthResetBtn.addEventListener("click", () => setWatchLengthFilter("all"));
+    emptyLengthMoreBtn = el("button", {
+      class: "xvt-btn xvt-empty-length-more", type: "button", hidden: "", text: "Load more videos"
+    });
+    emptyLengthMoreBtn.addEventListener("click", () => loadMore());
     emptyMsg = el("div", { class: "xvt-empty" }, [
       el("div", { class: "xvt-empty-title", text: "Looking for videos…" }),
       el("div", { class: "xvt-empty-sub", text: "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above." }),
-      emptyClearFiltersBtn
+      emptyClearFiltersBtn,
+      el("div", { class: "xvt-empty-length-actions" }, [emptyLengthResetBtn, emptyLengthMoreBtn])
     ]);
     loadMoreStatus = el("div", { class: "xvt-status", "aria-live": "polite" });
 
@@ -6731,7 +6874,8 @@
     ]);
     chromeMenus = el("div", { class: "xvt-chrome-menus", id: "xvt-chrome-menus" }, [chromeMenusInner]);
 
-    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, readNavBar, gridWrap]);
+    lengthFilterBar = buildWatchLengthFilterBar();
+    overlay = el("div", { id: "xvt-overlay", role: "main", "aria-label": "X Video Tube" }, [topbar, updateBanner, chromeMenus, lengthFilterBar, readNavBar, gridWrap]);
     buildLibraryPanel();
     overlay.append(libraryRoot);
 
@@ -7271,8 +7415,13 @@
     let duration = "";
     const player = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
     const durMatch = $$("span, div", player).map((n) => n.childElementCount === 0 ? n.textContent.trim() : "")
-      .find((t) => /^\d{1,2}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
+      .find((t) => /^\d{1,4}:\d{2}(:\d{2})?$/.test(t) || t === "GIF");
     if (durMatch) duration = durMatch;
+    if (!duration || duration === "GIF") {
+      const videoEl = $("video", player) || $("video", article);
+      const seconds = videoEl ? Number(videoEl.duration) : NaN;
+      if (Number.isFinite(seconds) && seconds > 0) duration = formatMediaDuration(seconds * 1000) || duration;
+    }
 
     // Engagement (for the "Most Popular" featured card)
     const likes = readCount(engagementNode(article, "like"));
@@ -7678,17 +7827,19 @@
       return;
     }
     if (xFolderView) {
-      const n = xFolderVideos.length;
+      const loaded = xFolderVideos.length;
+      const n = watchVisibleFeedItems(xFolderVideos).length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 video" : n + " videos";
       if (emptyMsg) emptyMsg.hidden = n > 0;
-      setEmptyCopy("bookmarks");
+      setEmptyCopy(watchGridEmptyKind(n, loaded, "bookmarks"));
       return;
     }
     if (savedFilter) {
-      const n = videosForFilter(library, savedFilter).length;
+      const loadedVideos = videosForFilter(library, savedFilter);
+      const n = watchVisibleFeedItems(loadedVideos).length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 saved" : `${n} saved`;
       if (emptyMsg) emptyMsg.hidden = n > 0;
-      setEmptyCopy("saved");
+      setEmptyCopy(watchGridEmptyKind(n, loadedVideos.length, "saved"));
       return;
     }
     if (viewMode === "read") {
@@ -7706,10 +7857,11 @@
       setEmptyCopy(n === 0 && mosaicPane !== "pinned" && filteredSearchActive() ? "filters" : mosaicKind);
       return;
     }
-    const visible = visibleFeedItems(Array.from(items.values())).length;
+    const loaded = visibleFeedItems(Array.from(items.values()));
+    const visible = watchVisibleFeedItems(loaded).length;
     if (countBadge) countBadge.textContent = `${visible} video${visible === 1 ? "" : "s"}`;
     if (emptyMsg) emptyMsg.hidden = visible > 0 || !!(channelLead && !channelLead.hidden);
-    if (visible === 0 && filteredSearchActive()) setEmptyCopy("filters");
+    if (visible === 0) setEmptyCopy(watchGridEmptyKind(visible, loaded.length, "live"));
   }
 
   let featured, featuredKey = "", featuredDirty = true;
@@ -7717,7 +7869,7 @@
   // Picks the Most Popular (highest views, then likes; falls back to the first
   // video) and Most Recent (newest timestamp, different from Most Popular).
   function pickFeatured() {
-    const all = visibleFeedItems(Array.from(items.values()));
+    const all = watchVisibleFeedItems(Array.from(items.values()));
     if (all.length < 2) return null;
     const score = (it) => (it.views || 0) > 0 ? it.views : (it.likes || 0);
     let popular = all[0];
@@ -7770,10 +7922,11 @@
     grid.hidden = false;
     if (xFolderView) { renderXFolderGrid(); maybeAutoTranslate(); return; }
     if (savedFilter) { renderSavedView(); maybeAutoTranslate(); return; }
-    setEmptyCopy(filteredSearchActive() && visibleFeedItems(Array.from(items.values())).length === 0 ? "filters" : "live");
-    const visible = visibleFeedItems(Array.from(items.values()));
+    const loaded = visibleFeedItems(Array.from(items.values()));
+    const visible = watchVisibleFeedItems(loaded);
+    setEmptyCopy(watchGridEmptyKind(visible.length, loaded.length, "live"));
     const visibleIds = new Set(visible.map((item) => item.id));
-    if (liveTimeFilterOn()) {
+    if (liveTimeFilterOn() || watchLengthFilterOn(watchLengthFilter)) {
       for (const card of Array.from(grid.querySelectorAll(".xvt-card"))) {
         if (!visibleIds.has(card.dataset.xvtId)) card.remove();
       }
@@ -8891,6 +9044,7 @@
     }
     syncReadDetailNav();
     if (featured && posts) featured.hidden = true;
+    syncWatchLengthFilterBar();
     const topics = overlay.querySelector(".xvt-topics");
     if (topics) topics.hidden = false;
     const pinned = overlay.querySelector(".xvt-pinned-bar");
@@ -9703,6 +9857,68 @@
 
   function visibleFeedItems(list) {
     return filterItemsByTime(list, searchFilters.time);
+  }
+
+  function watchVisibleFeedItems(list) {
+    return filterItemsByWatchLength(visibleFeedItems(list), watchLengthFilter);
+  }
+
+  function watchGridEmptyKind(visibleCount, loadedCount, fallback) {
+    if (visibleCount > 0) return fallback;
+    if (watchLengthFilterOn(watchLengthFilter) && loadedCount > 0) return "length";
+    if (fallback === "live" && filteredSearchActive()) return "filters";
+    return fallback;
+  }
+
+  function buildWatchLengthFilterBar() {
+    lengthFilterPills = WATCH_LENGTH_FILTERS.map((value) => {
+      const btn = el("button", {
+        class: "xvt-length-pill" + (value === "all" ? " xvt-on" : ""),
+        type: "button",
+        text: watchLengthFilterLabel(value),
+        "data-xvt-length": value,
+        "aria-pressed": value === "all" ? "true" : "false"
+      });
+      btn.addEventListener("click", () => setWatchLengthFilter(value));
+      return btn;
+    });
+    return el("div", {
+      class: "xvt-length-bar",
+      id: "xvt-length-filter",
+      role: "group",
+      "aria-label": "Video length"
+    }, [
+      el("div", { class: "xvt-length-pills" }, lengthFilterPills)
+    ]);
+  }
+
+  function syncWatchLengthFilterBar() {
+    const show = watchLengthFilterVisible(viewMode, libraryOpen);
+    if (lengthFilterBar) lengthFilterBar.hidden = !show;
+    const current = normalizeWatchLengthFilter(watchLengthFilter);
+    for (const btn of lengthFilterPills) {
+      const on = btn.getAttribute("data-xvt-length") === current;
+      btn.classList.toggle("xvt-on", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+  }
+
+  function setWatchLengthFilter(next) {
+    watchLengthFilter = normalizeWatchLengthFilter(next);
+    syncWatchLengthFilterBar();
+    featuredDirty = true;
+    if (featured) featuredKey = "";
+    savedSig = "";
+    if (grid) {
+      grid.replaceChildren();
+      renderedIds = new Set();
+    }
+    if (viewMode === "watch") {
+      if (xFolderView) renderXFolderGrid();
+      else if (savedFilter) renderSavedView();
+      else renderGrid();
+    }
+    updateCount();
   }
 
   function liveTimeFilterOn() {
@@ -12345,6 +12561,10 @@
       const copy = searchFiltersEmptyCopy(viewMode, searchFilters);
       title.textContent = copy.title;
       sub.textContent = copy.sub;
+    } else if (kind === "length") {
+      const copy = watchLengthEmptyCopy(watchLengthFilter);
+      title.textContent = copy.title;
+      sub.textContent = copy.sub;
     } else if (kind === "mosaic" || kind === "mosaic-pinned" || kind === "mosaic-collection") {
       const copy = mosaicEmptyCopy(kind === "mosaic-collection" ? "collection" : kind === "mosaic-pinned" ? "pinned" : "live");
       title.textContent = copy.title;
@@ -12354,6 +12574,8 @@
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
     }
     if (emptyClearFiltersBtn) emptyClearFiltersBtn.hidden = kind !== "filters";
+    if (emptyLengthResetBtn) emptyLengthResetBtn.hidden = kind !== "length";
+    if (emptyLengthMoreBtn) emptyLengthMoreBtn.hidden = kind !== "length";
   }
 
   function dismissSavedFilter() {
@@ -12391,8 +12613,9 @@
   function renderSavedView() {
     paintChannelLead();
     if (!grid || !savedFilter) return;
-    const videos = videosForFilter(library, savedFilter);
-    const sig = savedFilter + "\n" + videos.map((v) => [v.id, v.poster, v.caption, v.duration, categoryIdsForVideo(library, v.id).join(".")].join("|")).join("\n");
+    const loadedVideos = videosForFilter(library, savedFilter);
+    const videos = watchVisibleFeedItems(loadedVideos);
+    const sig = savedFilter + "\n" + watchLengthFilter + "\n" + videos.map((v) => [v.id, v.poster, v.caption, v.duration, categoryIdsForVideo(library, v.id).join(".")].join("|")).join("\n");
     updateCount();
     if (sig === savedSig && grid.childElementCount === videos.length) return;
     savedSig = sig;
@@ -12403,7 +12626,7 @@
       featured.replaceChildren();
       featuredKey = "";
     }
-    setEmptyCopy("saved");
+    setEmptyCopy(watchGridEmptyKind(videos.length, loadedVideos.length, "saved"));
     if (emptyMsg) emptyMsg.hidden = videos.length > 0;
     for (const video of videos) grid.append(buildCard(video));
     syncCardActions();
@@ -12904,9 +13127,10 @@
   function renderXFolderGrid() {
     paintChannelLead();
     if (!grid) return;
-    const sig = xFolderView + ":" + xFolderId + "\n" + xFolderVideos.map((v) => v.id).join(",");
+    const visible = watchVisibleFeedItems(xFolderVideos);
+    const sig = xFolderView + ":" + xFolderId + ":" + watchLengthFilter + "\n" + visible.map((v) => v.id).join(",");
     updateCount();
-    if (sig === savedSig && grid.childElementCount === xFolderVideos.length) return;
+    if (sig === savedSig && grid.childElementCount === visible.length) return;
     savedSig = sig;
     grid.replaceChildren();
     renderedIds = new Set();
@@ -12915,9 +13139,9 @@
       featured.replaceChildren();
       featuredKey = "";
     }
-    setEmptyCopy("bookmarks");
-    if (emptyMsg) emptyMsg.hidden = xFolderVideos.length > 0;
-    for (const video of xFolderVideos) {
+    setEmptyCopy(watchGridEmptyKind(visible.length, xFolderVideos.length, "bookmarks"));
+    if (emptyMsg) emptyMsg.hidden = visible.length > 0;
+    for (const video of visible) {
       items.set(video.id, video);
       grid.append(buildCard(video));
       renderedIds.add(video.id);
