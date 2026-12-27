@@ -20,6 +20,7 @@ const { safeExternalWindowUrl, externalWindowOptions } = require("./lib/external
 const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent, composerWindowPlan } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
+const { createPluginHost } = require("./lib/plugins");
 const { getExtensionRoot, getWindowIcon } = require("./paths");
 
 const isSmoke = process.argv.includes("--smoke");
@@ -55,6 +56,7 @@ let loggedFallback = false;
 let sessionReady = false;
 let appCoverSource = "";
 const store = { current: null };
+let pluginHost = null;
 
 function readAppCoverSource(root) {
   try {
@@ -175,6 +177,33 @@ async function start() {
       }
     }
     return true;
+  });
+
+  pluginHost = createPluginHost({
+    userData: app.getPath("userData"),
+    downloads: app.getPath("downloads"),
+    dialog,
+    shell,
+    getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : BrowserWindow.getFocusedWindow())
+  });
+  ipcMain.handle("xvt-plugins-list", () => pluginHost.listPlugins());
+  ipcMain.handle("xvt-plugins-install", () => pluginHost.installPlugin());
+  ipcMain.handle("xvt-plugins-set-enabled", (_event, id, enabled) => pluginHost.setPluginEnabled(String(id || ""), !!enabled));
+  ipcMain.handle("xvt-plugins-remove", (_event, id) => pluginHost.removePlugin(String(id || "")));
+  ipcMain.handle("xvt-plugins-open-folder", () => pluginHost.openPluginsFolder());
+  ipcMain.handle("xvt-plugins-run-action", (_event, pluginId, actionId, payload) => {
+    return pluginHost.runPluginAction(String(pluginId || ""), String(actionId || ""), payload);
+  });
+  ipcMain.handle("xvt-plugins-show-item", (_event, filePath) => {
+    const target = String(filePath || "");
+    if (!target) return false;
+    try {
+      if (!fs.existsSync(target)) return false;
+      shell.showItemInFolder(target);
+      return true;
+    } catch {
+      return false;
+    }
   });
 
   app.setAboutPanelOptions({

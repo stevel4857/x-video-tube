@@ -78,6 +78,13 @@ test("sandboxed preload exposes xvtDesktop and installs the passkey block in wor
   assert.equal(typeof window.xvtDesktop.storageSet, "function");
   assert.equal(typeof window.xvtDesktop.subscribeStorage, "function");
   assert.equal(typeof window.xvtDesktop.openExternalWindow, "function");
+  assert.equal(typeof window.xvtDesktop.listPlugins, "function");
+  assert.equal(typeof window.xvtDesktop.installPlugin, "function");
+  assert.equal(typeof window.xvtDesktop.setPluginEnabled, "function");
+  assert.equal(typeof window.xvtDesktop.removePlugin, "function");
+  assert.equal(typeof window.xvtDesktop.openPluginsFolder, "function");
+  assert.equal(typeof window.xvtDesktop.runPluginAction, "function");
+  assert.equal(typeof window.xvtDesktop.showItemInFolder, "function");
   assert.deepEqual(await window.xvtDesktop.storageGet({ xvtEnabled: true }), { xvtEnabled: true });
   await window.xvtDesktop.storageSet({ xvtEnabled: false });
   let seen = null;

@@ -29,6 +29,11 @@ for (const file of walk(desktop)) {
   const result = spawnSync(process.execPath, ["--check", file], { stdio: "inherit" });
   if (result.status !== 0) fail("Syntax check failed: " + file);
 }
+const pluginEntry = path.join(repo, "plugins", "save-video", "index.js");
+if (fs.existsSync(pluginEntry)) {
+  const pluginCheck = spawnSync(process.execPath, ["--check", pluginEntry], { stdio: "inherit" });
+  if (pluginCheck.status !== 0) fail("Syntax check failed: " + pluginEntry);
+}
 
 const testFiles = fs.readdirSync(path.join(desktop, "lib"))
   .filter((name) => name.endsWith(".test.js"))
@@ -85,5 +90,25 @@ const runtime = ["manifest.json", "background.js", "content.js", "content.css", 
 for (const rel of runtime) {
   if (!fs.existsSync(path.join(repo, rel))) fail("Missing extension file " + rel);
 }
+
+const packager = fs.readFileSync(path.join(repo, "scripts", "package-extensions.js"), "utf8");
+if (/plugins\/|save-video|yt-dlp|package-plugins/.test(packager)) {
+  fail("package-extensions.js must stay free of Desktop plugin and downloader code");
+}
+const builderFiles = (pkg.build && pkg.build.files) || [];
+const extra = (pkg.build && pkg.build.extraResources) || [];
+if (JSON.stringify(builderFiles).includes("plugins") || JSON.stringify(extra).includes("plugins")) {
+  fail("Electron builder must not bundle standalone plugins");
+}
+for (const rel of ["content.js", "content.css", "background.js", "popup.js", "popup.html", "app-cover.js"]) {
+  const text = fs.readFileSync(path.join(repo, rel), "utf8");
+  if (/yt-dlp/.test(text)) fail(rel + " must stay free of downloader helper code");
+}
+const pluginBlockStart = fs.readFileSync(path.join(repo, "content.js"), "utf8").indexOf("/* DESKTOP_PLUGINS_START */");
+const pluginBlockEnd = fs.readFileSync(path.join(repo, "content.js"), "utf8").indexOf("/* DESKTOP_PLUGINS_END */");
+if (pluginBlockStart === -1 || pluginBlockEnd < pluginBlockStart) fail("Desktop plugin UI block missing");
+const pluginUi = fs.readFileSync(path.join(repo, "content.js"), "utf8").slice(pluginBlockStart, pluginBlockEnd);
+if (/YouTube|Pinterest|TikTok|Reddit/i.test(pluginUi)) fail("Desktop plugin UI uses a trademarked name");
+if (!/desktopPluginBridge/.test(pluginUi)) fail("Desktop plugin UI must gate on the Desktop bridge");
 
 console.log("Desktop check passed.");

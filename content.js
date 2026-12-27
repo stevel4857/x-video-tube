@@ -6119,6 +6119,11 @@
   const watchFullLinkCache = new Map();
   let watchFullLinkToken = 0;
   let watchFullLinkPending = "";
+  let pluginsModal = null;
+  let pluginsOpen = false;
+  let pluginsCache = [];
+  let watchActionsEl = null;
+  let pluginActionBusy = false;
 
   function menuButton() {
     const btn = el("button", {
@@ -6226,6 +6231,7 @@
       menuAction("Help / Shortcuts", () => openHelp()),
       menuAction("Library", () => openLibrary()),
       menuAction("Creator Studio", () => openCreatorStudio()),
+      desktopPluginBridge() ? menuAction("Plugins", () => openPluginsModal()) : null,
       autoTranslateItem,
       feedback,
       website,
@@ -6906,7 +6912,8 @@
       e.stopPropagation();
       openWatchFullLink();
     });
-    const watchActions = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn, watchFullLinkBtn]);
+    watchActionsEl = el("div", { class: "xvt-watch-actions" }, [watchLikeBtn, watchSaveBtn, watchBookmarkBtn, watchRemoveBtn, watchShareBtn, watchFullLinkBtn]);
+    const watchActions = watchActionsEl;
     watchMeta = el("div", { id: "xvt-watch-meta" }, [
       watchAvatar,
       watchAuthorBox,
@@ -6970,6 +6977,7 @@
     ]);
 
     helpModal = buildHelpModal(searchInput, searchForm);
+    pluginsModal = desktopPluginBridge() ? buildPluginsModal() : null;
     appMenu = buildAppMenu();
     bookmarkToastText = el("span", { text: "" });
     bookmarkToastUndo = el("button", { class: "xvt-toast-undo", type: "button", text: "Undo" });
@@ -6983,6 +6991,7 @@
     });
     bookmarkToast = el("div", { id: "xvt-toast", role: "status", hidden: "" }, [bookmarkToastText, bookmarkToastUndo]);
     document.documentElement.append(helpModal, appMenu, sleepMenu, bookmarkToast);
+    if (pluginsModal) document.documentElement.append(pluginsModal);
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
@@ -7974,6 +7983,13 @@
       if (readArticleClickOpensDetail({ fromRepliesButton: true })) openReadDetail(post);
     });
     const footKids = detail ? [metrics, open, saveBtn, markBtn] : [metrics, repliesBtn, open, saveBtn, markBtn];
+    footKids.push(...pluginSurfaceButtons("read-card", {
+      postUrl: post.url || ("https://x.com/i/status/" + post.id),
+      title: post.title || post.text || "",
+      author: post.handle || post.name || "",
+      mediaUrl: "",
+      mode: "read"
+    }, "xvt-read-action"));
     const foot = el("footer", { class: "xvt-read-foot" }, footKids);
     article.append(foot);
     if (!detail) {
@@ -8739,7 +8755,15 @@
       }
       openMosaicPinMenu(pinBtn, pin);
     });
-    const meta = el("div", { class: "xvt-mosaic-meta" }, [name, handle, el("div", { class: "xvt-mosaic-actions" }, [open, pinBtn])]);
+    const mosaicActions = [open, pinBtn];
+    mosaicActions.push(...pluginSurfaceButtons("mosaic-card", {
+      postUrl: pin.url || "",
+      title: pin.caption || pin.name || "",
+      author: pin.handle || pin.name || "",
+      mediaUrl: pin.image || "",
+      mode: "mosaic"
+    }, "xvt-mosaic-plugin"));
+    const meta = el("div", { class: "xvt-mosaic-meta" }, [name, handle, el("div", { class: "xvt-mosaic-actions" }, mosaicActions)]);
     node.append(media, meta);
     return node;
   }
@@ -10390,7 +10414,7 @@
     closeSavedPanel();
     enabled = !!value;
     if (persist) chrome.storage.local.set({ xvtEnabled: enabled });
-    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); }
+    if (!enabled) { stopHarvest(); closeHelp(); closeCreatorStudio(); closePluginsModal(); }
     if (!enabled && mode === "theater") leaveTheaterUI();
     if (enabled) {
       mode = "grid";
@@ -14528,7 +14552,7 @@
   }
 
   function openCardMenu(anchor, item) {
-    if (!item || !removeBookmarkVisible(item.id)) return;
+    if (!item || (!removeBookmarkVisible(item.id) && !pluginActionsFor("watch-card").length)) return;
     closeSaveMenu();
     if (!cardMenu) {
       cardMenu = el("div", {
@@ -14540,15 +14564,28 @@
     }
     cardMenuAnchor = anchor;
     cardMenu.replaceChildren();
-    const remove = el("button", {
-      class: "xvt-menu-item", type: "button", role: "menuitem", text: "Remove bookmark"
-    });
-    remove.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeCardMenu();
-      removeKnownBookmark(item);
-    });
-    cardMenu.append(remove);
+    if (removeBookmarkVisible(item.id)) {
+      const remove = el("button", {
+        class: "xvt-menu-item", type: "button", role: "menuitem", text: "Remove bookmark"
+      });
+      remove.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeCardMenu();
+        removeKnownBookmark(item);
+      });
+      cardMenu.append(remove);
+    }
+    for (const action of pluginActionsFor("watch-card")) {
+      const btn = el("button", {
+        class: "xvt-menu-item", type: "button", role: "menuitem", text: action.label
+      });
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        closeCardMenu();
+        runDesktopPluginAction(action, item, btn, "watch");
+      });
+      cardMenu.append(btn);
+    }
     placeFloatingMenu(cardMenu, anchor);
   }
 
@@ -14575,9 +14612,10 @@
     });
   }
 
-  function showBookmarkToast(message, undo) {
+  function showBookmarkToast(message, undo, undoLabel) {
     if (!bookmarkToast || !bookmarkToastText || !bookmarkToastUndo) return;
     bookmarkToastText.textContent = message;
+    bookmarkToastUndo.textContent = undoLabel || "Undo";
     bookmarkToastUndo.hidden = !undo;
     bookmarkUndo = undo || null;
     bookmarkToast.hidden = false;
@@ -14852,7 +14890,7 @@
       btn.setAttribute("aria-label", view.label);
       btn.title = view.available ? view.label : "Bookmark on X isn't on this post yet";
       const more = card.querySelector(".xvt-card-more");
-      if (more) more.hidden = !removeBookmarkVisible(id);
+      if (more) more.hidden = !removeBookmarkVisible(id) && !pluginActionsFor("watch-card").length;
     }
   }
 
@@ -14920,6 +14958,7 @@
     }
     if (watchShareBtn && watchShareBtn.dataset.copied !== "1") paintWatchShareButton(false);
     scheduleWatchFullLinkLookup();
+    renderWatchPluginActions();
   }
 
   function currentWatchShareUrl() {
@@ -17534,6 +17573,305 @@
     xFolderBanner = String(prefReadStored(readUserPref(LS_XFOLDER_BANNER), stored.xvtXFolderBanner) || "");
   }
 
+  /* DESKTOP_PLUGINS_START */
+  function desktopPluginBridge() {
+    const desktop = window.xvtDesktop;
+    if (!desktop || typeof desktop.listPlugins !== "function" || typeof desktop.runPluginAction !== "function") return null;
+    return desktop;
+  }
+
+  function pluginActionsFor(surface) {
+    if (!desktopPluginBridge()) return [];
+    const out = [];
+    for (const plugin of pluginsCache) {
+      if (!plugin || plugin.enabled === false) continue;
+      for (const action of plugin.actions || []) {
+        if (action && action.surface === surface) {
+          out.push({
+            pluginId: plugin.id,
+            id: action.id,
+            label: action.label,
+            surface: action.surface,
+            busyLabel: action.busyLabel || ""
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  function pluginMediaUrlFromWatch() {
+    const article = typeof currentTheaterArticle === "function" ? currentTheaterArticle() : null;
+    const video = article && article.querySelector ? article.querySelector("video") : null;
+    const candidates = [];
+    if (video) {
+      candidates.push(video.currentSrc, video.src);
+      for (const source of video.querySelectorAll("source")) candidates.push(source.src);
+    }
+    for (const raw of candidates) {
+      const url = String(raw || "").trim();
+      if (/^https:\/\//i.test(url) && (/\.mp4(?:$|\?)/i.test(url) || /\.m3u8(?:$|\?)/i.test(url))) return url;
+    }
+    return "";
+  }
+
+  function pluginPayloadFromItem(item, modeName) {
+    const postUrl = canonicalWatchPostUrl({
+      url: item && item.url,
+      handle: item && item.handle,
+      id: item && item.id,
+      fallbackUrl: typeof currentPostUrl === "function" ? currentPostUrl() : ""
+    });
+    return {
+      postUrl,
+      title: String((item && (item.caption || item.title || item.text)) || ""),
+      author: String((item && (item.handle || item.name)) || ""),
+      mediaUrl: modeName === "watch" ? pluginMediaUrlFromWatch() : String((item && item.mediaUrl) || ""),
+      mode: modeName || "watch"
+    };
+  }
+
+  function pluginTweetFromDetail(body, focalId) {
+    const focal = String(focalId || "").trim();
+    if (!/^\d{1,30}$/.test(focal) || !body || typeof body !== "object") return null;
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && typeof unwrapTweet === "function" ? unwrapTweet(packed.result) : null;
+      if (tweet && String(tweet.rest_id || tweet.id_str || "") === focal) return tweet;
+      if (String(node.rest_id || node.id_str || "") === focal && (node.legacy || node.extended_entities)) return node;
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return null;
+  }
+
+  function pluginDirectMp4(url) {
+    const text = String(url || "").trim();
+    return /^https:\/\//i.test(text) && /\.mp4(?:$|\?)/i.test(text) ? text : "";
+  }
+
+  async function resolveWatchPluginMediaUrl(item, currentUrl) {
+    const fromPlayer = pluginDirectMp4(currentUrl) || pluginDirectMp4(pluginMediaUrlFromWatch());
+    if (fromPlayer) return fromPlayer;
+    const id = String((item && item.id) || (typeof theaterId !== "undefined" ? theaterId : "") || "").trim();
+    if (!/^\d{1,30}$/.test(id) || typeof gqlTimeline !== "function" || typeof statsCommentTweetDetailPlan !== "function") {
+      return String(currentUrl || pluginMediaUrlFromWatch() || "");
+    }
+    const plan = statsCommentTweetDetailPlan(id);
+    let detail = null;
+    try { detail = plan ? await gqlTimeline("TweetDetail", plan) : null; } catch { detail = null; }
+    if (detail && detail.body && typeof studioDownloadSource === "function") {
+      const tweet = pluginTweetFromDetail(detail.body, id);
+      const source = tweet ? studioDownloadSource(tweet) : null;
+      const mp4 = pluginDirectMp4(source && source.url);
+      if (mp4) return mp4;
+    }
+    return String(currentUrl || pluginMediaUrlFromWatch() || "");
+  }
+
+  async function pluginPayloadAtClick(item, modeName) {
+    if (item && item.postUrl && item.mode && item.mode !== "watch") {
+      return {
+        postUrl: String(item.postUrl || ""),
+        title: String(item.title || ""),
+        author: String(item.author || ""),
+        mediaUrl: String(item.mediaUrl || ""),
+        mode: String(item.mode || modeName || "")
+      };
+    }
+    const liveItem = modeName === "watch" && typeof currentWatchItem === "function"
+      ? (currentWatchItem() || item)
+      : item;
+    const payload = pluginPayloadFromItem(liveItem, modeName);
+    if (modeName === "watch") payload.mediaUrl = await resolveWatchPluginMediaUrl(liveItem, payload.mediaUrl);
+    return payload;
+  }
+
+  function pluginSurfaceButtons(surface, payload, className) {
+    return pluginActionsFor(surface).map((action) => {
+      const btn = el("button", {
+        class: className + " xvt-plugin-action",
+        type: "button",
+        text: action.label,
+        title: action.label,
+        "aria-label": action.label
+      });
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        runDesktopPluginAction(action, payload, btn, payload && payload.mode);
+      });
+      return btn;
+    });
+  }
+
+  function renderWatchPluginActions() {
+    if (!watchActionsEl || !desktopPluginBridge()) return;
+    for (const node of [...watchActionsEl.querySelectorAll(".xvt-plugin-action")]) node.remove();
+    for (const action of pluginActionsFor("watch-player")) {
+      const btn = el("button", {
+        class: "xvt-watch-action xvt-plugin-action",
+        type: "button",
+        title: action.label,
+        "aria-label": action.label
+      }, [el("span", { class: "xvt-watch-action-label", text: action.label })]);
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        runDesktopPluginAction(action, typeof currentWatchItem === "function" ? currentWatchItem() : null, btn, "watch");
+      });
+      watchActionsEl.append(btn);
+    }
+  }
+
+  async function runDesktopPluginAction(action, itemOrPayload, button, modeName) {
+    const bridge = desktopPluginBridge();
+    if (!bridge || !action || pluginActionBusy) return;
+    pluginActionBusy = true;
+    const label = button && button.querySelector ? button.querySelector(".xvt-watch-action-label") : null;
+    const previous = label ? label.textContent : (button ? button.textContent : "");
+    const busy = String((action && action.busyLabel) || "Running…");
+    if (button) button.disabled = true;
+    if (label) label.textContent = busy;
+    else if (button) button.textContent = busy;
+    try {
+      const mode = modeName || (itemOrPayload && itemOrPayload.mode) || "watch";
+      const payload = await pluginPayloadAtClick(itemOrPayload, mode);
+      const result = await bridge.runPluginAction(action.pluginId, action.id, payload || {});
+      const message = (result && result.message) || (result && result.ok ? "Done." : "The plugin could not finish.");
+      if (result && result.ok && result.filePath && typeof bridge.showItemInFolder === "function") {
+        showBookmarkToast(message, () => bridge.showItemInFolder(result.filePath), "Open folder");
+      } else {
+        showBookmarkToast(message);
+      }
+    } catch (err) {
+      showBookmarkToast((err && err.message) || "The plugin could not finish.");
+    } finally {
+      pluginActionBusy = false;
+      if (button) button.disabled = false;
+      if (label) label.textContent = previous;
+      else if (button && previous) button.textContent = previous;
+    }
+  }
+
+  function buildPluginsModal() {
+    const closeBtn = el("button", { class: "xvt-help-close", type: "button", text: "×", title: "Close plugins", "aria-label": "Close plugins" });
+    closeBtn.addEventListener("click", () => closePluginsModal());
+    const installBtn = el("button", { class: "xvt-btn xvt-btn-primary xvt-plugins-install", type: "button", text: "Install Plugin…" });
+    installBtn.addEventListener("click", () => installDesktopPlugin());
+    const folderBtn = el("button", { class: "xvt-btn xvt-plugins-folder", type: "button", text: "Open Folder" });
+    folderBtn.addEventListener("click", () => openDesktopPluginsFolder());
+    const list = el("div", { class: "xvt-plugins-list", id: "xvt-plugins-list" });
+    const empty = el("p", { class: "xvt-plugins-empty", text: "No plugins installed yet. Install a local plugin folder or a .zip archive. Plugins stay on this computer and run only in MorphX Desktop." });
+    const dialog = el("div", { class: "xvt-help-dialog xvt-plugins-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Plugins" }, [
+      el("div", { class: "xvt-help-head" }, [el("span", { class: "xvt-help-title", text: "Plugins" }), closeBtn]),
+      el("div", { class: "xvt-plugins-toolbar" }, [installBtn, folderBtn]),
+      el("div", { class: "xvt-help-body xvt-plugins-body" }, [empty, list])
+    ]);
+    dialog.addEventListener("click", (e) => e.stopPropagation());
+    const modal = el("div", { id: "xvt-plugins-modal", hidden: "" }, [dialog]);
+    modal.addEventListener("click", () => closePluginsModal());
+    return modal;
+  }
+
+  function renderPluginsModal() {
+    if (!pluginsModal) return;
+    const list = pluginsModal.querySelector("#xvt-plugins-list");
+    const empty = pluginsModal.querySelector(".xvt-plugins-empty");
+    if (!list || !empty) return;
+    list.replaceChildren();
+    empty.hidden = pluginsCache.length > 0;
+    for (const plugin of pluginsCache) {
+      const toggle = el("button", {
+        class: "xvt-btn xvt-plugins-toggle" + (plugin.enabled ? " xvt-on" : ""),
+        type: "button",
+        text: plugin.enabled ? "On" : "Off",
+        "aria-pressed": plugin.enabled ? "true" : "false"
+      });
+      toggle.addEventListener("click", () => setDesktopPluginEnabled(plugin.id, !plugin.enabled));
+      const remove = el("button", { class: "xvt-btn xvt-plugins-remove", type: "button", text: "Remove" });
+      remove.addEventListener("click", () => removeDesktopPlugin(plugin.id));
+      list.append(el("article", { class: "xvt-plugins-item" }, [
+        el("div", { class: "xvt-plugins-copy" }, [
+          el("div", { class: "xvt-plugins-name", text: plugin.name + "  " + plugin.version }),
+          el("div", { class: "xvt-plugins-desc", text: plugin.description || "" })
+        ]),
+        el("div", { class: "xvt-plugins-item-actions" }, [toggle, remove])
+      ]));
+    }
+  }
+
+  async function loadDesktopPlugins() {
+    const bridge = desktopPluginBridge();
+    if (!bridge) {
+      pluginsCache = [];
+      return;
+    }
+    try {
+      const list = await bridge.listPlugins();
+      pluginsCache = Array.isArray(list) ? list : [];
+    } catch {
+      pluginsCache = [];
+    }
+    renderPluginsModal();
+    renderWatchPluginActions();
+    if (typeof refreshSaveAffordances === "function") refreshSaveAffordances();
+  }
+
+  async function openPluginsModal() {
+    if (!desktopPluginBridge() || !pluginsModal) return;
+    closeAppMenu();
+    pluginsOpen = true;
+    pluginsModal.hidden = false;
+    await loadDesktopPlugins();
+  }
+
+  function closePluginsModal() {
+    pluginsOpen = false;
+    if (pluginsModal) pluginsModal.hidden = true;
+  }
+
+  async function installDesktopPlugin() {
+    const bridge = desktopPluginBridge();
+    if (!bridge || typeof bridge.installPlugin !== "function") return;
+    const result = await bridge.installPlugin();
+    if (result && result.error) showBookmarkToast(result.error);
+    await loadDesktopPlugins();
+  }
+
+  async function openDesktopPluginsFolder() {
+    const bridge = desktopPluginBridge();
+    if (!bridge || typeof bridge.openPluginsFolder !== "function") return;
+    await bridge.openPluginsFolder();
+  }
+
+  async function setDesktopPluginEnabled(id, enabled) {
+    const bridge = desktopPluginBridge();
+    if (!bridge) return;
+    await bridge.setPluginEnabled(id, enabled);
+    await loadDesktopPlugins();
+  }
+
+  async function removeDesktopPlugin(id) {
+    const bridge = desktopPluginBridge();
+    if (!bridge) return;
+    await bridge.removePlugin(id);
+    await loadDesktopPlugins();
+  }
+  /* DESKTOP_PLUGINS_END */
+
   // ---------------------------------------------------------------- init
   function init() {
     let bootedWatch = false;
@@ -17543,6 +17881,7 @@
     } catch { /* ignore */ }
     hydrateLocalPrefs();
     buildUI();
+    loadDesktopPlugins();
     restoreViewMode();
     restoreChromeMenus();
     updateAutoplayBtn();
@@ -17777,6 +18116,12 @@
         e.preventDefault();
         e.stopPropagation();
         closeFolderPicker();
+        return;
+      }
+      if (e.key === "Escape" && pluginsOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closePluginsModal();
         return;
       }
       if (e.key === "Escape" && helpOpen) {
