@@ -410,6 +410,19 @@ async function runSmoke(win) {
   assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
   assert(shell.cards >= 1, "video card");
   assert(shell.liveBadge, "live broadcast card badge");
+  const lengthBar = await wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    const buttons = bar ? [...bar.querySelectorAll(".xvt-watch-length-btn")].map((n) => n.textContent) : [];
+    const active = bar ? (bar.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent : "";
+    return {
+      visible: !!(bar && !bar.hidden && bar.getClientRects().length),
+      buttons,
+      active
+    };
+  })()`);
+  assert(lengthBar.visible, "Watch length filter is visible");
+  assert(lengthBar.buttons.join("|") === "All|Short <2m|Long 5m+|Full 20m+", "Watch length filter labels");
+  assert(lengthBar.active === "All", "Watch length filter starts on All");
   assert(shell.help && shell.comments && shell.theater && shell.upNext, "help, comments, watch stage, up next");
 
   const menusStart = await wc.executeJavaScript(`(() => {
@@ -586,6 +599,10 @@ async function runSmoke(win) {
 
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Read") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    return !!(bar && (bar.hidden || bar.getClientRects().length === 0));
+  })()`), 4000, "length filter hidden in Read");
+  await waitFor(() => wc.executeJavaScript(`(() => {
     const body = [...document.querySelectorAll(".xvt-read-article .xvt-read-body")].map((n) => n.textContent).join("\\n");
     const link = [...document.querySelectorAll(".xvt-read-article .xvt-read-body a.xvt-text-link")].find((n) => (n.getAttribute("href") || "").indexOf("usemorphx.com") !== -1);
     return body.includes("https://usemorphx.com") && !body.includes("https://\\n") && body.includes("reader + in-app replies") && body.includes("• Watch: clean video stage") && body.includes("Built for people who actually live on X.") && link && link.getAttribute("href") === "https://usemorphx.com" && link.textContent === "https://usemorphx.com";
@@ -601,6 +618,22 @@ async function runSmoke(win) {
   await waitFor(() => wc.executeJavaScript(`!document.querySelector(".xvt-read-detail-post")`), 4000, "back to read list");
   await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-mode-btn")].find((n) => n.textContent === "Watch") || { click() {} }).click()`);
   await waitFor(() => wc.executeJavaScript(`document.querySelectorAll(".xvt-card").length >= 1`), 4000, "watch mode after read");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-length");
+    return !!(bar && !bar.hidden && bar.getClientRects().length);
+  })()`), 4000, "length filter returns in Watch");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-watch-length-btn")].find((n) => n.textContent === "Short <2m") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const active = (document.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent;
+    const durations = [...document.querySelectorAll(".xvt-card .xvt-duration")].filter((n) => !n.hidden).map((n) => n.textContent.trim());
+    return active === "Short <2m" && durations.length >= 1 && durations.every((text) => {
+      const parts = text.split(":").map(Number);
+      const seconds = parts.length === 3 ? parts[0] * 3600 + parts[1] * 60 + parts[2] : parts[0] * 60 + parts[1];
+      return Number.isFinite(seconds) && seconds < 120;
+    });
+  })()`), 4000, "short length filter keeps clips under 2 minutes");
+  await wc.executeJavaScript(`([...document.querySelectorAll(".xvt-watch-length-btn")].find((n) => n.textContent === "All") || { click() {} }).click()`);
+  await waitFor(() => wc.executeJavaScript(`(document.querySelector(".xvt-watch-length-btn.xvt-on") || {}).textContent === "All"`), 4000, "length filter reset to All");
 
   await delay(700);
   await keyAltV(wc);
