@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan };"
   )();
 }
 
@@ -480,6 +480,144 @@ test("Read mode feed text uses the app sans-serif stack", () => {
   assert.doesNotMatch(readCss, /,\s*serif\b/);
   assert.doesNotMatch(mobile, /Georgia|Iowan Old Style|Palatino/);
   assert.doesNotMatch(mobile, /,\s*serif\b/);
+});
+
+test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
+  const liked = api.toggleReadLikeState({ hasLike: true, count: 12 });
+  assert.equal(liked.liked, true);
+  assert.equal(liked.pressed, true);
+  assert.equal(liked.label, "Liked · 13");
+  assert.equal(liked.ariaLabel, "Unlike");
+  const unliked = api.toggleReadLikeState({ hasUnlike: true, count: 13 });
+  assert.equal(unliked.liked, false);
+  assert.equal(unliked.label, "Like · 12");
+  assert.equal(api.readLikeButtonView(true, true, 0).label, "Liked");
+  assert.equal(api.readLikeControlPlan({ graphql: true, liked: false }).action, "graphql");
+
+  const reposted = api.toggleReadRepostState({ hasRetweet: true, count: 1 });
+  assert.equal(reposted.reposted, true);
+  assert.equal(reposted.label, "Reposted · 2");
+  assert.equal(reposted.ariaLabel, "Undo repost");
+  const unreposted = api.toggleReadRepostState({ hasUnretweet: true, count: 2 });
+  assert.equal(unreposted.reposted, false);
+  assert.equal(unreposted.label, "Repost · 1");
+  assert.equal(api.readRepostControlPlan({ hasUnretweet: true }).testid, "unretweet");
+
+  assert.deepEqual(api.readLikeMutationPlan("111", false), {
+    operation: "FavoriteTweet", method: "POST", variables: { tweet_id: "111" }, resultFields: ["favorite_tweet"]
+  });
+  assert.equal(api.readLikeMutationPlan("111", true).operation, "UnfavoriteTweet");
+  assert.equal(api.readRepostMutationPlan("111", false).operation, "CreateRetweet");
+  assert.equal(api.readRepostMutationPlan("111", true).variables.source_tweet_id, "111");
+  assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { data: { favorite_tweet: "Done" } } }, ["favorite_tweet"]).ok, true);
+  assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { errors: [{ message: "no" }] } }, ["favorite_tweet"]).ok, false);
+  assert.equal(api.readSignedOutMessage("like"), "Sign in to X to like this post.");
+  assert.match(content, /FavoriteTweet: \["lI07N6Otwv1PhnEgXILM7A"\]/);
+  assert.match(content, /CreateRetweet: \["mbRO74GrOvSfRcJnlMapnQ"\]/);
+  assert.match(content, /function toggleReadLike\(/);
+  assert.match(content, /function toggleReadRepost\(/);
+  assert.match(content, /clickNativeReadLike/);
+  assert.match(content, /CreateTweet/);
+});
+
+test("Read Like and Repost mutations succeed and fail through the session transport", async () => {
+  const calls = [];
+  const liked = await api.runReadActionMutation(api.readLikeMutationPlan("111", false), async (request) => {
+    calls.push(request);
+    return { httpStatus: 200, body: { data: { favorite_tweet: "Done" } } };
+  });
+  assert.equal(liked.ok, true);
+  assert.equal(calls[0].operation, "FavoriteTweet");
+  const failed = await api.runReadActionMutation(api.readRepostMutationPlan("111", false), async () => {
+    return { httpStatus: 403, body: null };
+  });
+  assert.equal(failed.ok, false);
+  const replyPlan = api.readReplyMutationPlan("111", "Nice post");
+  assert.equal(replyPlan.operation, "CreateTweet");
+  assert.equal(replyPlan.variables.reply.in_reply_to_tweet_id, "111");
+  assert.equal(replyPlan.variables.tweet_text, "Nice post");
+});
+
+test("Read Reply composer validates text, posting, and signed-out state", () => {
+  assert.equal(api.readReplyComposerPlan({ text: "   " }).reason, "empty");
+  assert.equal(api.readReplyComposerPlan({ text: "Hello" }).ok, true);
+  assert.equal(api.readReplyComposerPlan({ text: "Hello", posting: true }).reason, "busy");
+  assert.equal(api.readReplyComposerPlan({ text: "Hello", signedIn: false }).reason, "signed-out");
+  assert.equal(api.readReplyComposerPlan({ text: "Hello", signedIn: false }).message, "Sign in to X to reply.");
+  assert.match(content, /function buildReadReplyComposer\(/);
+  assert.match(content, /function submitReadReply\(/);
+  assert.match(content, /Write a reply/);
+  assert.match(content, /Reply posted/);
+  assert.match(content, /xvt-read-reply-box/);
+  assert.match(css, /\.xvt-read-reply-box/);
+  assert.match(css, /\.xvt-read-reply-input/);
+  assert.match(mobile, /\.xvt-read-reply-send/);
+});
+
+test("Read replies on Home or other feeds never use the standalone composer", async () => {
+  assert.equal(api.readStatusPathMatchesPost("/home", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/search?q=morphx", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/222", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/1110", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/111", "111"), true);
+  assert.equal(api.readStatusPathMatchesPost("/i/status/111/photo/1", "111"), true);
+
+  const home = api.readReplySubmitPlan({ text: "Nice post", signedIn: true, postId: "111", pathname: "/home" });
+  assert.equal(home.ok, true);
+  assert.equal(home.primary, "graphql");
+  assert.equal(home.allowDomFallback, false);
+  assert.equal(home.mutation.operation, "CreateTweet");
+  assert.equal(home.mutation.variables.reply.in_reply_to_tweet_id, "111");
+  assert.equal(home.mutation.variables.tweet_text, "Nice post");
+
+  const search = api.readReplySubmitPlan({ text: "From search", signedIn: true, postId: "111", pathname: "/search" });
+  assert.equal(search.allowDomFallback, false);
+  assert.equal(search.mutation.variables.reply.in_reply_to_tweet_id, "111");
+
+  const status = api.readReplySubmitPlan({ text: "On status", signedIn: true, postId: "111", pathname: "/ada/status/111" });
+  assert.equal(status.primary, "graphql");
+  assert.equal(status.allowDomFallback, true);
+  assert.equal(status.mutation.variables.reply.in_reply_to_tweet_id, "111");
+
+  const calls = [];
+  const posted = await api.runReadActionMutation(home.mutation, async (request) => {
+    calls.push(request);
+    return { httpStatus: 200, body: { data: { create_tweet: { tweet_results: { result: { rest_id: "999" } } } } } };
+  });
+  assert.equal(posted.ok, true);
+  assert.equal(calls[0].operation, "CreateTweet");
+  assert.equal(calls[0].variables.reply.in_reply_to_tweet_id, "111");
+
+  const submitUi = content.slice(content.indexOf("async function submitReadReply"), content.indexOf("function syncReadActions"));
+  const composerUi = content.slice(content.indexOf("async function postReadReplyViaComposer"), content.indexOf("function appendLocalReadReply"));
+  assert.match(submitUi, /runReadGraphqlAction\(submit\.mutation/);
+  assert.match(submitUi, /if \(!ok && submit\.allowDomFallback\)/);
+  assert.ok(submitUi.indexOf("runReadGraphqlAction") < submitUi.indexOf("postReadReplyViaComposer"));
+  assert.match(composerUi, /readStatusPathMatchesPost\(location\.pathname/);
+  assert.doesNotMatch(submitUi, /ok = await postReadReplyViaComposer\(plan\.text\);/);
+});
+
+test("Read Like, Repost, and Reply clicks do not open detail by accident", () => {
+  assert.deepEqual(api.readCardActionClickPlan("like"), { openDetail: false, focusComposer: false, stopCardOpen: true });
+  assert.deepEqual(api.readCardActionClickPlan("repost"), { openDetail: false, focusComposer: false, stopCardOpen: true });
+  assert.deepEqual(api.readCardActionClickPlan("reply"), { openDetail: true, focusComposer: true, stopCardOpen: true });
+  assert.equal(api.readArticleClickOpensDetail({ interactive: true }), false);
+  const articleUi = content.slice(content.indexOf("function buildReadArticle"), content.indexOf("function renderReadList"));
+  assert.match(articleUi, /xvt-read-like/);
+  assert.match(articleUi, /xvt-read-repost/);
+  assert.match(articleUi, /xvt-read-reply-btn/);
+  assert.match(articleUi, /toggleReadLike\(post, likeBtn\)/);
+  assert.match(articleUi, /toggleReadRepost\(post, repostBtn\)/);
+  assert.match(articleUi, /openReadDetail\(post, \{ focusReply: plan\.focusComposer \}\)/);
+  assert.match(articleUi, /stopPropagation\(\)/);
+  assert.match(articleUi, /pluginSurfaceButtons\("read-card"/);
+  assert.match(content, /readDetail\.append\(buildReadReplyComposer\(\)\)/);
+  assert.match(content, /readReplyFocusPending/);
+  assert.match(content, /focusReadReplyComposer\(\)/);
+  assert.match(css, /\.xvt-read-like\.xvt-liked/);
+  assert.match(css, /\.xvt-read-repost\.xvt-reposted/);
+  assert.match(mobile, /\.xvt-read-like/);
 });
 
 test("mode names and Read UI strings stay Watch, Read, and Mosaic", () => {

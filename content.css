@@ -2783,6 +2783,63 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 .xvt-read-open:hover,
 .xvt-read-action:hover { color: var(--xvt-text); }
 .xvt-read-action.xvt-on { color: #f1f1f1; }
+.xvt-read-action,
+.xvt-read-open {
+  white-space: nowrap;
+  max-width: 100%;
+}
+.xvt-read-like.xvt-on,
+.xvt-read-like.xvt-liked { color: #f91880; }
+.xvt-read-repost.xvt-on,
+.xvt-read-repost.xvt-reposted { color: #00ba7c; }
+.xvt-read-like:disabled,
+.xvt-read-repost:disabled,
+.xvt-read-reply-send:disabled { opacity: 0.65; cursor: default; }
+.xvt-read-reply-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 18px;
+  padding: 12px;
+  background: var(--xvt-surface);
+  border: 1px solid var(--xvt-border);
+  border-radius: 12px;
+  min-width: 0;
+}
+.xvt-read-reply-input {
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  box-sizing: border-box;
+  border: 1px solid var(--xvt-border);
+  border-radius: 10px;
+  background: var(--xvt-bg);
+  color: var(--xvt-text);
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  padding: 10px 12px;
+}
+.xvt-read-reply-input:focus {
+  outline: 2px solid #8ab4f8;
+  outline-offset: 1px;
+}
+.xvt-read-reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.xvt-read-reply-send {
+  min-height: 36px;
+}
+.xvt-read-reply-status {
+  color: var(--xvt-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.xvt-read-reply-status.xvt-warn { color: #ff8a80; }
+.xvt-read-reply-status[hidden] { display: none !important; }
 
 /* ---------- Mosaic mode: masonry image wall ---------- */
 .xvt-mosaic-bar {
@@ -3032,6 +3089,9 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-view-read .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
   .xvt-read-nav { padding-left: 12px; padding-right: 12px; }
   .xvt-read-pager { width: 100%; margin-left: 0; justify-content: space-between; }
+  .xvt-read-foot { gap: 10px 12px; }
+  .xvt-read-reply-box { padding: 10px; }
+  .xvt-read-reply-send { min-height: 44px; }
 }
 @media (max-height: 520px) and (orientation: landscape) {
   .xvt-topbar { padding-top: 4px; padding-bottom: 4px; min-height: 0; }
