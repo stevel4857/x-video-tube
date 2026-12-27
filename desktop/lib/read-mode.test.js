@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan };"
   )();
 }
 
@@ -552,6 +552,50 @@ test("Read Reply composer validates text, posting, and signed-out state", () => 
   assert.match(css, /\.xvt-read-reply-box/);
   assert.match(css, /\.xvt-read-reply-input/);
   assert.match(mobile, /\.xvt-read-reply-send/);
+});
+
+test("Read replies on Home or other feeds never use the standalone composer", async () => {
+  assert.equal(api.readStatusPathMatchesPost("/home", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/search?q=morphx", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/222", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/1110", "111"), false);
+  assert.equal(api.readStatusPathMatchesPost("/ada/status/111", "111"), true);
+  assert.equal(api.readStatusPathMatchesPost("/i/status/111/photo/1", "111"), true);
+
+  const home = api.readReplySubmitPlan({ text: "Nice post", signedIn: true, postId: "111", pathname: "/home" });
+  assert.equal(home.ok, true);
+  assert.equal(home.primary, "graphql");
+  assert.equal(home.allowDomFallback, false);
+  assert.equal(home.mutation.operation, "CreateTweet");
+  assert.equal(home.mutation.variables.reply.in_reply_to_tweet_id, "111");
+  assert.equal(home.mutation.variables.tweet_text, "Nice post");
+
+  const search = api.readReplySubmitPlan({ text: "From search", signedIn: true, postId: "111", pathname: "/search" });
+  assert.equal(search.allowDomFallback, false);
+  assert.equal(search.mutation.variables.reply.in_reply_to_tweet_id, "111");
+
+  const status = api.readReplySubmitPlan({ text: "On status", signedIn: true, postId: "111", pathname: "/ada/status/111" });
+  assert.equal(status.primary, "graphql");
+  assert.equal(status.allowDomFallback, true);
+  assert.equal(status.mutation.variables.reply.in_reply_to_tweet_id, "111");
+
+  const calls = [];
+  const posted = await api.runReadActionMutation(home.mutation, async (request) => {
+    calls.push(request);
+    return { httpStatus: 200, body: { data: { create_tweet: { tweet_results: { result: { rest_id: "999" } } } } } };
+  });
+  assert.equal(posted.ok, true);
+  assert.equal(calls[0].operation, "CreateTweet");
+  assert.equal(calls[0].variables.reply.in_reply_to_tweet_id, "111");
+
+  const submitUi = content.slice(content.indexOf("async function submitReadReply"), content.indexOf("function syncReadActions"));
+  const composerUi = content.slice(content.indexOf("async function postReadReplyViaComposer"), content.indexOf("function appendLocalReadReply"));
+  assert.match(submitUi, /runReadGraphqlAction\(submit\.mutation/);
+  assert.match(submitUi, /if \(!ok && submit\.allowDomFallback\)/);
+  assert.ok(submitUi.indexOf("runReadGraphqlAction") < submitUi.indexOf("postReadReplyViaComposer"));
+  assert.match(composerUi, /readStatusPathMatchesPost\(location\.pathname/);
+  assert.doesNotMatch(submitUi, /ok = await postReadReplyViaComposer\(plan\.text\);/);
 });
 
 test("Read Like, Repost, and Reply clicks do not open detail by accident", () => {

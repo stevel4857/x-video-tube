@@ -3900,6 +3900,32 @@
     if (action === "reply") return "Sign in to X to reply.";
     return "Sign in to X to like this post.";
   }
+
+  function readStatusPathMatchesPost(pathname, postId) {
+    const id = String(postId || "").trim();
+    if (!/^\d{1,30}$/.test(id)) return false;
+    let path = String(pathname || "");
+    try { path = decodeURIComponent(path); } catch { /* keep raw path */ }
+    path = path.split("?")[0].split("#")[0];
+    return new RegExp("(?:^|/)status/" + id + "(?:/|$)").test(path);
+  }
+
+  function readReplySubmitPlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const composer = readReplyComposerPlan(next);
+    const postId = String(next.postId || "").trim();
+    const mutation = composer.ok ? readReplyMutationPlan(postId, composer.text) : null;
+    return {
+      ok: composer.ok,
+      reason: composer.reason,
+      message: composer.message,
+      text: composer.text,
+      postId: postId,
+      primary: composer.ok ? "graphql" : "none",
+      mutation: mutation,
+      allowDomFallback: !!(composer.ok && readStatusPathMatchesPost(next.pathname, postId))
+    };
+  }
   /* READ_MODE_END */
 
   function watchCommentsCaptionText(text) {
@@ -9315,7 +9341,8 @@
     return wrap;
   }
 
-  async function postReadReplyViaComposer(text) {
+  async function postReadReplyViaComposer(text, postId) {
+    if (!readStatusPathMatchesPost(location.pathname, postId || readDetailId)) return false;
     let editor = typeof findComposer === "function" ? findComposer() : null;
     if (!editor) return false;
     try { editor.click(); editor.focus(); } catch { /* ignore */ }
@@ -9369,10 +9396,17 @@
     }
     let ok = false;
     try {
-      ok = await postReadReplyViaComposer(plan.text);
-      if (!ok) {
-        const result = await runReadGraphqlAction(readReplyMutationPlan(id, plan.text));
-        ok = !!result.ok;
+      const submit = readReplySubmitPlan({
+        text: plan.text,
+        posting: false,
+        signedIn: true,
+        postId: id,
+        pathname: location.pathname
+      });
+      const result = await runReadGraphqlAction(submit.mutation || readReplyMutationPlan(id, plan.text));
+      ok = !!result.ok;
+      if (!ok && submit.allowDomFallback) {
+        ok = await postReadReplyViaComposer(plan.text, id);
       }
     } catch {
       ok = false;
