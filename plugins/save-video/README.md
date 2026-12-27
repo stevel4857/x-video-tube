@@ -11,4 +11,4 @@ Desktop-only MorphX plugin. It is **not** pre-installed and is **not** bundled i
 
 The first save goes to `Downloads/MorphX Videos`. The folder is remembered in the plugin settings.
 
-Direct `.mp4` links download with Node. HLS streams, or posts that only have a page URL, need `yt-dlp` on your PATH or in `plugins/save-video/bin/`.
+MorphX looks up the current post and passes the best direct `.mp4` when X provides one, so Save Video works without extra tools. HLS streams, or posts with no direct MP4, need `yt-dlp` on your PATH or in `plugins/save-video/bin/`.

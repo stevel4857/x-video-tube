@@ -97,9 +97,12 @@ function validateManifest(raw, pluginDir) {
     const actionId = String(action.id || "").trim();
     const label = String(action.label || "").trim();
     const surface = String(action.surface || "").trim();
+    const busyLabel = String(action.busyLabel || "").trim().slice(0, 40);
     if (!ACTION_ID_RE.test(actionId) || !label || !SURFACES.has(surface) || seen.has(actionId)) continue;
     seen.add(actionId);
-    actions.push({ id: actionId, label: label.slice(0, 40), surface });
+    const next = { id: actionId, label: label.slice(0, 40), surface };
+    if (busyLabel) next.busyLabel = busyLabel;
+    actions.push(next);
   }
   return {
     ok: true,

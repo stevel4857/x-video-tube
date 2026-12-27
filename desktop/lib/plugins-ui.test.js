@@ -22,7 +22,15 @@ test("plugin UI is gated on the Desktop bridge and lists the Plugins menu", () =
   assert.match(ui, /Open Folder/);
   assert.match(ui, /No plugins installed yet/);
   assert.match(ui, /Open folder/);
+  assert.match(ui, /studioDownloadSource/);
+  assert.match(ui, /TweetDetail/);
+  assert.match(ui, /pluginPayloadAtClick/);
+  assert.match(ui, /action\.busyLabel\) \|\| "Running…"/);
+  assert.doesNotMatch(ui, /Saving…/);
   assert.match(css, /#xvt-plugins-modal/);
+  assert.match(css, /\.xvt-plugins-name\s*\{[^}]*color:\s*#ffffff/);
+  assert.match(css, /\.xvt-plugins-desc\s*\{[^}]*color:\s*#f3f3f3/);
+  assert.equal((content.match(/if \(pluginsModal\) document\.documentElement\.append\(pluginsModal\);/g) || []).length, 1);
   assert.doesNotMatch(ui, /YouTube|Pinterest|TikTok|Reddit/i);
   assert.doesNotMatch(css.slice(css.indexOf("#xvt-plugins-modal"), css.indexOf("#xvt-plugins-modal") + 1800), /YouTube|Pinterest|TikTok|Reddit/i);
 });

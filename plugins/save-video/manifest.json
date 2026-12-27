@@ -8,6 +8,7 @@
     {
       "id": "save-current-video",
       "label": "Save Video",
+      "busyLabel": "Saving…",
       "surface": "watch-player"
     }
   ]

@@ -1357,8 +1357,8 @@ button.xvt-text-link { display: inline; }
   padding: 12px; border: 1px solid #3a3a3a; border-radius: 12px; background: #1a1a1a;
 }
 .xvt-plugins-copy { min-width: 0; flex: 1 1 auto; }
-.xvt-plugins-name { font-weight: 600; }
-.xvt-plugins-desc { color: #bbb; margin-top: 4px; line-height: 1.4; }
+.xvt-plugins-name { font-weight: 600; color: #ffffff; }
+.xvt-plugins-desc { color: #f3f3f3; margin-top: 4px; line-height: 1.45; }
 .xvt-plugins-item-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
 .xvt-plugins-toggle.xvt-on { background: #f1f1f1; color: #0f0f0f; }
 .xvt-plugin-action.xvt-watch-action .xvt-watch-action-label { display: inline; }

@@ -28,6 +28,6 @@ The Save Video plugin is separate and is not pre-installed:
 cd desktop && npm run package-plugins
 ```
 
-That writes `desktop/dist-plugins/morphx-plugin-save-video-1.0.0.zip`. Install the zip or the `plugins/save-video` folder, then use **Save Video** on the Watch player. Direct `.mp4` links download with Node. Other streams need `yt-dlp` on PATH or in the plugin `bin/` folder.
+That writes `desktop/dist-plugins/morphx-plugin-save-video-1.0.0.zip`. Install the zip or the `plugins/save-video` folder, then use **Save Video** on the Watch player. MorphX looks up the current post and saves a direct `.mp4` when X provides one. Other streams need `yt-dlp` on PATH or in the plugin `bin/` folder.
 
 Browser extensions and the Android app do not load plugins.

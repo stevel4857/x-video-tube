@@ -6992,7 +6992,6 @@
     bookmarkToast = el("div", { id: "xvt-toast", role: "status", hidden: "" }, [bookmarkToastText, bookmarkToastUndo]);
     document.documentElement.append(helpModal, appMenu, sleepMenu, bookmarkToast);
     if (pluginsModal) document.documentElement.append(pluginsModal);
-    if (pluginsModal) document.documentElement.append(pluginsModal);
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
@@ -14583,7 +14582,7 @@
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         closeCardMenu();
-        runDesktopPluginAction(action, pluginPayloadFromItem(item, "watch"), btn);
+        runDesktopPluginAction(action, item, btn, "watch");
       });
       cardMenu.append(btn);
     }
@@ -17588,7 +17587,13 @@
       if (!plugin || plugin.enabled === false) continue;
       for (const action of plugin.actions || []) {
         if (action && action.surface === surface) {
-          out.push({ pluginId: plugin.id, id: action.id, label: action.label, surface: action.surface });
+          out.push({
+            pluginId: plugin.id,
+            id: action.id,
+            label: action.label,
+            surface: action.surface,
+            busyLabel: action.busyLabel || ""
+          });
         }
       }
     }
@@ -17626,6 +17631,74 @@
     };
   }
 
+  function pluginTweetFromDetail(body, focalId) {
+    const focal = String(focalId || "").trim();
+    if (!/^\d{1,30}$/.test(focal) || !body || typeof body !== "object") return null;
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult;
+      const tweet = packed && typeof unwrapTweet === "function" ? unwrapTweet(packed.result) : null;
+      if (tweet && String(tweet.rest_id || tweet.id_str || "") === focal) return tweet;
+      if (String(node.rest_id || node.id_str || "") === focal && (node.legacy || node.extended_entities)) return node;
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return null;
+  }
+
+  function pluginDirectMp4(url) {
+    const text = String(url || "").trim();
+    return /^https:\/\//i.test(text) && /\.mp4(?:$|\?)/i.test(text) ? text : "";
+  }
+
+  async function resolveWatchPluginMediaUrl(item, currentUrl) {
+    const fromPlayer = pluginDirectMp4(currentUrl) || pluginDirectMp4(pluginMediaUrlFromWatch());
+    if (fromPlayer) return fromPlayer;
+    const id = String((item && item.id) || (typeof theaterId !== "undefined" ? theaterId : "") || "").trim();
+    if (!/^\d{1,30}$/.test(id) || typeof gqlTimeline !== "function" || typeof statsCommentTweetDetailPlan !== "function") {
+      return String(currentUrl || pluginMediaUrlFromWatch() || "");
+    }
+    const plan = statsCommentTweetDetailPlan(id);
+    let detail = null;
+    try { detail = plan ? await gqlTimeline("TweetDetail", plan) : null; } catch { detail = null; }
+    if (detail && detail.body && typeof studioDownloadSource === "function") {
+      const tweet = pluginTweetFromDetail(detail.body, id);
+      const source = tweet ? studioDownloadSource(tweet) : null;
+      const mp4 = pluginDirectMp4(source && source.url);
+      if (mp4) return mp4;
+    }
+    return String(currentUrl || pluginMediaUrlFromWatch() || "");
+  }
+
+  async function pluginPayloadAtClick(item, modeName) {
+    if (item && item.postUrl && item.mode && item.mode !== "watch") {
+      return {
+        postUrl: String(item.postUrl || ""),
+        title: String(item.title || ""),
+        author: String(item.author || ""),
+        mediaUrl: String(item.mediaUrl || ""),
+        mode: String(item.mode || modeName || "")
+      };
+    }
+    const liveItem = modeName === "watch" && typeof currentWatchItem === "function"
+      ? (currentWatchItem() || item)
+      : item;
+    const payload = pluginPayloadFromItem(liveItem, modeName);
+    if (modeName === "watch") payload.mediaUrl = await resolveWatchPluginMediaUrl(liveItem, payload.mediaUrl);
+    return payload;
+  }
+
   function pluginSurfaceButtons(surface, payload, className) {
     return pluginActionsFor(surface).map((action) => {
       const btn = el("button", {
@@ -17638,7 +17711,7 @@
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        runDesktopPluginAction(action, payload, btn);
+        runDesktopPluginAction(action, payload, btn, payload && payload.mode);
       });
       return btn;
     });
@@ -17647,8 +17720,6 @@
   function renderWatchPluginActions() {
     if (!watchActionsEl || !desktopPluginBridge()) return;
     for (const node of [...watchActionsEl.querySelectorAll(".xvt-plugin-action")]) node.remove();
-    const item = typeof currentWatchItem === "function" ? currentWatchItem() : null;
-    const payload = pluginPayloadFromItem(item, "watch");
     for (const action of pluginActionsFor("watch-player")) {
       const btn = el("button", {
         class: "xvt-watch-action xvt-plugin-action",
@@ -17659,22 +17730,25 @@
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        runDesktopPluginAction(action, payload, btn);
+        runDesktopPluginAction(action, typeof currentWatchItem === "function" ? currentWatchItem() : null, btn, "watch");
       });
       watchActionsEl.append(btn);
     }
   }
 
-  async function runDesktopPluginAction(action, payload, button) {
+  async function runDesktopPluginAction(action, itemOrPayload, button, modeName) {
     const bridge = desktopPluginBridge();
     if (!bridge || !action || pluginActionBusy) return;
     pluginActionBusy = true;
     const label = button && button.querySelector ? button.querySelector(".xvt-watch-action-label") : null;
     const previous = label ? label.textContent : (button ? button.textContent : "");
+    const busy = String((action && action.busyLabel) || "Running…");
     if (button) button.disabled = true;
-    if (label) label.textContent = "Saving…";
-    else if (button) button.textContent = "Saving…";
+    if (label) label.textContent = busy;
+    else if (button) button.textContent = busy;
     try {
+      const mode = modeName || (itemOrPayload && itemOrPayload.mode) || "watch";
+      const payload = await pluginPayloadAtClick(itemOrPayload, mode);
       const result = await bridge.runPluginAction(action.pluginId, action.id, payload || {});
       const message = (result && result.message) || (result && result.ok ? "Done." : "The plugin could not finish.");
       if (result && result.ok && result.filePath && typeof bridge.showItemInFolder === "function") {

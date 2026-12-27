@@ -122,5 +122,6 @@ test("the Save Video plugin folder validates and installs", () => {
   const installed = host.installFromPath(SAVE_VIDEO);
   assert.equal(installed[0].id, "save-video");
   assert.equal(installed[0].actions[0].surface, "watch-player");
+  assert.equal(installed[0].actions[0].busyLabel, "Saving…");
   assert.equal(installed[0].name, "Save Video");
 });

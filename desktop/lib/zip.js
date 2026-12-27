@@ -40,10 +40,28 @@ function safeJoin(root, entryName) {
   return dest;
 }
 
+function assertEntryBytes(size) {
+  if (size > MAX_ENTRY_BYTES) {
+    throw new Error("Plugin archive contains a file that is too large.");
+  }
+}
+
 function inflateEntry(method, compressed, uncompressedSize) {
-  if (method === 0) return Buffer.from(compressed);
+  if (method === 0) {
+    assertEntryBytes(compressed.length);
+    return Buffer.from(compressed);
+  }
   if (method === 8) {
-    const out = zlib.inflateRawSync(compressed);
+    let out;
+    try {
+      out = zlib.inflateRawSync(compressed, { maxOutputLength: MAX_ENTRY_BYTES });
+    } catch (err) {
+      if (err && (err.code === "ERR_BUFFER_TOO_LARGE" || /maxOutputLength|too large|memory/i.test(String(err.message || "")))) {
+        throw new Error("Plugin archive contains a file that is too large.");
+      }
+      throw err;
+    }
+    assertEntryBytes(out.length);
     if (uncompressedSize && out.length !== uncompressedSize) {
       throw new Error("Plugin archive is damaged.");
     }
@@ -194,5 +212,6 @@ module.exports = {
   readZipEntries,
   safeJoin,
   buildZip,
-  MAX_ZIP_BYTES
+  MAX_ZIP_BYTES,
+  MAX_ENTRY_BYTES
 };
