@@ -460,7 +460,7 @@ async function runSmoke(win) {
   await waitFor(() => wc.executeJavaScript(`(() => {
     const section = document.getElementById("xvt-bookmarks");
     const hide = document.querySelector(".xvt-bookmarks-hide");
-    return !!(section && !section.hidden && hide && !hide.hidden && hide.getClientRects().length && hide.textContent === "Hide");
+    return !!(section && !section.hidden && hide && !hide.hidden && hide.getClientRects().length && hide.textContent === "Hide Bookmarks");
   })()`), 8000, "Bookmarks Hide control is visible");
   await wc.executeJavaScript(`document.querySelector(".xvt-bookmarks-hide").click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
@@ -479,6 +479,7 @@ async function runSmoke(win) {
       section && section.classList.contains("xvt-bookmarks-section-closed") &&
       show && !show.hidden && show.textContent === "Show Bookmarks" && show.getClientRects().length &&
       hide && hide.hidden &&
+      document.activeElement === show &&
       rowHidden &&
       pinned && pinned.getClientRects().length &&
       search && search.getClientRects().length
@@ -493,7 +494,9 @@ async function runSmoke(win) {
     return !!(
       section && !section.classList.contains("xvt-bookmarks-section-closed") &&
       hide && !hide.hidden && hide.getClientRects().length &&
+      hide.textContent === "Hide Bookmarks" &&
       show && show.hidden &&
+      document.activeElement === hide &&
       row && getComputedStyle(row).display !== "none"
     );
   })()`), 4000, "Show Bookmarks reopens the section");

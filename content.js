@@ -5291,11 +5291,11 @@
   const LS_BOOKMARKS_SECTION = "xvtBookmarksSectionOpen";
 
   function bookmarksSectionToggleLabel(open) {
-    return open ? "Hide" : "Show Bookmarks";
+    return open ? "Hide Bookmarks" : "Show Bookmarks";
   }
 
   function bookmarksSectionToggleAria(open) {
-    return open ? "Hide bookmarks" : "Show bookmarks";
+    return open ? "Hide Bookmarks" : "Show Bookmarks";
   }
 
   function bookmarksSectionStoredFlag(value) {
@@ -6946,7 +6946,7 @@
     bookmarksHideBtn = el("button", {
       class: "xvt-bookmarks-hide", type: "button",
       "aria-expanded": "true", "aria-controls": "xvt-bookmarks",
-      title: "Hide bookmarks", "aria-label": "Hide bookmarks",
+      title: "Hide Bookmarks", "aria-label": "Hide Bookmarks",
       text: bookmarksSectionToggleLabel(true)
     });
     bookmarksHideBtn.addEventListener("click", (e) => {
@@ -6957,7 +6957,7 @@
     bookmarksShowBtn = el("button", {
       class: "xvt-chip xvt-bookmarks-show", type: "button", hidden: "",
       "aria-expanded": "false", "aria-controls": "xvt-bookmarks",
-      title: "Show bookmarks", "aria-label": "Show bookmarks",
+      title: "Show Bookmarks", "aria-label": "Show Bookmarks",
       text: bookmarksSectionToggleLabel(false)
     });
     bookmarksShowBtn.addEventListener("click", (e) => {
@@ -9869,6 +9869,12 @@
     return bookmarksSectionReadStored(localValue, ssGet(SS_BOOKMARKS_SECTION), bookmarksSectionExtensionStored);
   }
 
+  function focusBookmarksSectionToggle() {
+    const target = bookmarksSectionOpen ? bookmarksHideBtn : bookmarksShowBtn;
+    if (!target || target.hidden) return;
+    try { target.focus(); } catch { /* ignore */ }
+  }
+
   function setBookmarksSectionOpen(open, persistSession = true) {
     bookmarksSectionOpen = !!open;
     if (persistSession) {
@@ -9876,6 +9882,7 @@
       persistBookmarksSectionOpen(bookmarksSectionOpen);
     }
     applyBookmarksSection();
+    if (persistSession) focusBookmarksSectionToggle();
   }
 
   function restoreBookmarksSection() {

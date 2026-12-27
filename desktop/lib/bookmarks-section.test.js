@@ -27,10 +27,10 @@ test("Bookmarks section starts open and remembers a later Hide or Show", () => {
   assert.equal(api.bookmarksSectionStartOpen(false), false);
   assert.equal(api.bookmarksSectionStartOpen("1"), true);
   assert.equal(api.bookmarksSectionStartOpen("0"), false);
-  assert.equal(api.bookmarksSectionToggleLabel(true), "Hide");
+  assert.equal(api.bookmarksSectionToggleLabel(true), "Hide Bookmarks");
   assert.equal(api.bookmarksSectionToggleLabel(false), "Show Bookmarks");
-  assert.equal(api.bookmarksSectionToggleAria(true), "Hide bookmarks");
-  assert.equal(api.bookmarksSectionToggleAria(false), "Show bookmarks");
+  assert.equal(api.bookmarksSectionToggleAria(true), "Hide Bookmarks");
+  assert.equal(api.bookmarksSectionToggleAria(false), "Show Bookmarks");
   assert.equal(api.SS_BOOKMARKS_SECTION, "xvt:bookmarksSection");
   assert.equal(api.LS_BOOKMARKS_SECTION, "xvtBookmarksSectionOpen");
   assert.equal(api.chromeMenusToggleLabel(false), "Menus");
@@ -93,6 +93,9 @@ test("Hide closes only Bookmarks and Show Bookmarks brings the section back", ()
   assert.match(content, /setBookmarksSectionOpen\(true\)/);
   assert.match(content, /function setBookmarksSectionOpen\(/);
   assert.match(content, /function applyBookmarksSection\(/);
+  assert.match(content, /function focusBookmarksSectionToggle\(/);
+  assert.match(content, /if \(persistSession\) focusBookmarksSectionToggle\(\)/);
+  assert.match(content, /target\.focus\(\)/);
   assert.match(content, /xvt-bookmarks-section-closed/);
   assert.match(content, /function setChromeMenusOpen\(/);
   assert.doesNotMatch(content, /function setChromeMenusOpen\([\s\S]{0,240}setBookmarksSectionOpen/);
@@ -101,8 +104,12 @@ test("Hide closes only Bookmarks and Show Bookmarks brings the section back", ()
   assert.match(css, /\.xvt-bookmarks\.xvt-bookmarks-section-closed \.xvt-bookmarks-row/);
   assert.match(css, /\.xvt-bookmarks-hide\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(css, /\.xvt-bookmarks-show\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(css, /\.xvt-bookmarks-actions\s*\{[^}]*min-width:\s*0/);
+  assert.match(css, /\.xvt-bookmarks-actions\s*\{[^}]*overflow-x:\s*auto/);
+  assert.match(css, /@media \(max-width:\s*599px\)[\s\S]*\.xvt-bookmarks-row\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(mobile, /\.xvt-bookmarks-hide/);
   assert.match(mobile, /\.xvt-bookmarks-show/);
+  assert.match(mobile, /\.xvt-bookmarks-row\s*\{[^}]*flex-wrap:\s*wrap/);
 });
 
 test("Bookmarks Hide stays subtle and never uses trademarked mode names", () => {
