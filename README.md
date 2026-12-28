@@ -92,7 +92,7 @@ Releases built from `v*` tags include `X-Video-Tube-<version>.apk` on [GitHub Re
 ### New in v1.2
 
 - **Full-window Watch stage** – clicking a video card opens a dark watch stage that covers all of X. X's own player is placed fixed between a top bar (← Back to Video Grid, creator badge, ⛶ Fullscreen, Open on X) and a bottom info bar showing the caption, creator avatar, name, @handle and time. The extension neutralizes the transforms and clipping that X's virtualized timeline puts on the post's wrappers, so the player can fill the window. No X nodes are moved or re-parented, and everything is restored when you go back to the grid.
-- **Sound on automatically** – the click on the card unmutes the video (including X's own Unmute button, so X's player state matches) and starts playback with sound, then re-checks at 250 ms and 700 ms in case X re-mutes it. If the browser blocks sound, for example when a recycled video opens on its own post page, the video starts muted and a **🔊 Click for Sound** button appears over the player.
+- **Sound on automatically** – the click on the card unmutes the video (including X's own Unmute button, so X's player state matches) and starts playback with sound, then re-checks at 250 ms and 700 ms in case X re-mutes it. Watch Stage remembers mute and volume from one video to the next, including Autoplay and Fullscreen. If the browser blocks sound, for example when a recycled video opens on its own post page, the video starts muted and a **🔊 Click for Sound** button appears over the player. The preferred sound-on state is kept, and sound returns on the next click or key press.
 
 ### New in v1.1
 
