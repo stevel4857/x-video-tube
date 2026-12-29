@@ -995,6 +995,11 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
 }
 #xvt-sound-pill[hidden] { display: none; }
 #xvt-sound-pill:hover { background: #222; }
+#xvt-sound-pill.xvt-in-fullscreen {
+  position: fixed;
+  top: 24px;
+  z-index: 2147483647;
+}
 
 /* Neutralize containing blocks created by X's virtualized timeline wrappers
    so the player can use position:fixed against the viewport. These attributes

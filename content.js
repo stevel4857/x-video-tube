@@ -6264,6 +6264,11 @@
   let readActionBusy = "";
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
+  let watchSoundPref = { muted: false, volume: 1 };
+  let watchSoundAutoplayBlocked = false;
+  let watchSoundSettleUntil = 0;
+  let watchSoundKeeper = null;
+  let applyingWatchSound = false;
   let stagePlayer = null;
   // v1.4 comments drawer
   let commentsBtn, commentsDrawer, commentsTitle, commentsBody, commentsLoadBtn;
@@ -6317,6 +6322,7 @@
   const SS_SLEEP = "xvtSleep";
   const SS_COMMENTS = "xvt:openComments";   // open drawer after navigating to a permalink
   const SS_RESUME = "xvt:resumePlayback";   // { id, t, paused, muted, at } saved before navigating for comments
+  const SS_WATCH_SOUND = "xvt:watchSound";  // { muted, volume } remembered across Watch videos
   const SS_STATS_COMMENTS = "xvt:statsComments"; // lean comment links captured from X's loaded replies
   const RESUME_MAX_AGE_MS = 30000;
   let resumeGuard = null;                   // { video, t, until } keeps the restored position if X resets it
@@ -7272,6 +7278,9 @@
     soundPill.addEventListener("click", () => {
       soundPillWanted = false;
       soundPill.hidden = true;
+      watchSoundAutoplayBlocked = false;
+      watchSoundPref = watchSoundPrefPlan({ muted: false, volume: watchSoundPref.volume });
+      saveWatchSoundPref();
       const article = currentTheaterArticle();
       if (article) playWithSound(article, true);
     });
@@ -11224,6 +11233,7 @@
     if (mode !== "theater") syncWatchMetaFullscreen();
     if (mode !== "theater") { soundPill.hidden = true; soundPillWanted = false; }
     else soundPill.hidden = !soundPillWanted;
+    syncSoundPillFullscreen();
     document.documentElement.classList.toggle("xvt-overlay-on", showOverlay);
     document.documentElement.classList.toggle("xvt-theater", mode === "theater");
     document.documentElement.classList.toggle("xvt-theater-active", mode === "theater");
@@ -11937,6 +11947,8 @@
     if (mode !== "theater" || !watchQueue[index]) return;
     cancelUpNext();
     closeComments();
+    captureWatchSoundFromVideo(stageVideo());
+    saveWatchSoundPref();
     const entry = watchQueue[index];
     watchIndex = index;
     saveQueue();
@@ -11964,6 +11976,8 @@
     if (opts.comments) ssSet(SS_COMMENTS, true);
     if (plan.saveGrid) saveGridForReturn();
     if (opts.resume) savePlaybackForResume();
+    captureWatchSoundFromVideo(stageVideo());
+    saveWatchSoundPref();
     saveSleepHandoff();
     if (plan.method === "replace") navigateApp(plan.url, "replace");
     else navigateApp(plan.url);
@@ -11989,6 +12003,8 @@
     if (theaterOpenLink) bindOpenOnXLink(theaterOpenLink, entry.url);
     updateNavButtons();
     soundPillWanted = false;
+    beginWatchSoundSettle();
+    handoffWatchFullscreen(live);
     playWithSound(live, true);
     scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
     // If the player hasn't rendered yet, retry shortly.
@@ -12006,7 +12022,8 @@
       if ($("video", a)) {
         clearInterval(t);
         attachAutoplayWatcher();
-        if ($("video", a).paused) playWithSound(a, false);
+        handoffWatchFullscreen(a);
+        playWithSound(a, false);
       } else if (tries > 20) clearInterval(t);
       else clickPosterPlay(a);
     }, 250);
@@ -12017,6 +12034,7 @@
     const v = stageVideo();
     if (!v || v === autoplayWatchVideo) return;
     autoplayWatchVideo = v;
+    bindWatchSoundVideo(v);
     v.addEventListener("ended", () => onVideoFinished(v));
     v.addEventListener("timeupdate", () => {
       maybeStartSleepFade();
@@ -12045,6 +12063,8 @@
     const key = String(theaterId);
     if (autoplayHandled.has(key) || upNextForId === key) return;
     autoplayHandled.add(key);
+    captureWatchSoundFromVideo(v);
+    saveWatchSoundPref();
     try { v.loop = false; v.pause(); } catch { /* ignore */ }
     showUpNext(key);
   }
@@ -12139,6 +12159,7 @@
       const live = enterTheaterHere(article);
       if (live) {
         soundPillWanted = false;
+        beginWatchSoundSettle();
         playWithSound(live, true);
         scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
         return;
@@ -12516,14 +12537,22 @@
       if (!v) { if (++tries < 60) setTimeout(attempt, 250); return; }
       const apply = () => {
         try {
+          applyingWatchSound = true;
           if (state.t > 0 && Math.abs(v.currentTime - state.t) > 0.5) v.currentTime = state.t;
-          if (state.muted) v.muted = true;
+          if (state.muted) {
+            v.muted = true;
+            rememberWatchSound({ muted: true, volume: watchSoundPref.volume });
+          } else if (!watchSoundPref.muted) {
+            v.muted = false;
+            if (watchSoundPref.volume > 0) v.volume = watchSoundPref.volume;
+          }
           if (!state.paused && v.paused) {
             const p = v.play();
             if (p && typeof p.catch === "function") p.catch(() => {});
           }
           if (state.paused && !v.paused) v.pause();
         } catch { /* ignore */ }
+        applyingWatchSound = false;
       };
       if (v.readyState >= 1) apply();
       else {
@@ -16255,8 +16284,105 @@
       const recent = !!(state && typeof state.msSincePlayClick === "number" && state.msSincePlayClick < POSTER_CLICK_LOCK_MS);
       return { clickPlay: !!(state && state.hasPlayControl) && !recent, play: false, unmute: false };
     }
-    const needsUnmute = !!(state && state.muted) || (typeof state.volume === "number" && state.volume < 1);
+    // A remembered mute stays muted on the next video, including Autoplay.
+    if (state && state.preferMuted) {
+      return { clickPlay: false, play: !!(state && state.paused), unmute: false };
+    }
+    const preferVolume = (state && typeof state.preferVolume === "number" && state.preferVolume > 0)
+      ? Math.min(1, state.preferVolume)
+      : 1;
+    const volume = state && typeof state.volume === "number" ? state.volume : preferVolume;
+    const needsUnmute = !!(state && state.muted) || volume <= 0 || Math.abs(volume - preferVolume) > 0.05;
     return { clickPlay: false, play: !!(state && state.paused), unmute: needsUnmute };
+  }
+
+  const WATCH_SOUND_SETTLE_MS = 3500;
+
+  function watchSoundPrefPlan(state) {
+    const src = state && typeof state === "object" ? state : {};
+    const raw = typeof src.volume === "number" && Number.isFinite(src.volume) ? src.volume : 1;
+    const volume = Math.max(0, Math.min(1, raw));
+    const muted = !!src.muted || volume === 0;
+    return { muted, volume: volume > 0 ? volume : 1 };
+  }
+
+  function soundControlKind(label) {
+    const text = String(label || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!text) return "";
+    if (text.includes("unmute") || text.includes("audio is muted") || text.includes("turn on sound")) return "unmute";
+    if (text.includes("mute") || text.includes("turn off sound") || text.includes("audio is on")) return "mute";
+    return "";
+  }
+
+  // Carry the remembered mute/volume onto the next Watch video.
+  // A browser autoplay block may start the picture muted, but it must not
+  // rewrite a preferred "sound on" choice.
+  function watchSoundHandoffPlan(state) {
+    const pref = watchSoundPrefPlan(state && state.pref);
+    const nextMuted = !!(state && state.nextMuted);
+    const nextVolume = state && typeof state.nextVolume === "number" ? state.nextVolume : 1;
+    const nextPaused = !state || state.nextPaused !== false;
+    const blocked = !pref.muted && !!(state && state.autoplayBlocked);
+    if (pref.muted) {
+      return {
+        muted: true,
+        volume: pref.volume,
+        play: nextPaused,
+        unmute: false,
+        mute: !nextMuted,
+        showPill: false,
+        keepPreference: true,
+        preferMuted: true
+      };
+    }
+    if (blocked) {
+      return {
+        muted: true,
+        volume: pref.volume,
+        play: true,
+        unmute: false,
+        mute: !nextMuted,
+        showPill: true,
+        keepPreference: true,
+        preferMuted: false
+      };
+    }
+    const needsUnmute = nextMuted || nextVolume <= 0 || Math.abs(nextVolume - pref.volume) > 0.05;
+    return {
+      muted: false,
+      volume: pref.volume,
+      play: nextPaused,
+      unmute: needsUnmute,
+      mute: false,
+      showPill: false,
+      keepPreference: true,
+      preferMuted: false
+    };
+  }
+
+  function watchSoundTogglePlan(state) {
+    const current = watchSoundPrefPlan(state && state.pref);
+    const nextMuted = state && typeof state.muted === "boolean" ? state.muted : !current.muted;
+    return watchSoundPrefPlan({ muted: nextMuted, volume: current.volume });
+  }
+
+  // Record a mute/volume change only when it is the viewer's choice.
+  // X remutes new players, sleep fade lowers volume, and a blocked autoplay
+  // fallback mutes the picture — none of those rewrite the remembered state.
+  function watchSoundUserChangePlan(state) {
+    if (!state) return { remember: false };
+    if (state.applying || state.sleepFade) return { remember: false };
+    if (state.autoplayBlocked && state.muted) return { remember: false };
+    if (state.soundControl || state.userGesture) {
+      return { remember: true, pref: watchSoundPrefPlan(state) };
+    }
+    if (state.inSettle) {
+      if (!state.muted && typeof state.volume === "number" && state.volume > 0) {
+        return { remember: true, pref: watchSoundPrefPlan(state) };
+      }
+      return { remember: false };
+    }
+    return { remember: true, pref: watchSoundPrefPlan(state) };
   }
 
   function restagePlan(state) {
@@ -16715,12 +16841,214 @@
   // ---- sound -------------------------------------------------------------
   function clearSoundTimers() { soundTimers.forEach(clearTimeout); soundTimers = []; }
 
+  function saveWatchSoundPref() {
+    ssSet(SS_WATCH_SOUND, watchSoundPrefPlan(watchSoundPref));
+  }
+
+  function loadWatchSoundPref() {
+    const saved = ssGet(SS_WATCH_SOUND);
+    if (saved) watchSoundPref = watchSoundPrefPlan(saved);
+  }
+
   function findUnmuteButton(article) {
     const scope = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
     return $$('button, [role="button"]', scope).find((b) => {
-      const label = (b.getAttribute("aria-label") || "").toLowerCase();
-      return label.includes("unmute") || label.includes("audio is muted") || label.includes("turn on sound");
+      return soundControlKind(b.getAttribute("aria-label") || b.getAttribute("title") || "") === "unmute";
     }) || null;
+  }
+
+  function findMuteButton(article) {
+    const scope = $('[data-testid="videoPlayer"], [data-testid="videoComponent"], [aria-label="Video"]', article) || article;
+    return $$('button, [role="button"]', scope).find((b) => {
+      return soundControlKind(b.getAttribute("aria-label") || b.getAttribute("title") || "") === "mute";
+    }) || null;
+  }
+
+  function syncSoundPill() {
+    if (!soundPill) return;
+    soundPill.hidden = !(mode === "theater" && soundPillWanted);
+    syncSoundPillFullscreen();
+  }
+
+  function syncSoundPillFullscreen() {
+    if (!soundPill) return;
+    const host = mode === "theater" ? (documentFullscreenHost() || documentFullscreenElement()) : null;
+    if (host && host !== document.documentElement && host !== document.body) {
+      if (soundPill.parentNode !== host) host.appendChild(soundPill);
+      soundPill.classList.add("xvt-in-fullscreen");
+      return;
+    }
+    if (soundPill.parentNode !== document.documentElement) document.documentElement.appendChild(soundPill);
+    soundPill.classList.remove("xvt-in-fullscreen");
+  }
+
+  function rememberWatchSound(next) {
+    watchSoundPref = watchSoundPrefPlan(next);
+    saveWatchSoundPref();
+  }
+
+  function captureWatchSoundFromVideo(video, extra) {
+    if (!video) return;
+    const plan = watchSoundUserChangePlan(Object.assign({
+      applying: applyingWatchSound,
+      sleepFade: !!sleepFade,
+      autoplayBlocked: watchSoundAutoplayBlocked,
+      muted: !!video.muted,
+      volume: video.volume,
+      inSettle: Date.now() < watchSoundSettleUntil
+    }, extra || {}));
+    if (plan.remember) rememberWatchSound(plan.pref);
+  }
+
+  function onWatchSoundVolumeChange(e) {
+    if (mode !== "theater") return;
+    const video = e && e.target;
+    if (!video || video !== stageVideo()) return;
+    captureWatchSoundFromVideo(video);
+    if (watchSoundPref.muted) {
+      soundPillWanted = false;
+      watchSoundAutoplayBlocked = false;
+      syncSoundPill();
+      return;
+    }
+    // During the settle window X often remutes. Put the remembered sound back
+    // unless the browser blocked unmuted playback.
+    if (!watchSoundAutoplayBlocked && Date.now() < watchSoundSettleUntil && (video.muted || video.volume <= 0)) {
+      const article = currentTheaterArticle();
+      if (article) applyWatchSoundPreference(article, video);
+    }
+  }
+
+  function bindWatchSoundVideo(video) {
+    if (!video || video.__xvtSoundBound) return;
+    video.__xvtSoundBound = true;
+    video.addEventListener("volumechange", onWatchSoundVolumeChange);
+  }
+
+  function applyWatchSoundPreference(article, video) {
+    if (!video) return;
+    applyingWatchSound = true;
+    try {
+      if (watchSoundPref.muted) {
+        if (!video.muted) {
+          const mute = findMuteButton(article);
+          if (mute) { try { mute.click(); } catch { /* ignore */ } }
+        }
+        video.muted = true;
+      } else if (!watchSoundAutoplayBlocked) {
+        const wantVol = watchSoundPref.volume > 0 ? watchSoundPref.volume : 1;
+        if (video.muted || video.volume <= 0 || Math.abs((video.volume || 0) - wantVol) > 0.05) {
+          const unmute = findUnmuteButton(article);
+          if (unmute && video.muted) { try { unmute.click(); } catch { /* ignore */ } }
+          video.muted = false;
+          video.volume = wantVol;
+        }
+      } else {
+        video.muted = true;
+      }
+    } catch { /* ignore */ }
+    applyingWatchSound = false;
+  }
+
+  function beginWatchSoundSettle() {
+    watchSoundSettleUntil = Date.now() + WATCH_SOUND_SETTLE_MS;
+    watchSoundAutoplayBlocked = false;
+    ensureWatchSoundKeeper();
+  }
+
+  function ensureWatchSoundKeeper() {
+    if (watchSoundKeeper) return;
+    watchSoundKeeper = setInterval(() => {
+      if (mode !== "theater") {
+        clearInterval(watchSoundKeeper);
+        watchSoundKeeper = null;
+        return;
+      }
+      const video = stageVideo();
+      if (video) bindWatchSoundVideo(video);
+      const settling = Date.now() < watchSoundSettleUntil;
+      if (!settling && !watchSoundAutoplayBlocked) {
+        clearInterval(watchSoundKeeper);
+        watchSoundKeeper = null;
+        return;
+      }
+      const article = currentTheaterArticle();
+      if (!article || !video) return;
+      if (watchSoundPref.muted) {
+        if (!video.muted) applyWatchSoundPreference(article, video);
+        return;
+      }
+      if (watchSoundAutoplayBlocked) return;
+      if (video.muted || video.volume <= 0) applyWatchSoundPreference(article, video);
+    }, 300);
+  }
+
+  function restoreWatchSoundOnGesture(e) {
+    if (mode !== "theater" || watchSoundPref.muted) return;
+    if (!watchSoundAutoplayBlocked && !soundPillWanted) return;
+    const button = e && e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
+    if (button && soundControlKind(button.getAttribute("aria-label") || button.getAttribute("title") || "") === "mute") return;
+    watchSoundAutoplayBlocked = false;
+    soundPillWanted = false;
+    syncSoundPill();
+    const article = currentTheaterArticle();
+    if (article) playWithSound(article, true);
+  }
+
+  function noteWatchSoundControl(e) {
+    if (mode !== "theater") return;
+    const button = e && e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
+    if (!button) return;
+    const kind = soundControlKind(button.getAttribute("aria-label") || button.getAttribute("title") || "");
+    if (!kind) return;
+    watchSoundSettleUntil = 0;
+    if (kind === "mute") {
+      rememberWatchSound({ muted: true, volume: watchSoundPref.volume });
+      watchSoundAutoplayBlocked = false;
+      soundPillWanted = false;
+    } else {
+      rememberWatchSound({ muted: false, volume: watchSoundPref.volume || 1 });
+      watchSoundAutoplayBlocked = false;
+      soundPillWanted = false;
+    }
+    syncSoundPill();
+  }
+
+  function handoffWatchFullscreen(article) {
+    const fs = documentFullscreenElement();
+    if (!fs || !article) return;
+    const target = fullscreenTarget(article);
+    if (target && (fs === target || (target.contains && target.contains(fs)) || (fs.contains && fs.contains(target)))) {
+      syncWatchMetaFullscreen();
+      syncSoundPillFullscreen();
+      return;
+    }
+    if (target) {
+      const request = target.requestFullscreen || target.webkitRequestFullscreen;
+      if (request) {
+        try {
+          const pending = request.call(target);
+          if (pending && typeof pending.then === "function") {
+            pending.then(() => {
+              syncWatchMetaFullscreen();
+              syncSoundPillFullscreen();
+              const video = $("video", article);
+              if (video) {
+                bindWatchSoundVideo(video);
+                applyWatchSoundPreference(article, video);
+              }
+            }).catch(() => { exitStageFullscreen(); });
+            return;
+          }
+          syncWatchMetaFullscreen();
+          syncSoundPillFullscreen();
+          return;
+        } catch { /* gesture required */ }
+      }
+    }
+    // Autoplay cannot always re-enter fullscreen. Leave it so the next video
+    // is visible, then re-apply the remembered sound on that player.
+    exitStageFullscreen();
   }
 
   function findPlayButton(article) {
@@ -16765,45 +17093,57 @@
     return true;
   }
 
-  // Unmute + play. The second argument is true when called from the card click.
-  // A video that is already playing with sound is left alone: calling play()
-  // or clicking Unmute again makes X tear the media element down and reload it.
+  // Apply the remembered mute/volume and play. The second argument is true
+  // when called from a user gesture. A video that already matches the
+  // remembered sound is left alone: calling play() or clicking Unmute again
+  // makes X tear the media element down and reload it.
   function playWithSound(article, _gesture) {
     const video = $("video", article);
     if (!video) return clickPosterPlay(article);
     // Poster posts mount <video> after the Play click, past the first stage.
     attachAutoplayWatcher();
+    bindWatchSoundVideo(video);
     const plan = playbackPlan({
       hasVideo: true,
       paused: !!video.paused,
       muted: !!video.muted,
       volume: video.volume,
+      preferMuted: !!watchSoundPref.muted,
+      preferVolume: watchSoundPref.volume,
       hasPlayControl: false,
       msSincePlayClick: Date.now() - lastPosterClick
     });
-    if (!plan.play && !plan.unmute) return true;
+    const needsMute = !!watchSoundPref.muted && !video.muted;
+    if (!plan.play && !plan.unmute && !needsMute && !(watchSoundAutoplayBlocked && video.paused)) return true;
     try {
-      if (plan.unmute) {
-        const unmute = findUnmuteButton(article);
-        if (unmute) { try { unmute.click(); } catch { /* ignore */ } }
-        video.muted = false;
-        video.volume = 1.0;
-      }
-      if (!plan.play) return true;
+      applyWatchSoundPreference(article, video);
+      if (!video.paused) return true;
       const p = video.play();
       if (p && typeof p.catch === "function") {
-        p.then(() => { soundPillWanted = false; if (soundPill) soundPill.hidden = true; })
-         .catch((err) => {
+        p.then(() => {
+          if (!watchSoundPref.muted && !video.muted) {
+            soundPillWanted = false;
+            watchSoundAutoplayBlocked = false;
+            syncSoundPill();
+          }
+        }).catch((err) => {
            if (err && err.name === "NotAllowedError") {
              // Browser blocked playback with sound (e.g. after navigation).
-             // Start muted so the picture plays, and offer a one-click sound pill.
+             // Start muted so the picture plays, keep the preferred "sound on"
+             // state, and offer a one-click sound pill.
              try {
+               applyingWatchSound = true;
                video.muted = true;
+               applyingWatchSound = false;
                const p2 = video.play();
                if (p2 && typeof p2.catch === "function") p2.catch(() => {});
-             } catch { /* ignore */ }
-             soundPillWanted = true;
-             if (soundPill && mode === "theater") soundPill.hidden = false;
+             } catch { applyingWatchSound = false; }
+             if (!watchSoundPref.muted) {
+               watchSoundAutoplayBlocked = true;
+               soundPillWanted = true;
+               syncSoundPill();
+               ensureWatchSoundKeeper();
+             }
            }
          });
       }
@@ -16811,8 +17151,9 @@
     return true;
   }
 
-  // Keep sound on: X's React player sometimes re-mutes shortly after starting.
-  // Restage only through markTheaterTarget, which will not strip a settled player.
+  // Keep the remembered sound: X's React player sometimes re-mutes shortly
+  // after starting. Restage only through markTheaterTarget, which will not
+  // strip a settled player.
   function scheduleSoundRetries(getArticle, delays) {
     clearSoundTimers();
     for (const d of delays) {
@@ -16822,7 +17163,7 @@
         if (!article || !article.isConnected) return;
         markTheaterTarget(article);
         if (!$("video", article)) { clickPosterPlay(article); return; }
-        if (soundPillWanted) return; // wait for the user's click
+        if (soundPillWanted && watchSoundPref.muted) return;
         playWithSound(article, false);
       }, d));
     }
@@ -17013,10 +17354,14 @@
       at: Date.now()
     };
     bindFullscreenPauseGuard(video);
+    bindWatchSoundVideo(video);
     resumeFullscreenPlayback();
     applyFullscreenGuard();
     ensureFullscreenKeeper();
     syncWatchMetaFullscreen();
+    syncSoundPillFullscreen();
+    const article = currentTheaterArticle();
+    if (article && video) applyWatchSoundPreference(article, video);
   }
 
   function documentFullscreenHost() {
@@ -17861,8 +18206,9 @@
         openWatchPermalink(item.url, { id: item.id, queueHop: false });
         return;
       }
-      // Same user gesture: unmute + play synchronously.
+      // Same user gesture: apply remembered sound + play synchronously.
       soundPillWanted = false;
+      beginWatchSoundSettle();
       playWithSound(live, true);
       scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500]);
       return;
@@ -17890,6 +18236,7 @@
     resetComments();
     theaterId = pending.id;
     restoreQueue(pending.id);
+    loadWatchSoundPref();
     if (ssGet(SS_COMMENTS)) {
       ssDel(SS_COMMENTS);
       // Open the drawer once the status page is showing this post.
@@ -17932,6 +18279,7 @@
     const video = $("video", a);
     if (video) {
       soundPillWanted = false;
+      beginWatchSoundSettle();
       playWithSound(a, false);
       scheduleSoundRetries(() => currentTheaterArticle(), [250, 700, 1500, 3000]);
       resumePlayback(takeResumeState(theaterId));
@@ -17958,6 +18306,8 @@
       if (v && !v.paused) v.pause();
     } catch { /* ignore */ }
     soundPillWanted = false;
+    watchSoundAutoplayBlocked = false;
+    if (watchSoundKeeper) { clearInterval(watchSoundKeeper); watchSoundKeeper = null; }
     theaterId = null;
     hideWatchFullLinkButton();
     syncWatchMetaFullscreen();
@@ -18441,6 +18791,7 @@
   function hydrateLocalPrefs() {
     applyAutoTranslate(readAutoTranslateStored(null));
     autoplay = autoplayPlan(prefReadStored(readUserPref(LS_AUTOPLAY), null));
+    loadWatchSoundPref();
     sleepChoice = sleepChoicePlan(prefReadStored(readUserPref(LS_SLEEP_CHOICE), "off"));
     const localPins = readUserPref(LS_PINNED);
     if (localPins) pinnedChannels = normalizePinned(localPins);
@@ -19076,7 +19427,10 @@
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
     document.addEventListener("pointerdown", noteFullscreenGesture, true);
+    document.addEventListener("pointerdown", restoreWatchSoundOnGesture, true);
+    document.addEventListener("keydown", restoreWatchSoundOnGesture, true);
     document.addEventListener("click", (e) => {
+      noteWatchSoundControl(e);
       noteFullscreenGesture(e);
       leaveFullscreenFromClick(e);
     }, true);
