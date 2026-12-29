@@ -2,7 +2,16 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.13**
+Current version: **1.8.16**
+
+New in 1.8.16:
+
+- Watch video length filters: All / Short <2m / Long 5m+ / Full 20m+.
+- Read mode: Like, Repost, and Reply buttons on posts.
+- Watch Stage remembers sound on or muted, and the volume, across Autoplay, Next, and Prev.
+- Opening For You or Following now clears Search and resets its filters.
+- The Bookmarks section has its own Hide / Show control, and MorphX remembers that choice.
+- MorphX Desktop only: optional local plugins, including separately installed Save Video and Save to PDF plugins.
 
 Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.
 

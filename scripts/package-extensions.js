@@ -58,10 +58,47 @@ function resetDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
 
+function removeSection(text, startMarker, endMarker, replacement, includeEnd) {
+  const start = text.indexOf(startMarker);
+  const end = text.indexOf(endMarker);
+  if (start === -1 || end < start || text.indexOf(startMarker, start + 1) !== -1) {
+    throw new Error("Could not locate Desktop-only section to remove: " + startMarker.trim());
+  }
+  return text.slice(0, start) + replacement + text.slice(end + (includeEnd ? endMarker.length : 0));
+}
+
 function copyShared(dir) {
   for (const file of sharedFiles) {
     fs.cpSync(path.join(root, file), path.join(dir, file), { recursive: true });
   }
+  // Browser extensions do not include the MorphX Desktop plugin interface.
+  // Keep inert stubs so the shared UI can still call its optional hooks.
+  const contentPath = path.join(dir, "content.js");
+  const stubs = [
+    "  function desktopPluginBridge() { return null; }",
+    "  function pluginActionsFor() { return []; }",
+    "  function pluginReadCardPayload() { return null; }",
+    "  function pluginMosaicCardPayload() { return null; }",
+    "  function pluginSurfaceButtons() { return []; }",
+    "  function renderWatchPluginActions() {}",
+    "  async function runDesktopPluginAction() {}",
+    "  function buildPluginsModal() { return null; }",
+    "  async function loadDesktopPlugins() {}",
+    "  async function openPluginsModal() {}",
+    "  function closePluginsModal() {}"
+  ].join("\n");
+  let content = removeSection(fs.readFileSync(contentPath, "utf8"),
+    "  /* DESKTOP_PLUGINS_START */", "  /* DESKTOP_PLUGINS_END */", stubs, true);
+  const desktopMenu = 'desktopPluginBridge() ? menuAction("Plugins", () => openPluginsModal()) : null,';
+  if (!content.includes(desktopMenu)) throw new Error("Desktop plugin menu entry changed");
+  content = content.replace(desktopMenu, "null,");
+  fs.writeFileSync(contentPath, content);
+
+  const cssPath = path.join(dir, "content.css");
+  const css = removeSection(fs.readFileSync(cssPath, "utf8"),
+    "/* Desktop plugins: only shown when the MorphX Desktop plugin bridge exists. */",
+    "/* ======================= v1.5: Pinned Channels ======================= */", "", false);
+  fs.writeFileSync(cssPath, css);
 }
 
 function writePackage(dirName, manifest) {
