@@ -532,6 +532,9 @@ test("Watch card captions expand over the video and Open on X uses the shared in
   assert.match(content, /class: "xvt-card-caption"/);
   assert.match(content, /toggleCardCaption\(card\)/);
   assert.match(content, /collapseCardCaptions\(\)/);
+  assert.match(content, /root\.querySelectorAll\("\.xvt-card-caption"\)/);
+  assert.match(css, /repeat\(auto-fit, minmax\(280px, 1fr\)\)/);
+  assert.doesNotMatch(css, /content: "Full"/);
   assert.match(css, /\.xvt-card-caption \{/);
   assert.match(content, /function openOnXSurface\(/);
   assert.match(content, /openOnXWindow\(href\)/);

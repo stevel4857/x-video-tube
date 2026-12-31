@@ -134,6 +134,7 @@ function fixtureHtml() {
       const heart = bar.querySelector(".xvt-tip-heart");
       const menu = bar.querySelector(".xvt-menu-btn");
       const autoplay = bar.querySelector(".xvt-autoplay-btn");
+      const fullscreen = bar.querySelector(".xvt-full-btn");
       return {
         vw, vh,
         barHeight: bar.getBoundingClientRect().height,
@@ -142,6 +143,7 @@ function fixtureHtml() {
         clippedActions: actions.filter(clipped).map((el) => el.textContent.trim()),
         heartMenuOverlap: overlaps(heart, menu),
         autoplayText: (autoplay.innerText || "").replace(/\\s+/g, " ").trim(),
+        fullscreenText: ((fullscreen && (fullscreen.innerText || fullscreen.textContent)) || "").replace(/\\s+/g, " ").trim(),
         controlCount: controls.length,
         actionCount: actions.length
       };
@@ -258,5 +260,6 @@ test("Watch Stage controls stay on screen at 390, 768, 1024, and 1280", async (t
     if (viewport.wrapActions) {
       assert.ok(layout.metaHeight >= 120, viewport.name + " meta should wrap actions");
     }
+    if (viewport.width === 768) assert.match(layout.fullscreenText || "", /Fullscreen/);
   }
 });

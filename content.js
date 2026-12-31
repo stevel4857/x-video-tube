@@ -3846,10 +3846,7 @@
       method: "POST",
       variables: {
         tweet_text: String(text || ""),
-        reply: { in_reply_to_tweet_id: String(id || "").trim(), exclude_reply_user_ids: [] },
-        media: { media_entities: [], possibly_sensitive: false },
-        semantic_annotation_ids: [],
-        dark_request: false
+        reply: { exclude_reply_user_ids: [], in_reply_to_tweet_id: String(id || "").trim() }
       },
       resultFields: ["create_tweet"]
     };
@@ -6414,6 +6411,7 @@
   let bookmarkUndo = null;
   const removedBookmarkIds = new Set();
   const addedBookmarkIds = new Set();
+  const watchLikedIds = new Map();
   let bookmarkAddBusy = false;
   let folderPicker = null;
   let folderPickerItem = null;
@@ -9426,20 +9424,9 @@
     if (btn) btn.disabled = true;
     let ok = false;
     try {
-      if (article) ok = await clickNativeReadLike(article);
-      if (ok) {
-        await waitMs(280);
-        let after = readLikeFlagsFor(id, findArticleById(id));
-        if (!!after.liked !== !!next.liked && !after.hasUnlike && !after.hasLike) {
-          await waitMs(500);
-          after = readLikeFlagsFor(id, findArticleById(id));
-        }
-        if ((after.hasUnlike || after.hasLike) && !!after.liked !== !!next.liked) ok = false;
-      }
-      if (!ok) {
-        const result = await runReadGraphqlAction(readLikeMutationPlan(id, prev.liked));
-        ok = !!result.ok;
-      }
+      const result = await runReadGraphqlAction(readLikeMutationPlan(id, prev.liked));
+      ok = !!result.ok;
+      if (!ok && article) ok = await clickNativeReadLike(article);
     } catch {
       ok = false;
     }
@@ -9472,11 +9459,9 @@
     if (btn) btn.disabled = true;
     let ok = false;
     try {
-      if (article) ok = await clickNativeReadRepost(article, !!flags.reposted);
-      if (!ok) {
-        const result = await runReadGraphqlAction(readRepostMutationPlan(id, prev.reposted));
-        ok = !!result.ok;
-      }
+      const result = await runReadGraphqlAction(readRepostMutationPlan(id, prev.reposted));
+      ok = !!result.ok;
+      if (!ok && article) ok = await clickNativeReadRepost(article, !!flags.reposted);
     } catch {
       ok = false;
     }
@@ -11055,6 +11040,7 @@
     captionPanel.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      captionPanel.hidden = true;
       collapseCardCaptions();
     });
     card.addEventListener("click", () => openTheater(item));
@@ -11093,8 +11079,9 @@
   }
 
   function collapseCardCaptions(except) {
-    if (!grid) return;
-    for (const panel of grid.querySelectorAll(".xvt-card-caption")) {
+    const root = overlay || grid;
+    if (!root) return;
+    for (const panel of root.querySelectorAll(".xvt-card-caption")) {
       if (except && except.contains(panel)) continue;
       panel.hidden = true;
     }
@@ -13137,7 +13124,11 @@
     const like = engagementControl(article, "like");
     if (!like) return null;
     const label = like.getAttribute("aria-label") || "";
-    const pressed = like.getAttribute("aria-pressed") === "true" || /\bunlike\b/i.test(label) || !!$('[data-testid="unlike"]', article);
+    const wrap = article.querySelector('[data-engagement-action="like"]');
+    const pressed = like.getAttribute("aria-pressed") === "true"
+      || !!(wrap && wrap.getAttribute("aria-pressed") === "true")
+      || /\bunlike\b|\bliked\b/i.test(label)
+      || !!$('[data-testid="unlike"]', article);
     const m = label.match(/([\d.,]+\s*[KMB]?)/i);
     let count = m ? m[1].trim() : (like.textContent || "").trim();
     if (/^0$/.test(count)) count = "";
@@ -13466,7 +13457,7 @@
     UnfavoriteTweet: ["jd_5MSDRzKH4MJ3c4BmrqQ", "ZYKSe-w7KEslx3JhSIk5LA"],
     CreateRetweet: ["lBRHQaQKWQwF0eaGzH209w", "mbRO74GrOvSfRcJnlMapnQ"],
     DeleteRetweet: ["TSIYEnua4u_yleM5nrWzFw", "ZyZigVsNiFO6v1dEks1eWg"],
-    CreateTweet: ["l4hk8uVGvR-a8kzQ4nOhPA"]
+    CreateTweet: ["I71RcOCR-8JJZwrAEM1ylQ", "l4hk8uVGvR-a8kzQ4nOhPA"]
   };
   // X's rebuilt web app renamed several write operations. The request path and
   // the query id both have to use the name the current bundle publishes.
@@ -13494,7 +13485,8 @@
     FavoriteTweet: "lI07N6Otwv1PhnEgXILM7A",
     UnfavoriteTweet: "ZYKSe-w7KEslx3JhSIk5LA",
     CreateRetweet: "mbRO74GrOvSfRcJnlMapnQ",
-    DeleteRetweet: "ZyZigVsNiFO6v1dEks1eWg"
+    DeleteRetweet: "ZyZigVsNiFO6v1dEks1eWg",
+    CreateTweet: "l4hk8uVGvR-a8kzQ4nOhPA"
   };
   const X_CREATE_TWEET_FEATURES = {
     premium_content_api_read_enabled: false,
@@ -13568,11 +13560,8 @@
         if (X_FOLDER_OPS[name]) xFolderOps[name] = id;
       }
     }
-    const created = String(text).match(/id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`([A-Za-z0-9_]+)`[\s\S]{0,240}create_tweet/);
-    if (created && created[1]) {
-      xFolderOps.CreateTweet = created[1];
-      if (created[2] && created[2] !== "CreateTweet") X_OP_WIRE.CreateTweet = created[2];
-    }
+    const created = String(text).match(/id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`CreateTweet`/);
+    if (created && created[1]) xFolderOps.CreateTweet = created[1];
   }
 
   function discoverXFolderOps() {
@@ -13662,6 +13651,17 @@
     if (name === "CreateBookmark" || name === "DeleteBookmark" || name === "DeleteRetweet") {
       return { tweetId: id };
     }
+    if (name === "CreateTweet") {
+      const reply = variables && variables.reply ? variables.reply : null;
+      const next = { tweet_text: String((variables && variables.tweet_text) || "") };
+      if (reply && reply.in_reply_to_tweet_id) {
+        next.reply = {
+          exclude_reply_user_ids: Array.isArray(reply.exclude_reply_user_ids) ? reply.exclude_reply_user_ids : [],
+          in_reply_to_tweet_id: String(reply.in_reply_to_tweet_id)
+        };
+      }
+      return next;
+    }
     return variables || {};
   }
 
@@ -13671,6 +13671,15 @@
     if (name === "UnfavoriteTweet") return { tweet_id: id, dark_request: false };
     if (name === "CreateRetweet") return { tweet_id: id, dark_request: false };
     if (name === "FavoriteTweet" || name === "CreateBookmark" || name === "DeleteBookmark") return { tweet_id: id };
+    if (name === "CreateTweet") {
+      return {
+        tweet_text: String((variables && variables.tweet_text) || ""),
+        reply: variables && variables.reply ? variables.reply : undefined,
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        dark_request: false
+      };
+    }
     return variables || {};
   }
 
@@ -13678,13 +13687,16 @@
     const status = response && response.httpStatus;
     const errors = response && response.body && Array.isArray(response.body.errors) ? response.body.errors : [];
     const message = errors[0] && errors[0].message ? String(errors[0].message).slice(0, 180) : "";
+    let body = "";
+    try { body = JSON.stringify(response && response.body != null ? response.body : null); } catch { body = ""; }
     try {
       console.info("MorphX mutation failed", {
         operation: name,
         wire: response && response.wire || "",
         queryId: response && response.queryId || "",
         httpStatus: status || 0,
-        message: message
+        message: message,
+        body: body
       });
     } catch { /* ignore */ }
   }
@@ -13707,6 +13719,7 @@
       "x-csrf-token": readCt0(),
       "x-twitter-auth-type": "OAuth2Session",
       "x-twitter-active-user": "yes",
+      "x-twitter-client-language": (document.documentElement && document.documentElement.lang) || "en",
       "content-type": "application/json",
       accept: "application/json"
     };
@@ -15990,14 +16003,15 @@
     const id = String(item && item.id || "");
     closeFolderPicker();
     addedBookmarkIds.delete(id);
-    const raw = readBookmarkFlags(article);
-    if (raw.hasRemove) {
-      const ok = clickNativeControl(article, "removeBookmark", raw.node);
-      scheduleBookmarkPaint();
-      if (!ok) setSavedNote("Bookmark on X isn't available for this video on the current page.");
-      return ok;
-    }
     const removed = await runBookmarkMutation(removeBookmarkPlan(id), bookmarkTransport);
+    if (!removed.ok) {
+      const raw = readBookmarkFlags(article);
+      if (raw.hasRemove && clickNativeControl(article, "removeBookmark", raw.node)) {
+        removedBookmarkIds.add(id);
+        scheduleBookmarkPaint();
+        return true;
+      }
+    }
     if (!removed.ok) {
       addedBookmarkIds.add(id);
       showBookmarkToast("Could not remove that bookmark.");
@@ -16130,10 +16144,13 @@
     if (mode !== "theater") return;
     const article = currentTheaterArticle();
     const info = article ? likeInfo(article) : null;
-    const likePlan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
-    paintLikeButton(watchLikeBtn, likeButtonView(likePlan.liked, likePlan.available));
+    const watchLikeId = String(theaterId || "");
+    const liked = watchLikedIds.has(watchLikeId) ? !!watchLikedIds.get(watchLikeId) : !!(info && info.liked);
+    const likeAvailable = /^\d{1,30}$/.test(watchLikeId) || !!(info && (info.liked || info.button));
+    paintLikeButton(watchLikeBtn, likeButtonView(liked, likeAvailable));
     const watchItem = currentWatchItem();
-    const bookmarkPlan = bookmarkControlPlan(bookmarkFlagsFor(theaterId || (watchItem && watchItem.id), article));
+    const watchBookmarkId = String(theaterId || (watchItem && watchItem.id) || "");
+    const bookmarkPlan = watchBookmarkPlan(watchBookmarkId, article);
     paintBookmarkButton(watchBookmarkBtn, bookmarkButtonView(bookmarkPlan.bookmarked, bookmarkPlan.available));
     if (watchRemoveBtn) watchRemoveBtn.hidden = !removeBookmarkVisible(theaterId || (watchItem && watchItem.id));
     if (watchSaveBtn) {
@@ -16224,7 +16241,7 @@
       paintLikeButton(watchLikeBtn, likeButtonView(false, false));
       return;
     }
-    const liked = !!(info && info.liked);
+    const liked = watchLikedIds.has(id) ? !!watchLikedIds.get(id) : !!(info && info.liked);
     paintLikeButton(watchLikeBtn, likeButtonView(!liked, true));
     let ok = false;
     try {
@@ -16244,8 +16261,17 @@
       showBookmarkToast("Couldn't update that like. Try again.");
       return;
     }
-    setTimeout(syncWatchActions, 250);
-    setTimeout(syncWatchActions, 900);
+    watchLikedIds.set(id, !liked);
+    paintLikeButton(watchLikeBtn, likeButtonView(!liked, true));
+  }
+
+  function watchBookmarkPlan(id, article) {
+    const key = String(id || "");
+    const flags = bookmarkFlagsFor(key, article);
+    const plan = bookmarkControlPlan(flags);
+    if (plan.available || !/^\d{1,30}$/.test(key)) return plan;
+    const bookmarked = addedBookmarkIds.has(key) || (!removedBookmarkIds.has(key) && bookmarkIdInCache(key));
+    return { action: "graphql", testid: null, bookmarked: bookmarked, available: true };
   }
 
   function toggleWatchBookmark(anchor) {

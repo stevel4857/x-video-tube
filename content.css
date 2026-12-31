@@ -25,7 +25,13 @@
   font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   flex-direction: column;
   overflow: hidden;
-  max-width: 100vw;
+  width: 100%;
+  max-width: none;
+}
+html.xvt-overlay-on,
+html.xvt-overlay-on body {
+  background: #0f0f0f;
+  overflow-x: hidden;
 }
 #xvt-overlay.xvt-visible { display: flex; }
 
@@ -379,7 +385,7 @@
 
 .xvt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 28px 16px;
 }
 
@@ -548,14 +554,8 @@
   #xvt-theater-bar .xvt-theater-title { display: none; }
   #xvt-theater-bar .xvt-comments-btn-label { display: none; }
   #xvt-theater-bar .xvt-full-btn {
-    font-size: 0;
     min-width: 44px;
     padding: 8px 10px;
-  }
-  #xvt-theater-bar .xvt-full-btn::after {
-    content: "Full";
-    font-size: 13px;
-    font-weight: 500;
   }
 }
 /* Phone Watch Stage toolbar. One 56px row cannot hold Back, Prev, Next,
@@ -637,7 +637,7 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]),
 html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
 
 @media (max-width: 900px) {
-  .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+  .xvt-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 }
 @media (max-width: 599px) {
   .xvt-channel-lead-card { flex-wrap: wrap; }
@@ -1093,7 +1093,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] {
   left: 0 !important;
   right: 0 !important;
   bottom: var(--xvt-stage-bottom) !important;
-  width: 100vw !important;
+  width: 100% !important;
   height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
   max-width: none !important;
   max-height: none !important;
@@ -1139,7 +1139,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   inset: 0 !important;
   width: 100% !important;
   height: 100% !important;
-  max-width: 100vw !important;
+  max-width: 100% !important;
   max-height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
   object-fit: contain !important;
   background: #000 !important;
@@ -1277,7 +1277,7 @@ html.xvt-theater-active [data-xvt-stage-inner="1"]:-webkit-full-screen [role="bu
 
 /* v1.3.5: make sure the Watch Stage really fills the window on any screen size */
 html.xvt-theater-active [data-xvt-stage-player="1"] {
-  width: 100vw !important;
+  width: 100% !important;
   height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
   max-width: none !important;
   max-height: none !important;

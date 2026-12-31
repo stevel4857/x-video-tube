@@ -541,7 +541,12 @@ test("Read Like and Repost mutations succeed and fail through the session transp
   const replyPlan = api.readReplyMutationPlan("111", "Nice post");
   assert.equal(replyPlan.operation, "CreateTweet");
   assert.equal(replyPlan.variables.reply.in_reply_to_tweet_id, "111");
+  assert.deepEqual(replyPlan.variables.reply.exclude_reply_user_ids, []);
   assert.equal(replyPlan.variables.tweet_text, "Nice post");
+  assert.equal(replyPlan.variables.dark_request, undefined);
+  assert.match(content, /CreateTweet: \["I71RcOCR-8JJZwrAEM1ylQ"/);
+  assert.match(content, /watchLikedIds/);
+  assert.match(content, /function watchBookmarkPlan\(/);
 });
 
 test("Read Reply composer validates text, posting, and signed-out state", () => {
