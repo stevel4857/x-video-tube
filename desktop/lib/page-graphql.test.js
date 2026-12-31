@@ -62,4 +62,10 @@ test("page fetch responses pass through the observer into the capture queue", as
   assert.equal(posted[0].source, "xvt-graphql");
   const posts = sandbox.window.__xvtGraphqlQueue[0].body.data.bookmark_timeline_v2.timeline.instructions[0].entries;
   assert.ok(posts.length >= 2);
+
+  sandbox.window.__xvtGraphqlQueue = [];
+  await sandbox.window.fetch("https://api.x.com/graphql/abcdEFGHijklMNOP/SearchTimeline?variables=%7B%7D");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(sandbox.window.__xvtGraphqlQueue.length, 1);
+  assert.equal(sandbox.window.__xvtGraphqlQueue[0].operation, "SearchTimeline");
 });

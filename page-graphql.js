@@ -5,39 +5,47 @@
   if (window.__xvtGraphqlObserverInstalled) return;
   window.__xvtGraphqlObserverInstalled = true;
 
-  var OPS = {
-    HomeLatestTimelineQuery: true,
-    HomeTimeline: true,
-    TweetDetail: true,
-    TweetResultByRestId: true,
-    TweetResultsByRestIds: true,
-    UserTweets: true,
-    UserTweetsAndReplies: true,
-    UserOriginalsTimeline: true,
-    BookmarkTimeline: true,
-    BookmarkFoldersSlice: true,
-    BookmarkFolderTimeline: true
-  };
-
   window.__xvtGraphqlQueue = window.__xvtGraphqlQueue || [];
 
-  function wantedOperation(name) {
-    var op = String(name || "");
-    if (!op) return "";
-    if (OPS[op]) return op;
-    if (/bookmark/i.test(op)) return op;
-    if (/^Tweet(Detail|Result)/i.test(op)) return op;
-    if (/^User(Tweets|Originals)/i.test(op)) return op;
-    if (/^Home(Latest)?Timeline/i.test(op)) return op;
-    return "";
+  function graphqlUrl(url) {
+    return /\/(?:i\/api\/)?graphql\//.test(String(url || ""));
   }
 
   function operationFromUrl(url) {
     var text = String(url || "");
     var match = text.match(/\/(?:i\/api\/)?graphql\/[A-Za-z0-9_-]+\/([A-Za-z0-9_]+)/);
-    if (match) return wantedOperation(match[1]);
+    if (match) return match[1];
     var named = text.match(/[?&]operationName=([A-Za-z0-9_]+)/);
-    return named ? wantedOperation(named[1]) : "";
+    return named ? named[1] : "";
+  }
+
+  function operationFromBody(body) {
+    if (!body) return "";
+    if (typeof body === "string") {
+      var named = body.match(/"operationName"\s*:\s*"([A-Za-z0-9_]+)"/);
+      return named ? named[1] : "";
+    }
+    if (typeof body === "object" && body.operationName) return String(body.operationName);
+    return "";
+  }
+
+  function bodyLooksUseful(node, depth, seen) {
+    if (!node || typeof node !== "object" || depth > 8 || seen.has(node)) return false;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length && i < 40; i++) {
+        if (bodyLooksUseful(node[i], depth + 1, seen)) return true;
+      }
+      return false;
+    }
+    if (node.tweet_results || node.tweetResult || node.tweetResults) return true;
+    if (Array.isArray(node.instructions) && node.instructions.length) return true;
+    if (node.bookmark_timeline_v2 || node.bookmark_timeline) return true;
+    var keys = Object.keys(node);
+    for (var k = 0; k < keys.length; k++) {
+      if (bodyLooksUseful(node[keys[k]], depth + 1, seen)) return true;
+    }
+    return false;
   }
 
   function postTo(target, message) {
@@ -63,11 +71,12 @@
     } catch (e) { /* ignore */ }
   }
 
-  function observeBody(url, response) {
-    var operation = operationFromUrl(url);
-    if (!operation || !response || typeof response.clone !== "function") return;
+  function observeBody(url, requestBody, response) {
+    if (!graphqlUrl(url) || !response || typeof response.clone !== "function") return;
+    var operation = operationFromUrl(url) || operationFromBody(requestBody) || "GraphQL";
     try {
       response.clone().json().then(function (body) {
+        if (!bodyLooksUseful(body, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
         publish(operation, body);
       }).catch(function () { /* the page still owns the original response */ });
     } catch (e) { /* ignore */ }
@@ -78,9 +87,11 @@
     window.fetch = function () {
       var args = arguments;
       var input = args[0];
+      var init = args[1] || {};
       var url = typeof input === "string" ? input : (input && input.url) || "";
+      var requestBody = init && init.body;
       return originalFetch.apply(this, args).then(function (response) {
-        observeBody(url, response);
+        observeBody(url, requestBody, response);
         return response;
       });
     };
@@ -92,14 +103,17 @@
     this.__xvtGraphqlUrl = url;
     return xhrOpen.apply(this, arguments);
   };
-  XMLHttpRequest.prototype.send = function () {
+  XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
+    xhr.__xvtGraphqlBody = body;
     xhr.addEventListener("load", function () {
-      var operation = operationFromUrl(xhr.__xvtGraphqlUrl || "");
-      if (!operation) return;
+      var url = xhr.__xvtGraphqlUrl || "";
+      if (!graphqlUrl(url)) return;
+      var operation = operationFromUrl(url) || operationFromBody(xhr.__xvtGraphqlBody) || "GraphQL";
       try {
-        var body = xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText || "null");
-        publish(operation, body);
+        var parsed = xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText || "null");
+        if (!bodyLooksUseful(parsed, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
+        publish(operation, parsed);
       } catch (e) { /* ignore */ }
     });
     return xhrSend.apply(this, arguments);

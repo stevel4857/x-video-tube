@@ -4353,23 +4353,38 @@
   }
 
   function restoreStoredBookmarks() {
-    try {
-      if (typeof chrome === "undefined" || typeof chrome.storage.local.get !== "function") return;
-      chrome.storage.local.get({ [XVT_GRAPHQL_BOOKMARKS]: null }, (stored) => {
-        if (absorbStoredBookmarks(stored && stored[XVT_GRAPHQL_BOOKMARKS])) {
-          if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+    return new Promise((resolve) => {
+      try {
+        if (typeof chrome === "undefined" || typeof chrome.storage.local.get !== "function") {
+          resolve(false);
+          return;
         }
-      });
-    } catch { /* ignore */ }
+        chrome.storage.local.get({ [XVT_GRAPHQL_BOOKMARKS]: null }, (stored) => {
+          const changed = absorbStoredBookmarks(stored && stored[XVT_GRAPHQL_BOOKMARKS]);
+          if (changed && typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+          resolve(changed);
+        });
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  function captureBodyLooksLikeBookmarks(body) {
+    const data = body && body.data;
+    return !!(data && (data.bookmark_timeline_v2 || data.bookmark_timeline || data.bookmark_collection_timeline));
   }
 
   function ingestGraphqlCapture(operation, body) {
+    if (typeof body === "string") {
+      try { body = JSON.parse(body); } catch { return false; }
+    }
     if (!body || typeof body !== "object") return false;
     capturedTweetBodies.push(body);
     if (capturedTweetBodies.length > 40) capturedTweetBodies.shift();
     rememberCapturedUsers(body, new Set());
     const op = String(operation || "");
-    if (op === "BookmarkTimeline" || op === "BookmarkFolderTimeline" || /bookmarktimeline/i.test(op)) {
+    if (op === "BookmarkTimeline" || op === "BookmarkFolderTimeline" || /bookmarktimeline/i.test(op) || captureBodyLooksLikeBookmarks(body)) {
       const parsed = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(body) : { posts: [], cursor: "" };
       for (const post of parsed.posts || []) {
         if (!post || capturedBookmarkIds.has(post.id)) continue;
@@ -4378,6 +4393,7 @@
       }
       if (parsed.cursor) capturedBookmarkCursor = parsed.cursor;
       persistGraphqlBookmarks();
+      try { console.info("MorphX parsed " + (op || "BookmarkTimeline") + ": " + capturedBookmarkPosts.length + " bookmarks"); } catch { /* ignore */ }
     }
     if (op === "BookmarkFoldersSlice" || /bookmarkfolders/i.test(op)) {
       capturedFolderBody = body;
@@ -5722,9 +5738,46 @@
     return "";
   }
 
+  function bookmarkTimelineRoot(body) {
+    const data = body && body.data;
+    if (!data || typeof data !== "object") return null;
+    const packed = data.bookmark_timeline_v2 || data.bookmark_timeline || data.bookmark_collection_timeline || null;
+    if (!packed || typeof packed !== "object") return null;
+    if (packed.timeline && typeof packed.timeline === "object") return packed.timeline;
+    return packed;
+  }
+
   function libraryBookmarksFromTimeline(body) {
+    if (typeof body === "string") {
+      try { body = JSON.parse(body); } catch { return { posts: [], cursor: "" }; }
+    }
     const posts = [];
     const seen = new Set();
+    const timeline = bookmarkTimelineRoot(body);
+    const instructions = timeline && Array.isArray(timeline.instructions) ? timeline.instructions : [];
+    for (const instruction of instructions) {
+      const entries = [];
+      if (instruction && Array.isArray(instruction.entries)) {
+        for (const entry of instruction.entries) entries.push(entry);
+      }
+      if (instruction && instruction.entry) entries.push(instruction.entry);
+      for (const entry of entries) {
+        const content = entry && (entry.content || entry);
+        const item = content && (content.itemContent || content);
+        const packed = item && (item.tweet_results || item.tweetResult || item.tweetResults);
+        const tweet = packed && (libraryTweetNode(packed.result || packed) || packed.result);
+        const fromEntry = String((entry && (entry.entry_id || entry.entryId)) || "").match(/tweet-(\d{1,30})/);
+        const node = tweet && typeof tweet === "object"
+          ? ((!tweet.rest_id && fromEntry) ? Object.assign({}, tweet, { rest_id: fromEntry[1] }) : tweet)
+          : null;
+        const parsed = node ? libraryBookmarkFromTweet(node) : null;
+        if (parsed && !seen.has(parsed.id)) {
+          seen.add(parsed.id);
+          posts.push(parsed);
+        }
+      }
+    }
+    if (posts.length) return { posts: posts, cursor: libraryBookmarkCursor(body) };
     const visited = new Set();
     const stack = [body];
     while (stack.length) {
@@ -5736,8 +5789,8 @@
         for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
         continue;
       }
-      const packed = node.tweet_results || node.tweetResult;
-      const tweet = packed && (libraryTweetNode(packed.result) || packed.result);
+      const packed = node.tweet_results || node.tweetResult || node.tweetResults;
+      const tweet = packed && (libraryTweetNode(packed.result || packed) || packed.result);
       if (tweet) {
         const item = libraryBookmarkFromTweet(tweet);
         if (item && !seen.has(item.id)) {
@@ -5747,7 +5800,7 @@
       }
       const keys = Object.keys(node);
       for (let i = keys.length - 1; i >= 0; i--) {
-        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult" || keys[i] === "tweetResults") continue;
         stack.push(node[keys[i]]);
       }
     }
@@ -8792,6 +8845,23 @@
     return false;
   }
 
+  function seedMosaicFromReadItems() {
+    let added = false;
+    for (const post of readItems.values()) {
+      let cards = [];
+      try { cards = mosaicCardsFromPost(post); } catch { cards = []; }
+      for (const card of cards) {
+        if (!card || mosaicItems.has(card.id) || mosaicItems.size >= MAX_ITEMS) continue;
+        const mediaId = mosaicMediaId(card.image);
+        const duplicate = mediaId && Array.from(mosaicItems.values()).some((prev) => mosaicMediaId(prev.image) === mediaId);
+        if (duplicate) continue;
+        mosaicItems.set(card.id, card);
+        added = true;
+      }
+    }
+    return added;
+  }
+
   function mergeCapturedReadPosts() {
     drainGraphqlCaptures();
     let changed = false;
@@ -8804,6 +8874,13 @@
           if (post.repostedBy && !prev.repostedBy) { prev.repostedBy = post.repostedBy; changed = true; }
           if (post.name && !readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(post.name, post.handle)) { prev.name = post.name; changed = true; }
           if (post.avatar && !prev.avatar) { prev.avatar = post.avatar; changed = true; }
+          if (post.text && !prev.text) { prev.text = post.text; changed = true; }
+          const known = capturedUserByHandle(prev.handle || post.handle);
+          if (known && !readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(known.name, known.handle || prev.handle)) {
+            prev.name = known.name;
+            changed = true;
+          }
+          if (known && !prev.avatar && known.avatar) { prev.avatar = known.avatar; changed = true; }
           if (post.countsKnown && !prev.countsKnown) {
             prev.countsKnown = true;
             prev.replies = post.replies;
@@ -8952,6 +9029,7 @@
       }
     }
     if (mergeCapturedReadPosts()) readAdded++;
+    if (viewMode === "mosaic" && seedMosaicFromReadItems()) mosaicAdded++;
     if (added || featuredDirty || readAdded || mosaicAdded || (viewMode === "read" && readRendered.size !== readItems.size) || (viewMode === "mosaic" && mosaicPane === "live" && mosaicRendered.size !== mosaicItems.size)) scheduleRender();
     scheduleStatsCommentsScan();
     if (mode === "theater") {
@@ -9724,6 +9802,54 @@
     return out;
   }
 
+  function capturedTweetDetail(id) {
+    const key = String(id || "");
+    for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
+      if (readFocalFromTweetDetail(capturedTweetBodies[i], key) || readRepliesFromTweetDetail(capturedTweetBodies[i], key).replies.length) return capturedTweetBodies[i];
+    }
+    return null;
+  }
+
+  function requestTweetDetailCapture(id, url) {
+    const key = String(id || "");
+    if (!/^\d{1,30}$/.test(key) || capturedTweetDetail(key)) return;
+    if (String(currentStatusId() || "") === key) return;
+    let frame = document.getElementById("xvt-status-capture");
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.id = "xvt-status-capture";
+      frame.setAttribute("aria-hidden", "true");
+      frame.tabIndex = -1;
+      frame.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;border:0;left:0;bottom:0";
+      document.documentElement.append(frame);
+    }
+    if (frame.dataset.id === key) return;
+    frame.dataset.id = key;
+    frame.src = url || ("https://x.com/i/status/" + key);
+  }
+
+  async function waitForTweetDetail(id, token) {
+    requestTweetDetailCapture(id, readDetailPost && readDetailPost.url);
+    for (let i = 0; i < 16; i++) {
+      drainGraphqlCaptures();
+      if (token !== readRepliesToken) return false;
+      if (capturedTweetDetail(id)) return true;
+      await waitMs(400);
+    }
+    return !!capturedTweetDetail(id);
+  }
+
+  function applyCapturedReadAuthor(post) {
+    if (!post) return post;
+    const known = capturedUserByHandle(post.handle);
+    if (known && !readAuthorNameOk(post.name, post.handle) && readAuthorNameOk(known.name, known.handle || post.handle)) post.name = known.name;
+    if (known && !post.avatar && known.avatar) post.avatar = known.avatar;
+    const bits = capturedPostBits(post.id);
+    if (bits && bits.name && readAuthorNameOk(bits.name, bits.handle || post.handle)) post.name = bits.name;
+    if (bits && bits.avatar && !post.avatar) post.avatar = bits.avatar;
+    return post;
+  }
+
   async function loadReadReplies(reset) {
     const id = readDetailId;
     if (!id) return;
@@ -9741,6 +9867,9 @@
     let failed = false;
     drainGraphqlCaptures();
     if (token !== readRepliesToken) return;
+    if (!capturedTweetDetail(id)) await waitForTweetDetail(id, token);
+    if (token !== readRepliesToken) return;
+    if (readDetailPost) applyCapturedReadAuthor(readDetailPost);
     for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
       const next = readRepliesFromTweetDetail(capturedTweetBodies[i], id);
       if (next.replies.length) {
@@ -9792,6 +9921,8 @@
     if (viewMode !== "read") setViewMode("read", true, { keepReturn: !!mosaicReturn });
     else renderReadDetail(true);
     if (wrap) wrap.scrollTop = 0;
+    applyCapturedReadAuthor(readDetailPost);
+    requestTweetDetailCapture(snap.id, snap.url);
     loadReadReplies(true);
     if (snap.truncated || readTextLooksTruncated(snap.text)) hydrateReadPostText(snap.id, true);
   }
@@ -12114,6 +12245,7 @@
     const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
     const liveBadge = el("span", { class: "xvt-live-badge" + (badgeText === "BROADCAST" ? " xvt-broadcast-badge" : ""), text: badgeText || "LIVE" });
     if (!badgeText) liveBadge.hidden = true;
+    if (badgeText === "LIVE") liveBadge.textContent = "Live, open on X";
     const captionPanel = el("div", {
       class: "xvt-card-caption",
       hidden: "",
@@ -12209,11 +12341,19 @@
     card.addEventListener("click", (e) => {
       const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
       if (target && target.closest && target.closest(".xvt-card-title, .xvt-card-caption:not([hidden]), .xvt-card-action, .xvt-translate, .xvt-channel-link")) return;
+      if (item.live || item.broadcastBadge === "LIVE") {
+        window.open(openOnXUrl(item.url), "xvt-open-on-x");
+        return;
+      }
       openTheater(item);
     });
     card.addEventListener("keydown", (e) => {
       if (e.target !== card) return;
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTheater(item); }
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (item.live || item.broadcastBadge === "LIVE") window.open(openOnXUrl(item.url), "xvt-open-on-x");
+        else openTheater(item);
+      }
     });
     paintCardSave(card, item.id);
     syncTranslateControl(card, item);
@@ -15641,9 +15781,10 @@
     drainGraphqlCaptures();
     if (kind !== "folder") {
       for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
-        const parsed = libraryBookmarksFromTimeline(capturedTweetBodies[i]);
-        if (parsed.posts && parsed.posts.length) {
-          return Promise.resolve({ httpStatus: 200, body: capturedTweetBodies[i], operation: "BookmarkTimeline", queryId: "", variables: {} });
+        const body = capturedTweetBodies[i];
+        const parsed = libraryBookmarksFromTimeline(body);
+        if ((parsed.posts && parsed.posts.length) || captureBodyLooksLikeBookmarks(body)) {
+          return Promise.resolve({ httpStatus: 200, body: body, operation: "BookmarkTimeline", queryId: "", variables: {} });
         }
       }
       return Promise.resolve({ httpStatus: 0, body: null, operation: "BookmarkTimeline", queryId: "", variables: {} });
@@ -16410,9 +16551,10 @@
       }
       libraryBookmarksStatus = "loading";
       if (libraryOpen) renderLibrary(true);
-      restoreStoredBookmarks();
+      await restoreStoredBookmarks();
       drainGraphqlCaptures();
       if (!capturedBookmarkPosts.length) await captureBookmarksFromX();
+      await restoreStoredBookmarks();
       drainGraphqlCaptures();
       const posts = capturedBookmarkPosts.slice();
       libraryBookmarks = posts;
@@ -20050,6 +20192,10 @@
   }
 
   function openTheater(item) {
+    if (item && (item.live || item.broadcastBadge === "LIVE")) {
+      window.open(openOnXUrl(item.url || ("https://x.com/i/status/" + item.id)), "xvt-open-on-x");
+      return;
+    }
     if (item && item.id && !items.has(item.id)) items.set(item.id, item);
     stopHarvest();
     buildQueueFromGrid(item.id);
@@ -20306,6 +20452,7 @@
     let cancelled = false;
 
     scan();
+    seedMosaicFromReadItems();
     renderMosaic();
     let state = createMosaicHarvestState(kind, collected());
     showHarvestPill(mosaicHarvestProgressText(kind, state, limits));
@@ -20331,6 +20478,7 @@
       if (run !== harvestRun) { cancelled = true; break; }
       if (!gridShowing()) { cancelled = true; break; }
       scan();
+      seedMosaicFromReadItems();
       renderMosaic();
       if (collected() <= state.collected) {
         await sleep(mosaicHarvestWaitMs(state.empty + 1, limits));
