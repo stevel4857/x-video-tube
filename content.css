@@ -1001,11 +1001,15 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
   z-index: 2147483647;
 }
 
-/* Neutralize containing blocks created by X's virtualized timeline wrappers
-   so the player can use position:fixed against the viewport. These attributes
-   stay put once applied — toggling them forces layout and makes X unload the
-   media. overflow stays visible so the staged player is not clipped, but it
-   is not cleared and re-set while the video is loading. */
+/* Neutralize containing blocks and stacking contexts created by X's timeline
+   wrappers so the player can use position:fixed against the viewport and paint
+   above the Watch Stage backdrop. X's rebuilt web app marks media and article
+   shells with isolation:isolate, which traps the staged player under that
+   backdrop: audio still plays, but the picture stays hidden until fullscreen
+   lifts the player into the top layer. These attributes stay put once applied
+   — toggling them forces layout and makes X unload the media. overflow stays
+   visible so the staged player is not clipped, but it is not cleared and
+   re-set while the video is loading. */
 html.xvt-theater [data-xvt-stage-ancestor="1"] {
   transform: none !important;
   filter: none !important;
@@ -1015,6 +1019,7 @@ html.xvt-theater [data-xvt-stage-ancestor="1"] {
   overflow: visible !important;
   clip-path: none !important;
   content-visibility: visible !important;
+  isolation: auto !important;
   z-index: auto !important;
   opacity: 1 !important;
 }

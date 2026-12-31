@@ -1,5 +1,5 @@
 // Syntax-check the desktop shell, run unit tests, and confirm the extension
-// manifest at the repo root is still MV3 1.8.16 with the MorphX store copy.
+// manifest at the repo root is still MV3 1.8.17 with the MorphX store copy.
 // The desktop package has its own version because desktop releases are tagged
 // separately from the extension.
 const { spawnSync } = require("child_process");
@@ -47,7 +47,7 @@ if (tests.status !== 0) fail("Unit tests failed");
 
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, "manifest.json"), "utf8"));
 if (manifest.manifest_version !== 3) fail("manifest.json is not MV3");
-if (manifest.version !== "1.8.16") fail("manifest.json version changed: " + manifest.version);
+if (manifest.version !== "1.8.17") fail("manifest.json version changed: " + manifest.version);
 if (manifest.name !== "MorphX: Watch, Read & Mosaic Views for X") fail("manifest.json name changed: " + manifest.name);
 if (manifest.description !== "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.") fail("manifest.json description changed: " + manifest.description);
 if (/YouTube|Pinterest|TikTok|Reddit/i.test(manifest.name + " " + manifest.description)) fail("manifest.json store copy uses a trademarked mode name");
@@ -63,7 +63,7 @@ const perms = manifest.permissions || [];
 if (perms.length !== 1 || perms[0] !== "storage") fail("manifest permissions changed");
 
 const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
-if (pkg.version !== "1.8.16") fail("desktop/package.json version changed: " + pkg.version);
+if (pkg.version !== "1.8.17") fail("desktop/package.json version changed: " + pkg.version);
 
 function sha(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");

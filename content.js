@@ -16537,6 +16537,14 @@
   function watchShareButtonLabel(copied) {
     return copied ? "Copied" : "Copy link";
   }
+
+  // X's poster cover hides after hasPlayed, but a leftover inset-0 cover can
+  // stay painted over a decoding video. Hide it only after frames are up.
+  function watchStageCoverPlan(state) {
+    const playing = !!(state && state.playing);
+    const framed = !!(state && (state.frameRendered || (state.readyState >= 2 && state.currentTime > 0) || state.timedOut));
+    return { hideCover: playing && framed };
+  }
   /* WATCH_STAGE_POLICY_END */
 
   /* WATCH_FULL_LINK_POLICY_START */
@@ -16685,6 +16693,7 @@
     $$('[data-xvt-stage-ancestor]').forEach((n) => n.removeAttribute("data-xvt-stage-ancestor"));
     $$('[data-xvt-stage-player]').forEach((n) => n.removeAttribute("data-xvt-stage-player"));
     $$('[data-xvt-stage-inner]').forEach((n) => n.removeAttribute("data-xvt-stage-inner"));
+    $$("[data-xvt-cover-hidden]").forEach((n) => setWatchStageCoverHidden(n, false));
     stagePlayer = null;
   }
 
@@ -17117,10 +17126,14 @@
     if (!plan.play && !plan.unmute && !needsMute && !(watchSoundAutoplayBlocked && video.paused)) return true;
     try {
       applyWatchSoundPreference(article, video);
-      if (!video.paused) return true;
+      if (!video.paused) {
+        revealWatchStagePicture(video);
+        return true;
+      }
       const p = video.play();
       if (p && typeof p.catch === "function") {
         p.then(() => {
+          revealWatchStagePicture(video);
           if (!watchSoundPref.muted && !video.muted) {
             soundPillWanted = false;
             watchSoundAutoplayBlocked = false;
@@ -17148,7 +17161,56 @@
          });
       }
     } catch { /* ignore */ }
+    revealWatchStagePicture(video);
     return true;
+  }
+
+  function isWatchStageCover(node, player) {
+    if (!node || !player || node === player || node.tagName === "VIDEO") return false;
+    if (node.querySelector && node.querySelector('button, [role="button"], [role="slider"]')) return false;
+    const cls = String(node.className || "");
+    if (node.matches && node.matches('img[alt="Video thumbnail"]')) return true;
+    if (/\binset-0\b/.test(cls) && /\bz-10\b/.test(cls) && /bg-black/.test(cls)) return true;
+    if (node.querySelector && node.querySelector('img[alt="Video thumbnail"]') && /\binset-0\b/.test(cls)) return true;
+    return false;
+  }
+
+  function setWatchStageCoverHidden(node, hidden) {
+    if (!node) return;
+    if (hidden) {
+      node.setAttribute("data-xvt-cover-hidden", "1");
+      node.style.setProperty("opacity", "0", "important");
+      node.style.setProperty("visibility", "hidden", "important");
+      node.style.setProperty("pointer-events", "none", "important");
+    } else if (node.getAttribute("data-xvt-cover-hidden") === "1") {
+      node.removeAttribute("data-xvt-cover-hidden");
+      node.style.removeProperty("opacity");
+      node.style.removeProperty("visibility");
+      node.style.removeProperty("pointer-events");
+    }
+  }
+
+  function revealWatchStagePicture(video) {
+    if (!video || mode !== "theater") return;
+    const player = video.closest("[data-xvt-stage-player='1']") || video.closest('[aria-label="Video"]') || video.parentElement;
+    if (!player) return;
+    const apply = (timedOut) => {
+      const plan = watchStageCoverPlan({
+        playing: !video.paused && !video.ended,
+        frameRendered: video.readyState >= 2 && video.videoWidth > 0,
+        readyState: video.readyState,
+        currentTime: video.currentTime,
+        timedOut: !!timedOut
+      });
+      const covers = $$("div, img", player).filter((node) => isWatchStageCover(node, player));
+      for (const node of covers) setWatchStageCoverHidden(node, plan.hideCover);
+    };
+    apply(false);
+    if (typeof video.requestVideoFrameCallback === "function") {
+      try { video.requestVideoFrameCallback(() => apply(false)); } catch { /* ignore */ }
+    }
+    video.addEventListener("playing", () => apply(false), { once: true });
+    setTimeout(() => apply(true), 1200);
   }
 
   // Keep the remembered sound: X's React player sometimes re-mutes shortly

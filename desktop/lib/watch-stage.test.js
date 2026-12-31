@@ -14,7 +14,7 @@ function loadPolicy() {
   assert.ok(start !== -1 && end > start, "watch-stage policy block missing");
   const body = content.slice(start + "/* WATCH_STAGE_POLICY_START */".length, end);
   return new Function(
-    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, fullscreenPauseGuardPlan, exitFullscreenClickPlan, canonicalWatchPostUrl, watchShareButtonLabel };"
+    body + "\nreturn { theaterScrollPlan, playbackPlan, restagePlan, isPlayLabel, POSTER_CLICK_LOCK_MS, isStatusUrl, gridReturnUrl, rememberGridUrl, theaterPermalink, queuePermalinkPlan, exitTheaterPlan, fullscreenLabelKind, fullscreenControlPlan, escapeWhileWatchingPlan, fullscreenResumePlan, fullscreenPauseGuardPlan, exitFullscreenClickPlan, canonicalWatchPostUrl, watchShareButtonLabel, watchStageCoverPlan };"
   )();
 }
 
@@ -513,4 +513,28 @@ test("Watch Stage Copy link uses the canonical X post URL and a Copied label", (
   assert.match(css, /#xvt-watch-meta\.xvt-in-fullscreen/);
   const ui = content.slice(content.indexOf("watchShareBtn = el"), content.indexOf("watchShareBtn = el") + 700);
   assert.doesNotMatch(ui, /YouTube|Pinterest|TikTok|Reddit/i);
+});
+
+test("Watch Stage hides a leftover picture cover only after frames are rendering", () => {
+  assert.deepEqual(policy.watchStageCoverPlan({ playing: false, readyState: 4, currentTime: 0 }), { hideCover: false });
+  assert.deepEqual(policy.watchStageCoverPlan({ playing: true, readyState: 1, currentTime: 0 }), { hideCover: false });
+  assert.deepEqual(policy.watchStageCoverPlan({ playing: true, readyState: 4, currentTime: 1.2 }), { hideCover: true });
+  assert.deepEqual(policy.watchStageCoverPlan({ playing: true, frameRendered: true }), { hideCover: true });
+  assert.deepEqual(policy.watchStageCoverPlan({ playing: true, timedOut: true }), { hideCover: true });
+  assert.match(content, /requestVideoFrameCallback/);
+  assert.match(fnBody(content, "revealWatchStagePicture"), /watchStageCoverPlan\s*\(/);
+  assert.match(fnBody(content, "playWithSound"), /revealWatchStagePicture\s*\(/);
+  assert.match(fnBody(content, "isWatchStageCover"), /Video thumbnail/);
+  assert.match(fnBody(content, "clearStage"), /data-xvt-cover-hidden/);
+});
+
+test("Watch Stage ancestors drop isolation so the picture paints above the backdrop", () => {
+  const start = css.indexOf('html.xvt-theater [data-xvt-stage-ancestor="1"]');
+  const block = css.slice(start, css.indexOf("}", start) + 1);
+  assert.match(block, /isolation:\s*auto\s*!important/);
+  assert.match(block, /z-index:\s*auto\s*!important/);
+  assert.match(block, /opacity:\s*1\s*!important/);
+  assert.match(css, /#xvt-watch-backdrop[\s\S]{0,180}z-index:\s*2147483002/);
+  assert.match(css, /\[data-xvt-stage-player="1"\][\s\S]{0,500}z-index:\s*2147483005/);
+  assert.match(content, /data-xvt-stage-ancestor/);
 });
