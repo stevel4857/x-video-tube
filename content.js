@@ -892,7 +892,7 @@
       url: "https://x.com/" + (handle || "i") + "/status/" + id,
       handle: handle ? "@" + handle : "",
       name: displayNameOf(tweet),
-      caption: String(legacy.full_text || "").replace(/\s+/g, " ").trim().slice(0, 280),
+      caption: tweetDisplayText(tweet).replace(/\s+/g, " ").trim().slice(0, 4000),
       lang: languagePrimary(legacy.lang),
       poster: String(clip.media_url_https || ""),
       avatar: avatarOf(tweet),
@@ -2377,11 +2377,11 @@
   }
 
   function removeBookmarkPlan(id) {
-    return { operation: "DeleteBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+    return { operation: "DeleteBookmark", method: "POST", variables: { tweetId: String(id || "").trim() } };
   }
 
   function createBookmarkPlan(id) {
-    return { operation: "CreateBookmark", method: "POST", variables: { tweet_id: String(id || "").trim() } };
+    return { operation: "CreateBookmark", method: "POST", variables: { tweetId: String(id || "").trim() } };
   }
 
   function bookmarkMutationResult(response, field) {
@@ -3830,14 +3830,14 @@
 
   function readLikeMutationPlan(id, liked) {
     const tweetId = String(id || "").trim();
-    if (liked) return { operation: "UnfavoriteTweet", method: "POST", variables: { tweet_id: tweetId, dark_request: false }, resultFields: ["unfavorite_tweet"] };
-    return { operation: "FavoriteTweet", method: "POST", variables: { tweet_id: tweetId }, resultFields: ["favorite_tweet"] };
+    if (liked) return { operation: "UnfavoriteTweet", method: "POST", variables: { tweetId: tweetId, engagementRequest: null }, resultFields: ["unfavorite_tweet"] };
+    return { operation: "FavoriteTweet", method: "POST", variables: { tweetId: tweetId, engagementRequest: null }, resultFields: ["favorite_tweet"] };
   }
 
   function readRepostMutationPlan(id, reposted) {
     const tweetId = String(id || "").trim();
-    if (reposted) return { operation: "DeleteRetweet", method: "POST", variables: { source_tweet_id: tweetId, dark_request: false }, resultFields: ["unretweet", "delete_retweet", "unretweet_retweet", "create_retweet"] };
-    return { operation: "CreateRetweet", method: "POST", variables: { tweet_id: tweetId, dark_request: false }, resultFields: ["create_retweet"] };
+    if (reposted) return { operation: "DeleteRetweet", method: "POST", variables: { tweetId: tweetId }, resultFields: ["unretweet", "delete_retweet", "unretweet_retweet", "create_retweet"] };
+    return { operation: "CreateRetweet", method: "POST", variables: { tweetId: tweetId, engagementRequest: null }, resultFields: ["create_retweet"] };
   }
 
   function readReplyMutationPlan(id, text) {
@@ -6157,11 +6157,32 @@
     if (href) anchor.setAttribute("href", href);
     if (!anchor.__xvtNativeBound) {
       anchor.__xvtNativeBound = true;
-      anchor.addEventListener("click", () => {
-        rememberNativePost(statusIdFromHref(anchor.getAttribute("href") || href));
+      anchor.addEventListener("click", (e) => {
+        const next = anchor.getAttribute("href") || href;
+        rememberNativePost(statusIdFromHref(next));
+        if (openOnXSurface(next)) e.preventDefault();
       });
     }
     return href;
+  }
+
+  function openOnXSurface(url) {
+    const href = String(url || "").trim();
+    if (!/^https?:\/\//i.test(href)) return false;
+    const desktop = window.xvtDesktop;
+    if (desktop && typeof desktop.openOnXWindow === "function") {
+      desktop.openOnXWindow(href);
+      return true;
+    }
+    const android = window.XvtAndroid;
+    if (android && typeof android.openExternalWindow === "function") {
+      android.openExternalWindow(href);
+      return true;
+    }
+    const width = Math.max(360, Math.min(1100, (window.screen && window.screen.availWidth || 1100) - 48));
+    const height = Math.max(480, Math.min(860, (window.screen && window.screen.availHeight || 800) - 48));
+    const popup = window.open(href, "xvt-open-on-x", "popup=yes,width=" + width + ",height=" + height);
+    return !!popup;
   }
 
   function signedInChromePresent() {
@@ -7353,6 +7374,11 @@
     buildCreatorStudio();
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
+    document.addEventListener("click", (e) => {
+      const target = e.target;
+      if (target && target.closest && target.closest(".xvt-card-caption, .xvt-card-title")) return;
+      collapseCardCaptions();
+    });
     window.addEventListener("resize", () => {
       applyChromeMenus();
       renderPinnedBar();
@@ -7606,6 +7632,9 @@
     }
     caption = caption.replace(/\s+/g, " ").trim();
     const captionFull = watchCommentsCaptionText(texts.length ? texts.map((t) => t.innerText || "").filter(Boolean).join("\n") : caption);
+    if (captionFull && captionFull.replace(/\s+/g, " ").trim().length > caption.length) {
+      caption = captionFull.replace(/\s+/g, " ").trim();
+    }
     const captionParts = texts.length ? partsFromTweetText(texts[0]) : linkifyPlain(caption);
 
     // Thumbnail
@@ -7896,6 +7925,14 @@
           let changed = false;
           for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
             if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
+          }
+          if (data.caption && String(data.caption).length > String(prev.caption || "").length) {
+            prev.caption = data.caption;
+            changed = true;
+          }
+          if (data.captionFull && String(data.captionFull).length > String(prev.captionFull || "").length) {
+            prev.captionFull = data.captionFull;
+            changed = true;
           }
           if (data.broadcastBadge && data.broadcastBadge !== prev.broadcastBadge) {
             prev.broadcastBadge = data.broadcastBadge;
@@ -10933,12 +10970,18 @@
     const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
     const liveBadge = el("span", { class: "xvt-live-badge" + (badgeText === "BROADCAST" ? " xvt-broadcast-badge" : ""), text: badgeText || "LIVE" });
     if (!badgeText) liveBadge.hidden = true;
+    const captionPanel = el("div", {
+      class: "xvt-card-caption",
+      hidden: "",
+      text: String(item.captionFull || item.caption || "").trim()
+    });
     const thumb = el("div", { class: "xvt-thumb" }, [
       thumbImg,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
       liveBadge,
       dur,
-      badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" || badge === "LATEST" ? " xvt-feature-badge-recent" : ""), text: badge }) : null
+      badge ? el("span", { class: "xvt-feature-badge" + (badge === "MOST RECENT" || badge === "LATEST" ? " xvt-feature-badge-recent" : ""), text: badge }) : null,
+      captionPanel
     ]);
 
     const av = el("img", { class: "xvt-avatar", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
@@ -10958,7 +11001,12 @@
       authorEl.addEventListener("click", onChannelClick);
     }
 
-    const title = el("div", { class: "xvt-card-title", text: item.caption || `Video from ${authorLines.author || item.handle || "this post"}` });
+    const fullCaption = String(item.captionFull || item.caption || "").trim();
+    const title = el("div", {
+      class: "xvt-card-title",
+      text: item.caption || `Video from ${authorLines.author || item.handle || "this post"}`,
+      title: fullCaption || ""
+    });
     const translateBtn = el("button", {
       class: "xvt-translate", type: "button", hidden: "", text: "Translate"
     });
@@ -10999,6 +11047,16 @@
       title: "Watch in Theater"
     }, [thumb, el("div", { class: "xvt-card-body" }, [av, meta])]);
 
+    title.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleCardCaption(card);
+    });
+    captionPanel.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      collapseCardCaptions();
+    });
     card.addEventListener("click", () => openTheater(item));
     card.addEventListener("keydown", (e) => {
       if (e.target !== card) return;
@@ -11026,8 +11084,28 @@
     const av = $(".xvt-avatar", card);
     if (item.avatar && av && !av.src) av.src = item.avatar;
     const title = $(".xvt-card-title", card);
+    const fullCaption = String(item.captionFull || item.caption || "").trim();
     if (item.caption && title && !translateShowing.get(item.id)) title.textContent = item.caption;
+    if (title && fullCaption) title.title = fullCaption;
+    const captionPanel = $(".xvt-card-caption", card);
+    if (captionPanel && fullCaption) captionPanel.textContent = fullCaption;
     syncTranslateControl(card, item);
+  }
+
+  function collapseCardCaptions(except) {
+    if (!grid) return;
+    for (const panel of grid.querySelectorAll(".xvt-card-caption")) {
+      if (except && except.contains(panel)) continue;
+      panel.hidden = true;
+    }
+  }
+
+  function toggleCardCaption(card) {
+    const panel = card && card.querySelector(".xvt-card-caption");
+    if (!panel || !String(panel.textContent || "").trim()) return;
+    const open = panel.hidden;
+    collapseCardCaptions(open ? card : null);
+    panel.hidden = !open;
   }
 
   function userLanguage() {
@@ -13044,15 +13122,26 @@
     return null;
   }
 
+  function engagementControl(article, kind) {
+    if (!article) return null;
+    const legacy = kind === "like"
+      ? ($('[data-testid="unlike"]', article) || $('[data-testid="like"]', article))
+      : null;
+    const node = legacy || $('[data-engagement-action="' + kind + '"]', article);
+    if (!node) return null;
+    if (node.matches && node.matches('button, [role="button"]')) return node;
+    return (node.querySelector && node.querySelector('button, [role="button"]')) || node;
+  }
+
   function likeInfo(article) {
-    const unlike = $('[data-testid="unlike"]', article);
-    const like = unlike || $('[data-testid="like"]', article) || $('[data-engagement-action="like"]', article);
+    const like = engagementControl(article, "like");
     if (!like) return null;
     const label = like.getAttribute("aria-label") || "";
+    const pressed = like.getAttribute("aria-pressed") === "true" || /\bunlike\b/i.test(label) || !!$('[data-testid="unlike"]', article);
     const m = label.match(/([\d.,]+\s*[KMB]?)/i);
     let count = m ? m[1].trim() : (like.textContent || "").trim();
     if (/^0$/.test(count)) count = "";
-    return { button: like, liked: !!unlike, count };
+    return { button: like, liked: pressed, count };
   }
 
   function syncLikeButton(r, likeBtn) {
@@ -13370,14 +13459,42 @@
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
-    CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q"],
-    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ"],
+    CreateBookmark: ["9559L3Eb62SZndMSVHIeNw", "aoDbu3RHznuiSkQ9aNM67Q"],
+    DeleteBookmark: ["jTTS9lZmxUq-eYwmY8pHiA", "Wlmlj2-xzyS1GN3a6cj-mQ"],
     DeleteBookmarkFolder: ["2UTTsO-6zs93XqlEUZPsSg"],
-    FavoriteTweet: ["lI07N6Otwv1PhnEgXILM7A"],
-    UnfavoriteTweet: ["ZYKSe-w7KEslx3JhSIk5LA"],
-    CreateRetweet: ["mbRO74GrOvSfRcJnlMapnQ"],
-    DeleteRetweet: ["ZyZigVsNiFO6v1dEks1eWg"],
+    FavoriteTweet: ["gWHQmsY1Atd_XuOoMR2v5A", "lI07N6Otwv1PhnEgXILM7A"],
+    UnfavoriteTweet: ["jd_5MSDRzKH4MJ3c4BmrqQ", "ZYKSe-w7KEslx3JhSIk5LA"],
+    CreateRetweet: ["lBRHQaQKWQwF0eaGzH209w", "mbRO74GrOvSfRcJnlMapnQ"],
+    DeleteRetweet: ["TSIYEnua4u_yleM5nrWzFw", "ZyZigVsNiFO6v1dEks1eWg"],
     CreateTweet: ["l4hk8uVGvR-a8kzQ4nOhPA"]
+  };
+  // X's rebuilt web app renamed several write operations. The request path and
+  // the query id both have to use the name the current bundle publishes.
+  const X_OP_WIRE = {
+    CreateBookmark: "BookmarkAdd",
+    DeleteBookmark: "BookmarkDelete",
+    UnfavoriteTweet: "likeButtonControlUnfavoriteMutation",
+    DeleteRetweet: "retweetButtonUnretweetMutation"
+  };
+  const X_OP_FROM_WIRE = {
+    BookmarkAdd: "CreateBookmark",
+    BookmarkDelete: "DeleteBookmark",
+    likeButtonControlUnfavoriteMutation: "UnfavoriteTweet",
+    retweetButtonUnretweetMutation: "DeleteRetweet"
+  };
+  const X_OP_LEGACY_WIRE = {
+    CreateBookmark: "CreateBookmark",
+    DeleteBookmark: "DeleteBookmark",
+    UnfavoriteTweet: "UnfavoriteTweet",
+    DeleteRetweet: "DeleteRetweet"
+  };
+  const X_OP_LEGACY_IDS = {
+    CreateBookmark: "aoDbu3RHznuiSkQ9aNM67Q",
+    DeleteBookmark: "Wlmlj2-xzyS1GN3a6cj-mQ",
+    FavoriteTweet: "lI07N6Otwv1PhnEgXILM7A",
+    UnfavoriteTweet: "ZYKSe-w7KEslx3JhSIk5LA",
+    CreateRetweet: "mbRO74GrOvSfRcJnlMapnQ",
+    DeleteRetweet: "ZyZigVsNiFO6v1dEks1eWg"
   };
   const X_CREATE_TWEET_FEATURES = {
     premium_content_api_read_enabled: false,
@@ -13446,9 +13563,15 @@
       let match;
       while ((match = re.exec(text))) {
         const id = idFirst ? match[1] : match[2];
-        const name = idFirst ? match[2] : match[1];
+        const wire = idFirst ? match[2] : match[1];
+        const name = X_OP_FROM_WIRE[wire] || wire;
         if (X_FOLDER_OPS[name]) xFolderOps[name] = id;
       }
+    }
+    const created = String(text).match(/id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`([A-Za-z0-9_]+)`[\s\S]{0,240}create_tweet/);
+    if (created && created[1]) {
+      xFolderOps.CreateTweet = created[1];
+      if (created[2] && created[2] !== "CreateTweet") X_OP_WIRE.CreateTweet = created[2];
     }
   }
 
@@ -13475,20 +13598,95 @@
     try {
       for (const entry of performance.getEntriesByType("resource")) add(entry && entry.name);
     } catch { /* ignore */ }
-    return urls.slice(0, 36);
+    return urls.slice(0, 80);
+  }
+
+  function noteBundleImports(text, baseUrl) {
+    const found = [];
+    const re = /(?:from|import)\s*\(?\s*[`'"](\.\/[^`'"]+\.js)[`'"]/g;
+    let match;
+    while ((match = re.exec(String(text || "")))) {
+      try {
+        const url = new URL(match[1], baseUrl).href;
+        if (found.indexOf(url) === -1) found.push(url);
+      } catch { /* ignore a bad relative chunk */ }
+    }
+    return found;
   }
 
   async function discoverXOpsFromBundles() {
     try { discoverXFolderOps(); } catch { /* ignore */ }
     const urls = xBundleUrls();
-    for (const url of urls) {
+    const seen = new Set(urls);
+    for (let i = 0; i < urls.length && i < 120; i++) {
+      const url = urls[i];
       try {
         const res = await fetch(url, { credentials: "omit" });
         if (!res.ok) continue;
         const text = await res.text();
-        if (text && text.length < 2500000) absorbXOps(text);
+        if (!text || text.length >= 2500000) continue;
+        absorbXOps(text);
+        for (const next of noteBundleImports(text, url)) {
+          if (seen.has(next) || !/abs\.twimg\.com\/x-web\/.+\.js(?:$|\?)/i.test(next)) continue;
+          seen.add(next);
+          urls.push(next);
+        }
       } catch { /* next bundle */ }
     }
+  }
+
+  function wireOperationName(name, queryId) {
+    if (X_OP_LEGACY_IDS[name] && X_OP_LEGACY_IDS[name] === queryId && X_OP_LEGACY_WIRE[name]) {
+      return X_OP_LEGACY_WIRE[name];
+    }
+    return X_OP_WIRE[name] || name;
+  }
+
+  function mutationVariablesForRequest(name, queryId, variables) {
+    const vars = variables && typeof variables === "object" ? variables : {};
+    const legacy = X_OP_LEGACY_IDS[name] && X_OP_LEGACY_IDS[name] === queryId;
+    if (legacy) return vars.tweet_id || vars.source_tweet_id ? vars : legacyMutationVariables(name, vars);
+    return modernMutationVariables(name, vars);
+  }
+
+  function tweetIdFromVariables(variables) {
+    const vars = variables || {};
+    return String(vars.tweetId || vars.tweet_id || vars.source_tweet_id || "").trim();
+  }
+
+  function modernMutationVariables(name, variables) {
+    const id = tweetIdFromVariables(variables);
+    if (name === "FavoriteTweet" || name === "UnfavoriteTweet" || name === "CreateRetweet") {
+      return { tweetId: id, engagementRequest: variables && variables.engagementRequest != null ? variables.engagementRequest : null };
+    }
+    if (name === "CreateBookmark" || name === "DeleteBookmark" || name === "DeleteRetweet") {
+      return { tweetId: id };
+    }
+    return variables || {};
+  }
+
+  function legacyMutationVariables(name, variables) {
+    const id = tweetIdFromVariables(variables);
+    if (name === "DeleteRetweet") return { source_tweet_id: id, dark_request: false };
+    if (name === "UnfavoriteTweet") return { tweet_id: id, dark_request: false };
+    if (name === "CreateRetweet") return { tweet_id: id, dark_request: false };
+    if (name === "FavoriteTweet" || name === "CreateBookmark" || name === "DeleteBookmark") return { tweet_id: id };
+    return variables || {};
+  }
+
+  function logMutationFailure(name, response) {
+    const status = response && response.httpStatus;
+    const errors = response && response.body && Array.isArray(response.body.errors) ? response.body.errors : [];
+    const message = errors[0] && errors[0].message ? String(errors[0].message).slice(0, 180) : "";
+    try {
+      console.info("MorphX mutation failed", {
+        operation: name,
+        wire: response && response.wire || "",
+        queryId: response && response.queryId || "",
+        httpStatus: status || 0,
+        message: message
+      });
+    } catch { /* ignore */ }
   }
 
   function readCt0() {
@@ -13545,17 +13743,25 @@
   }
 
   async function gql(name, variables, method, features) {
+    const write = String(method || "GET").toUpperCase() === "POST";
+    if (write) {
+      try { await discoverXOpsFromBundles(); } catch { /* use the fallback ids */ }
+    }
     const ids = opIds(name);
     let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
     for (const id of ids) {
-      try { last = await gqlOnce(id, name, variables, method, features); }
+      const wire = write ? wireOperationName(name, id) : name;
+      const vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
+      try { last = await gqlOnce(id, wire, vars, method, features); }
       catch { last = { httpStatus: 0, body: null }; }
-      last = Object.assign({}, last, { operation: name, queryId: id, variables: variables || {} });
+      last = Object.assign({}, last, { operation: name, wire: wire, queryId: id, variables: vars || {} });
       if (last.httpStatus !== 404 && last.httpStatus !== 403) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
+        else if (write) logMutationFailure(name, last);
         return last;
       }
     }
+    if (write) logMutationFailure(name, last);
     return last;
   }
 
@@ -16009,15 +16215,35 @@
     else showBookmarkToast("Couldn't copy that link.");
   }
 
-  function toggleWatchLike() {
+  async function toggleWatchLike() {
+    const item = currentWatchItem();
+    const id = String((item && item.id) || theaterId || "");
     const article = currentTheaterArticle();
     const info = article ? likeInfo(article) : null;
-    const plan = likeControlPlan({ hasUnlike: !!(info && info.liked), hasLike: !!(info && !info.liked) });
-    if (plan.action !== "click" || !info) {
+    if (!/^\d{1,30}$/.test(id)) {
       paintLikeButton(watchLikeBtn, likeButtonView(false, false));
       return;
     }
-    try { info.button.click(); } catch { /* ignore */ }
+    const liked = !!(info && info.liked);
+    paintLikeButton(watchLikeBtn, likeButtonView(!liked, true));
+    let ok = false;
+    try {
+      const result = await runReadGraphqlAction(readLikeMutationPlan(id, liked));
+      ok = !!result.ok;
+    } catch {
+      ok = false;
+    }
+    if (!ok && info && info.button) {
+      try { info.button.click(); ok = true; } catch { ok = false; }
+      await waitMs(280);
+      const after = article ? likeInfo(currentTheaterArticle() || article) : null;
+      if (after && !!after.liked === liked) ok = false;
+    }
+    if (!ok) {
+      paintLikeButton(watchLikeBtn, likeButtonView(liked, true));
+      showBookmarkToast("Couldn't update that like. Try again.");
+      return;
+    }
     setTimeout(syncWatchActions, 250);
     setTimeout(syncWatchActions, 900);
   }

@@ -504,16 +504,22 @@ test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
   assert.equal(api.readRepostControlPlan({ hasUnretweet: true }).testid, "unretweet");
 
   assert.deepEqual(api.readLikeMutationPlan("111", false), {
-    operation: "FavoriteTweet", method: "POST", variables: { tweet_id: "111" }, resultFields: ["favorite_tweet"]
+    operation: "FavoriteTweet", method: "POST", variables: { tweetId: "111", engagementRequest: null }, resultFields: ["favorite_tweet"]
   });
   assert.equal(api.readLikeMutationPlan("111", true).operation, "UnfavoriteTweet");
+  assert.equal(api.readLikeMutationPlan("111", true).variables.tweetId, "111");
   assert.equal(api.readRepostMutationPlan("111", false).operation, "CreateRetweet");
-  assert.equal(api.readRepostMutationPlan("111", true).variables.source_tweet_id, "111");
+  assert.equal(api.readRepostMutationPlan("111", false).variables.tweetId, "111");
+  assert.equal(api.readRepostMutationPlan("111", true).variables.tweetId, "111");
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { data: { favorite_tweet: "Done" } } }, ["favorite_tweet"]).ok, true);
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { errors: [{ message: "no" }] } }, ["favorite_tweet"]).ok, false);
   assert.equal(api.readSignedOutMessage("like"), "Sign in to X to like this post.");
-  assert.match(content, /FavoriteTweet: \["lI07N6Otwv1PhnEgXILM7A"\]/);
-  assert.match(content, /CreateRetweet: \["mbRO74GrOvSfRcJnlMapnQ"\]/);
+  assert.match(content, /FavoriteTweet: \["gWHQmsY1Atd_XuOoMR2v5A"/);
+  assert.match(content, /CreateRetweet: \["lBRHQaQKWQwF0eaGzH209w"/);
+  assert.match(content, /likeButtonControlUnfavoriteMutation/);
+  assert.match(content, /retweetButtonUnretweetMutation/);
+  assert.match(content, /function toggleWatchLike\(/);
+  assert.match(content, /readLikeMutationPlan\(id, liked\)/);
   assert.match(content, /function toggleReadLike\(/);
   assert.match(content, /function toggleReadRepost\(/);
   assert.match(content, /clickNativeReadLike/);

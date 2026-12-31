@@ -528,6 +528,20 @@ test("Watch Stage hides a leftover picture cover only after frames are rendering
   assert.match(fnBody(content, "clearStage"), /data-xvt-cover-hidden/);
 });
 
+test("Watch card captions expand over the video and Open on X uses the shared in-app opener", () => {
+  assert.match(content, /class: "xvt-card-caption"/);
+  assert.match(content, /toggleCardCaption\(card\)/);
+  assert.match(content, /collapseCardCaptions\(\)/);
+  assert.match(css, /\.xvt-card-caption \{/);
+  assert.match(content, /function openOnXSurface\(/);
+  assert.match(content, /openOnXWindow\(href\)/);
+  assert.match(content, /window\.open\(href, "xvt-open-on-x"/);
+  assert.match(content, /XvtAndroid/);
+  const captionClick = content.slice(content.indexOf("title.addEventListener(\"click\""), content.indexOf("title.addEventListener(\"click\"") + 220);
+  assert.match(captionClick, /stopPropagation/);
+  assert.doesNotMatch(captionClick, /openTheater/);
+});
+
 test("Watch Stage ancestors drop isolation so the picture paints above the backdrop", () => {
   const start = css.indexOf('html.xvt-theater [data-xvt-stage-ancestor="1"]');
   const block = css.slice(start, css.indexOf("}", start) + 1);

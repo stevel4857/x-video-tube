@@ -975,7 +975,7 @@ test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async
   assert.equal(removed.ok, true);
   assert.equal(calls[0].operation, "DeleteBookmark");
   assert.equal(calls[0].method, "POST");
-  assert.deepEqual(calls[0].variables, { tweet_id: "1612576476183908369" });
+  assert.deepEqual(calls[0].variables, { tweetId: "1612576476183908369" });
 
   const failed = await api.runBookmarkMutation(api.removeBookmarkPlan("1612576476183908369"), async () => {
     return { httpStatus: 200, body: { errors: [{ message: "no" }] } };
@@ -1002,14 +1002,16 @@ test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async
   });
   assert.equal(restored.ok, true);
   assert.equal(undoCalls[0].operation, "CreateBookmark");
-  assert.deepEqual(undoCalls[0].variables, { tweet_id: "1612576476183908369" });
+  assert.deepEqual(undoCalls[0].variables, { tweetId: "1612576476183908369" });
   assert.equal(api.bookmarkMutationResult({ httpStatus: 500, body: null }, "tweet_bookmark_delete").ok, false);
 
   assert.match(content, /text: "Remove bookmark"/);
   assert.match(content, /Removed from bookmarks/);
   assert.match(content, /text: "Undo"/);
-  assert.match(content, /DeleteBookmark: \["Wlmlj2-xzyS1GN3a6cj-mQ"\]/);
-  assert.match(content, /CreateBookmark: \["aoDbu3RHznuiSkQ9aNM67Q"\]/);
+  assert.match(content, /DeleteBookmark: \["jTTS9lZmxUq-eYwmY8pHiA"/);
+  assert.match(content, /CreateBookmark: \["9559L3Eb62SZndMSVHIeNw"/);
+  assert.match(content, /BookmarkAdd/);
+  assert.match(content, /BookmarkDelete/);
   assert.match(content, /folders/);
 });
 
@@ -1105,7 +1107,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.8.17");
+  assert.equal(manifest.version, "1.8.18");
   assert.equal(manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);

@@ -144,6 +144,10 @@ async function start() {
     return openExternalWindow(url, BrowserWindow.fromWebContents(event.sender));
   });
 
+  ipcMain.handle("xvt-open-on-x-window", (event, url) => {
+    return openOnXWindow(url, BrowserWindow.fromWebContents(event.sender));
+  });
+
   ipcMain.handle("xvt-save-video", async (event, payload) => {
     const url = videoDownloadUrl(payload && payload.url);
     const filename = videoSaveName(payload && payload.filename);
@@ -455,6 +459,50 @@ function openExternalWindow(url, parent) {
     event.preventDefault();
     const next = String(title || "").trim();
     win.setTitle(next || "Full link");
+  });
+  win.on("closed", () => {
+    if (externalLinkWindow === win) externalLinkWindow = null;
+  });
+  externalLinkWindow = win;
+  win.loadURL(href);
+  return true;
+}
+
+function openOnXWindow(url, parent) {
+  const href = safeExternalWindowUrl(url);
+  if (!href) return false;
+  const owner = parent && !parent.isDestroyed() ? parent : mainWindow;
+  const bounds = owner && !owner.isDestroyed() ? owner.getBounds() : null;
+  const width = Math.max(640, Math.min(1100, ((bounds && bounds.width) || 1100) - 48));
+  const height = Math.max(480, Math.min(860, ((bounds && bounds.height) || 800) - 48));
+  if (externalLinkWindow && !externalLinkWindow.isDestroyed()) {
+    externalLinkWindow.setSize(width, height);
+    externalLinkWindow.loadURL(href);
+    if (externalLinkWindow.isMinimized()) externalLinkWindow.restore();
+    externalLinkWindow.show();
+    externalLinkWindow.focus();
+    return true;
+  }
+  const win = new BrowserWindow({
+    ...externalWindowOptions(session.defaultSession),
+    width,
+    height,
+    title: "Open on X",
+    parent: owner && !owner.isDestroyed() ? owner : undefined,
+    modal: false,
+    autoHideMenuBar: true,
+    icon: getWindowIcon(app.isPackaged)
+  });
+  const contents = win.webContents;
+  const keepHttp = (event, next) => {
+    if (!safeExternalWindowUrl(next) && next !== "about:blank") event.preventDefault();
+  };
+  contents.on("will-navigate", keepHttp);
+  contents.on("will-redirect", keepHttp);
+  win.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    const next = String(title || "").trim();
+    win.setTitle(next || "Open on X");
   });
   win.on("closed", () => {
     if (externalLinkWindow === win) externalLinkWindow = null;

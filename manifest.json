@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MorphX: Watch, Read & Mosaic Views for X",
-  "version": "1.8.17",
+  "version": "1.8.18",
   "homepage_url": "https://usemorphx.com",
   "description": "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.",
   "icons": {
