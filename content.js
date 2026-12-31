@@ -1332,6 +1332,14 @@
     return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
 
+  function studioCountNoun(value, singular, plural) {
+    const shown = formatStudioCount(value);
+    if (shown === "Not available") return shown;
+    const one = typeof value === "number" && Math.abs(value) === 1;
+    const many = plural || (/[^aeiou]y$/i.test(singular) ? singular.slice(0, -1) + "ies" : singular + "s");
+    return shown + " " + (one ? singular : many);
+  }
+
   function formatStudioRate(rate) {
     if (typeof rate !== "number" || !Number.isFinite(rate)) return "Not available";
     const pct = Math.round(rate * 1000) / 10;
@@ -1750,7 +1758,7 @@
         label: video.date ? String(video.date).split(",")[0] : "",
         views: video.views,
         height: Math.max(4, Math.round((video.views / max) * 100)),
-        title: (video.date || "Post") + ", " + formatStudioCount(video.views) + " views"
+        title: (video.date || "Post") + ", " + studioCountNoun(video.views, "view")
       }))
     };
   }
@@ -3470,9 +3478,19 @@
     return String(value);
   }
 
+  function countNoun(count, singular, plural) {
+    const raw = count;
+    const numeric = typeof raw === "number" ? raw : Number(String(raw == null ? "" : raw).replace(/,/g, ""));
+    const compact = typeof raw === "string" && raw.trim() && !Number.isFinite(Number(String(raw).replace(/,/g, "")));
+    const shown = compact ? String(raw).trim() : formatQuietCount(Number.isFinite(numeric) ? numeric : 0);
+    const one = !compact && Number.isFinite(numeric) && Math.abs(numeric) === 1;
+    const many = plural || (/[^aeiou]y$/i.test(singular) ? singular.slice(0, -1) + "ies" : singular + "s");
+    return shown + " " + (one ? singular : many);
+  }
+
   function readMetricLine(post) {
     const snap = snapshotReadPost(post) || { replies: 0, reposts: 0, likes: 0 };
-    return formatQuietCount(snap.replies) + " replies · " + formatQuietCount(snap.reposts) + " reposts · " + formatQuietCount(snap.likes) + " likes";
+    return countNoun(snap.replies, "reply") + " · " + countNoun(snap.reposts, "repost") + " · " + countNoun(snap.likes, "like");
   }
 
   function readArticleClickOpensDetail(info) {
@@ -7401,8 +7419,8 @@
     document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     document.addEventListener("click", (e) => {
-      const target = e.target;
-      if (target && target.closest && target.closest(".xvt-card-caption, .xvt-card-title")) return;
+      const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+      if (target && target.closest && target.closest(".xvt-card-caption:not([hidden]), .xvt-card-title")) return;
       collapseCardCaptions();
     });
     window.addEventListener("resize", () => {
@@ -8542,8 +8560,8 @@
     item.append(el("header", { class: "xvt-read-head" }, [avatar, el("div", { class: "xvt-read-who" }, [name, meta])]));
     if (row.text) item.append(el("div", { class: "xvt-read-reply-text", text: row.text }));
     const bits = [];
-    if (row.replies) bits.push(formatQuietCount(row.replies) + " replies");
-    if (row.likes) bits.push(formatQuietCount(row.likes) + " likes");
+    if (row.replies) bits.push(countNoun(row.replies, "reply"));
+    if (row.likes) bits.push(countNoun(row.likes, "like"));
     const open = el("a", {
       class: "xvt-read-open", href: row.url, target: "_blank", rel: "noopener noreferrer", text: "Open on X"
     });
@@ -11062,7 +11080,11 @@
       captionPanel.hidden = true;
       collapseCardCaptions();
     });
-    card.addEventListener("click", () => openTheater(item));
+    card.addEventListener("click", (e) => {
+      const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+      if (target && target.closest && target.closest(".xvt-card-title, .xvt-card-caption:not([hidden]), .xvt-card-action, .xvt-translate, .xvt-channel-link")) return;
+      openTheater(item);
+    });
     card.addEventListener("keydown", (e) => {
       if (e.target !== card) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTheater(item); }
@@ -13038,7 +13060,7 @@
     }
     const list = el("ol", { class: "xvt-studio-comment-list" });
     for (const row of visible) {
-      const meta = [row.handle, row.timeText, row.likes ? row.likes + " likes" : ""].filter(Boolean).join(" · ");
+      const meta = [row.handle, row.timeText, row.likes ? countNoun(row.likes, "like") : ""].filter(Boolean).join(" · ");
       const link = el("a", {
         class: "xvt-studio-comment-link",
         href: row.url,
@@ -18414,7 +18436,7 @@
       ? el("ol", { class: "xvt-studio-top" }, top.map((video, index) => {
           const row = el("li", {}, [
             el("button", { class: "xvt-studio-top-btn", type: "button", text: (index + 1) + ". " + (video.text || "Video") }),
-            el("span", { text: formatStudioCount(video.views) + " views" })
+            el("span", { text: studioCountNoun(video.views, "view") })
           ]);
           row.querySelector("button").addEventListener("click", () => {
             closeCreatorStudio();

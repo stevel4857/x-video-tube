@@ -459,8 +459,9 @@ html.xvt-overlay-on body {
   font-size: 14px; line-height: 1.4; font-weight: 500;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  pointer-events: auto;
 }
-.xvt-card-caption[hidden] { display: none !important; }
+.xvt-card-caption[hidden] { display: none !important; pointer-events: none !important; }
 @media (max-width: 599px) {
   .xvt-card-caption { font-size: 15px; padding: 14px; }
 }

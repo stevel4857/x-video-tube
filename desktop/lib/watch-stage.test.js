@@ -543,6 +543,9 @@ test("Watch card captions expand over the video and Open on X uses the shared in
   const captionClick = content.slice(content.indexOf("title.addEventListener(\"click\""), content.indexOf("title.addEventListener(\"click\"") + 220);
   assert.match(captionClick, /stopPropagation/);
   assert.doesNotMatch(captionClick, /openTheater/);
+  assert.match(content, /xvt-card-caption:not\(\[hidden\]\)/);
+  assert.match(content, /openTheater\(item\);/);
+  assert.match(css, /\.xvt-card-caption\[hidden\] \{ display: none !important; pointer-events: none !important; \}/);
 });
 
 test("Watch Stage ancestors drop isolation so the picture paints above the backdrop", () => {
