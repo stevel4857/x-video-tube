@@ -3478,6 +3478,30 @@
     return String(value);
   }
 
+  function parseEngagementCount(src) {
+    const text = String(src || "").replace(/,/g, "").trim();
+    if (!text) return null;
+    const compact = text.match(/(\d+(?:\.\d+)?)\s*([KMB])\b/i);
+    if (compact && Number(compact[1]) < 1000) {
+      const mult = { k: 1e3, m: 1e6, b: 1e9 }[compact[2].toLowerCase()] || 1;
+      return Math.round(Number(compact[1]) * mult);
+    }
+    const plain = text.match(/(\d+(?:\.\d+)?)/);
+    if (!plain) return null;
+    const value = Number(plain[1]);
+    return Number.isFinite(value) ? Math.round(value) : null;
+  }
+
+  function readAuthorNameOk(name, handle) {
+    const text = String(name || "").replace(/\s+/g, " ").trim();
+    if (!text) return false;
+    if (/^@/.test(text)) return false;
+    if (/^(now|\d+\s*[smhdw]|\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(text)) return false;
+    if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,\s*\d{4})?$/i.test(text)) return false;
+    if (/^\d{4}-\d{2}-\d{2}/.test(text)) return false;
+    return true;
+  }
+
   function countNoun(count, singular, plural) {
     const raw = count;
     const numeric = typeof raw === "number" ? raw : Number(String(raw == null ? "" : raw).replace(/,/g, ""));
@@ -7576,9 +7600,14 @@
     });
   }
 
+  function ownTweetNode(article, selector) {
+    const quote = typeof quoteRootOf === "function" ? quoteRootOf(article) : null;
+    return $$(selector, article).find((node) => !(quote && quote !== article && quote.contains(node))) || null;
+  }
+
   function tweetUserBits(article, fallbackHandle) {
     let name = "", handle = fallbackHandle ? "@" + String(fallbackHandle).replace(/^@+/, "") : "", avatar = "";
-    const userBlock = $('[data-testid="User-Name"]', article) || $(".x-middot-group", article);
+    const userBlock = ownTweetNode(article, '[data-testid="User-Name"]') || ownTweetNode(article, ".x-middot-group");
     if (userBlock) {
       const texts = [];
       for (const node of $$("span, a, div", userBlock)) {
@@ -7588,16 +7617,60 @@
       }
       const at = texts.find((text) => text.startsWith("@"));
       if (at) handle = at.split(/\s/)[0];
-      const handleKey = handle.replace(/^@+/, "").toLowerCase();
-      const plain = texts.find((text) => {
-        if (text.startsWith("@")) return false;
-        return text.replace(/^@+/, "").toLowerCase() !== handleKey;
-      });
+      const plain = texts.find((text) => readAuthorNameOk(text, handle));
       name = plain || "";
     }
-    const avatarImg = $('[data-testid^="UserAvatar-Container"] img, [data-post-avatar="true"] img, img[src*="profile_images"]', article);
-    if (avatarImg) avatar = avatarImg.src;
+    const avatarImg = ownTweetNode(article, '[data-testid^="UserAvatar-Container"] img')
+      || ownTweetNode(article, '[data-post-avatar="true"] img')
+      || ownTweetNode(article, 'img[src*="profile_images"]');
+    if (avatarImg) avatar = avatarImg.currentSrc || avatarImg.src;
     return { name, handle, avatar };
+  }
+
+  function reactTweetCounts(article) {
+    if (!article) return null;
+    const keys = Object.keys(article);
+    let fiber = null;
+    for (const key of keys) {
+      if (key.indexOf("__reactFiber$") === 0 || key.indexOf("__reactProps$") === 0) {
+        fiber = article[key];
+        break;
+      }
+    }
+    if (!fiber) return null;
+    const seen = new Set();
+    const stack = [fiber];
+    let steps = 0;
+    while (stack.length && steps < 80) {
+      const node = stack.pop();
+      steps++;
+      if (!node || typeof node !== "object" || seen.has(node)) continue;
+      seen.add(node);
+      const props = node.memoizedProps || node;
+      const tweet = props && (props.tweet || props.tweetResult || (props.tweet_results && props.tweet_results.result));
+      const result = tweet && (tweet.legacy || tweet.counts || tweet.views) ? tweet : null;
+      if (result) {
+        const legacy = result.legacy || {};
+        const counts = result.counts || {};
+        const views = result.views || {};
+        const replies = legacy.reply_count != null ? legacy.reply_count : counts.reply_count;
+        const reposts = legacy.retweet_count != null ? legacy.retweet_count : counts.retweet_count;
+        const likes = legacy.favorite_count != null ? legacy.favorite_count : counts.favorite_count;
+        const viewCount = views.count != null ? views.count : (legacy.view_count != null ? legacy.view_count : counts.view_count);
+        if (replies != null || reposts != null || likes != null || viewCount != null) {
+          return {
+            replies: Math.max(0, Number(replies) || 0),
+            reposts: Math.max(0, Number(reposts) || 0),
+            likes: Math.max(0, Number(likes) || 0),
+            views: Math.max(0, Number(viewCount) || 0)
+          };
+        }
+      }
+      if (node.child) stack.push(node.child);
+      if (node.sibling) stack.push(node.sibling);
+      if (node.return && steps < 8) stack.push(node.return);
+    }
+    return null;
   }
 
   function engagementNode(article, kind) {
@@ -7873,9 +7946,10 @@
       };
     }
 
-    const replies = readCount(engagementNode(article, "reply"));
-    const reposts = readCount(engagementNode(article, "retweet"));
-    const likes = readCount(engagementNode(article, "like"));
+    const structured = reactTweetCounts(article);
+    const replies = structured ? structured.replies : readCount(engagementNode(article, "reply"));
+    const reposts = structured ? structured.reposts : readCount(engagementNode(article, "retweet"));
+    const likes = structured ? structured.likes : readCount(engagementNode(article, "like"));
     const reply = replyMeta(article);
     const postLang = (texts[0] && texts[0].getAttribute("lang")) || article.getAttribute("lang") || "";
 
@@ -7890,8 +7964,10 @@
     if (snap) {
       snap.parts = parts;
       snap.truncated = articleReadTruncated(article);
-      snap.liked = !!$('[data-testid="unlike"]', article);
-      snap.reposted = !!$('[data-testid="unretweet"]', article);
+      const likeControl = $('[data-testid="unlike"], [data-testid="like"], [data-engagement-action="like"]', article);
+      const repostControl = $('[data-testid="unretweet"], [data-testid="retweet"], [data-engagement-action="retweet"]', article);
+      snap.liked = likeControl ? !!$('[data-testid="unlike"]', article) : null;
+      snap.reposted = repostControl ? !!$('[data-testid="unretweet"]', article) : null;
     }
     return snap;
   }
@@ -7975,11 +8051,12 @@
   // Reads a count from a button/link's aria-label or text: "1,234", "12.5K", "3M".
   function readCount(node) {
     if (!node) return 0;
-    const src = `${node.getAttribute("aria-label") || ""} ${node.textContent || ""}`;
-    const m = src.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*([KMB])?\b/i);
-    if (!m) return 0;
-    const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || "").toLowerCase()] || 1;
-    return Math.round(parseFloat(m[1]) * mult);
+    const label = node.getAttribute("aria-label") || "";
+    const fromLabel = parseEngagementCount(label);
+    if (fromLabel != null) return fromLabel;
+    const text = String(node.textContent || "").replace(/\s+/g, " ").trim();
+    const fromText = parseEngagementCount(text);
+    return fromText != null ? fromText : 0;
   }
 
   function scan() {
@@ -8060,8 +8137,16 @@
           if (actionLock && (k === "likes" || k === "reposts") && actionLock[k] != null) continue;
           if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
         }
-        if (!(actionLock && actionLock.liked != null) && !!read.liked !== !!prevRead.liked) { prevRead.liked = !!read.liked; changed = true; }
-        if (!(actionLock && actionLock.reposted != null) && !!read.reposted !== !!prevRead.reposted) { prevRead.reposted = !!read.reposted; changed = true; }
+        if (!readAuthorNameOk(prevRead.name, prevRead.handle) && readAuthorNameOk(read.name, read.handle)) {
+          prevRead.name = read.name;
+          changed = true;
+        }
+        if ((!prevRead.handle || prevRead.handle === "@") && read.handle) {
+          prevRead.handle = read.handle;
+          changed = true;
+        }
+        if (!(actionLock && actionLock.liked != null) && read.liked != null && !!read.liked !== !!prevRead.liked) { prevRead.liked = !!read.liked; changed = true; }
+        if (!(actionLock && actionLock.reposted != null) && read.reposted != null && !!read.reposted !== !!prevRead.reposted) { prevRead.reposted = !!read.reposted; changed = true; }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
       if (read.truncated || readTextLooksTruncated(read.text)) queueReadFullText(read.id);
@@ -8396,6 +8481,16 @@
     }
   }
 
+  function readArticleRenderKey(post) {
+    const snap = post || {};
+    return [
+      snap.id, snap.name, snap.handle, snap.avatar, snap.timeText, snap.text, snap.title,
+      snap.likes, snap.replies, snap.reposts, snap.liked ? "1" : "0", snap.reposted ? "1" : "0",
+      snap.quote && (snap.quote.text || snap.quote.name) || "",
+      readMediaOpen.has(snap.id) ? "1" : "0"
+    ].join("|");
+  }
+
   function buildReadArticle(post, threadIndex, threadSize, opts) {
     const detail = !!(opts && opts.detail);
     const article = el("article", {
@@ -8556,17 +8651,33 @@
       return;
     }
     readList.dataset.sig = sig;
-    readList.replaceChildren();
+    const sameIds = readList.dataset.ids === ids && readList.childElementCount > 0;
+    readList.dataset.ids = ids;
+    if (!sameIds) readList.replaceChildren();
     readRendered = new Set();
+    let groupIndex = 0;
     for (const group of groups) {
-      const section = el("section", {
-        class: "xvt-read-group" + (group.kind === "thread" ? " xvt-read-thread" : "") + (group.kind === "longform" ? " xvt-read-longform" : "")
-      });
+      let section = sameIds ? readList.children[groupIndex] : null;
+      if (!section) {
+        section = el("section", {
+          class: "xvt-read-group" + (group.kind === "thread" ? " xvt-read-thread" : "") + (group.kind === "longform" ? " xvt-read-longform" : "")
+        });
+        readList.append(section);
+      }
       group.posts.forEach((post, index) => {
-        section.append(buildReadArticle(applyReadActionOverride(post), index, group.posts.length));
+        const current = section.querySelector(':scope > .xvt-read-article[data-xvt-read-id="' + post.id + '"]');
+        const key = readArticleRenderKey(post);
+        if (current && current.dataset.xvtReadKey === key) {
+          readRendered.add(post.id);
+          return;
+        }
+        const article = buildReadArticle(applyReadActionOverride(post), index, group.posts.length);
+        article.dataset.xvtReadKey = key;
+        if (current) current.replaceWith(article);
+        else section.append(article);
         readRendered.add(post.id);
       });
-      readList.append(section);
+      groupIndex++;
     }
     updateCount();
     applyViewChrome();
