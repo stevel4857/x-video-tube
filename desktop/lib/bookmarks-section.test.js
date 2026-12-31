@@ -91,7 +91,8 @@ test("Hide closes only Bookmarks and Show Bookmarks brings the section back", ()
   assert.match(content, /aria-controls": "xvt-bookmarks"/);
   assert.match(content, /setBookmarksSectionOpen\(false\)/);
   assert.match(content, /setBookmarksSectionOpen\(true\)/);
-  assert.match(content, /setBookmarksSectionOpen\(true\);\s*renderBookmarks\(\)/);
+  assert.match(content, /setBookmarksSectionOpen\(true\);/);
+  assert.match(content, /if \(bookmarksCollapsed\) \{\s*setBookmarksCollapsed\(false\);/);
   assert.match(content, /function setBookmarksSectionOpen\(/);
   assert.match(content, /function applyBookmarksSection\(/);
   assert.match(content, /function focusBookmarksSectionToggle\(/);

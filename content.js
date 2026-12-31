@@ -6318,6 +6318,7 @@
   const readMediaOpen = new Set();
   const readFullTextPending = new Set();
   const readFullTextDone = new Set();
+  const readFullTextFailed = new Set();
   const readFullTextQueue = [];
   let readFullTextActive = 0;
   let mosaicItems = new Map();
@@ -7056,6 +7057,11 @@
       e.preventDefault();
       e.stopPropagation();
       setBookmarksSectionOpen(true);
+      if (bookmarksCollapsed) {
+        setBookmarksCollapsed(false);
+        prefTouched.xvt_bookmark_folders_open = true;
+        persistUserPref(LS_BOOKMARKS_OPEN, true);
+      }
       renderBookmarks();
     });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
@@ -7924,7 +7930,7 @@
   function pumpReadFullText() {
     while (readFullTextActive < 2 && readFullTextQueue.length) {
       const id = readFullTextQueue.shift();
-      if (!id || readFullTextDone.has(id) || readFullTextPending.has(id)) continue;
+      if (!id || readFullTextDone.has(id) || readFullTextFailed.has(id) || readFullTextPending.has(id)) continue;
       readFullTextActive++;
       hydrateReadPostText(id).finally(() => {
         readFullTextActive--;
@@ -7935,7 +7941,7 @@
 
   function queueReadFullText(id) {
     const key = String(id || "");
-    if (!/^\d{1,30}$/.test(key) || readFullTextDone.has(key) || readFullTextPending.has(key)) return;
+    if (!/^\d{1,30}$/.test(key) || readFullTextDone.has(key) || readFullTextFailed.has(key) || readFullTextPending.has(key)) return;
     if (readFullTextQueue.indexOf(key) !== -1) return;
     readFullTextQueue.push(key);
     pumpReadFullText();
@@ -7945,13 +7951,16 @@
     const key = String(id || "");
     if (!/^\d{1,30}$/.test(key)) return false;
     if (!force && readFullTextDone.has(key)) return false;
-    if (readFullTextPending.has(key)) return false;
+    if (readFullTextFailed.has(key) || readFullTextPending.has(key)) return false;
     readFullTextPending.add(key);
     const plan = statsCommentTweetDetailPlan(key);
     let detail = null;
     try { detail = plan ? await gqlTimeline("TweetDetail", plan) : null; } catch { detail = null; }
     readFullTextPending.delete(key);
-    if (!(detail && detail.httpStatus >= 200 && detail.httpStatus < 300 && detail.body)) return false;
+    if (!(detail && detail.httpStatus >= 200 && detail.httpStatus < 300 && detail.body)) {
+      readFullTextFailed.add(key);
+      return false;
+    }
     const focal = readFocalFromTweetDetail(detail.body, key);
     if (!focal || !focal.text) return false;
     readFullTextDone.add(key);
@@ -8103,6 +8112,7 @@
     readMediaOpen.clear();
     readFullTextPending.clear();
     readFullTextDone.clear();
+    readFullTextFailed.clear();
     readFullTextQueue.length = 0;
     mosaicItems = new Map();
     mosaicRendered = new Set();
@@ -10193,7 +10203,119 @@
     navigateApp("https://x.com/search?q=" + encodeURIComponent(q) + "&f=" + feed, "href");
   }
 
-  async function gqlTimeline(name, variables) {
+  /* GRAPHQL_READ_POLICY_START */
+  const GRAPHQL_READ_MAX_ATTEMPTS = 3;
+  const GRAPHQL_FEATURE_MAX_ATTEMPTS = 4;
+  const TWEET_DETAIL_MAX_CONCURRENT = 2;
+  const TWEET_DETAIL_MAX_PER_MINUTE = 12;
+
+  function createGraphqlReadSession() {
+    return { blockedOps: {}, blockedTweets: {}, minute: [] };
+  }
+
+  function graphqlBackoffMs(attempt) {
+    const n = Math.max(0, Math.min(6, Number(attempt) || 0));
+    return Math.min(8000, 400 * Math.pow(2, n));
+  }
+
+  function tweetDetailCacheKey(variables) {
+    const vars = variables && typeof variables === "object" ? variables : {};
+    return String(vars.focalTweetId || "") + "|" + String(vars.cursor || "");
+  }
+
+  function graphqlReadAttemptPlan(state) {
+    const status = Number(state && state.status) || 0;
+    const attempt = Number(state && state.attempt) || 0;
+    const added = !!(state && state.added);
+    if (status === 401 || status === 403) return { action: "block", backoffMs: 0 };
+    if (added && attempt + 1 < GRAPHQL_FEATURE_MAX_ATTEMPTS) return { action: "retry-features", backoffMs: 0 };
+    if (status >= 200 && status < 300) return { action: "done", backoffMs: 0 };
+    if ((status === 0 || status === 429 || status >= 500) && attempt + 1 < GRAPHQL_READ_MAX_ATTEMPTS) {
+      return { action: "backoff", backoffMs: graphqlBackoffMs(attempt) };
+    }
+    if (status === 404 || status === 400 || status === 422) return { action: "next-query", backoffMs: 0 };
+    return { action: "stop", backoffMs: 0 };
+  }
+
+  function pruneTweetDetailMinute(session, now) {
+    const cutoff = (Number(now) || 0) - 60000;
+    session.minute = (session.minute || []).filter((stamp) => stamp > cutoff);
+  }
+
+  function graphqlReadGatePlan(session, state) {
+    const name = String(state && state.name || "");
+    const tweetId = String(state && state.tweetId || "");
+    const now = Number(state && state.now) || 0;
+    if (!session) return { fetch: true, reason: "" };
+    if (session.blockedOps && session.blockedOps[name]) return { fetch: false, reason: "blocked" };
+    if (name === "TweetDetail" && tweetId && session.blockedTweets && session.blockedTweets[tweetId]) {
+      return { fetch: false, reason: "blocked" };
+    }
+    if (name === "TweetDetail") {
+      pruneTweetDetailMinute(session, now);
+      if (session.minute.length >= TWEET_DETAIL_MAX_PER_MINUTE) return { fetch: false, reason: "throttled" };
+    }
+    return { fetch: true, reason: "" };
+  }
+
+  function noteGraphqlReadRequest(session, state) {
+    if (!session || String(state && state.name || "") !== "TweetDetail") return;
+    const now = Number(state && state.now) || 0;
+    pruneTweetDetailMinute(session, now);
+    session.minute.push(now);
+  }
+
+  function noteGraphqlReadResult(session, state) {
+    if (!session) return;
+    const status = Number(state && state.status) || 0;
+    if (status !== 401 && status !== 403) return;
+    const name = String(state && state.name || "");
+    const tweetId = String(state && state.tweetId || "");
+    if (name) session.blockedOps[name] = status;
+    if (tweetId) session.blockedTweets[tweetId] = status;
+  }
+  /* GRAPHQL_READ_POLICY_END */
+
+  const graphqlReadSession = createGraphqlReadSession();
+  const tweetDetailCache = new Map();
+  const tweetDetailInflight = new Map();
+  let tweetDetailActive = 0;
+  const tweetDetailWaiters = [];
+
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, Number(ms) || 0)));
+  }
+
+  function acquireTweetDetailSlot() {
+    if (tweetDetailActive < TWEET_DETAIL_MAX_CONCURRENT) {
+      tweetDetailActive++;
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      tweetDetailWaiters.push(() => {
+        tweetDetailActive++;
+        resolve();
+      });
+    });
+  }
+
+  function releaseTweetDetailSlot() {
+    tweetDetailActive = Math.max(0, tweetDetailActive - 1);
+    const next = tweetDetailWaiters.shift();
+    if (next) next();
+  }
+
+  async function waitForTweetDetailBudget(tweetId) {
+    for (let i = 0; i < 8; i++) {
+      const gate = graphqlReadGatePlan(graphqlReadSession, { name: "TweetDetail", tweetId: tweetId, now: Date.now() });
+      if (gate.fetch) return true;
+      if (gate.reason === "blocked") return false;
+      await waitMs(1000);
+    }
+    return false;
+  }
+
+  async function gqlTimelineRequest(name, variables) {
     try { await discoverXOpsFromBundles(); } catch { /* use fallback ids */ }
     let features = featuresForOperation(name) || channelTimelineFeatures();
     const toggles = togglesForOperation(name) || { withArticlePlainText: false };
@@ -10201,33 +10323,79 @@
       ? relayProvidersForOperation(name, Object.assign({}, variables || {}))
       : Object.assign({}, variables || {});
     let last = { httpStatus: 0, body: null };
+    const tweetId = name === "TweetDetail" ? String(vars.focalTweetId || "") : "";
     for (const id of opIds(name)) {
-      for (let attempt = 0; attempt < 8; attempt++) {
+      for (let attempt = 0; attempt < GRAPHQL_FEATURE_MAX_ATTEMPTS; attempt++) {
+        if (name === "TweetDetail") noteGraphqlReadRequest(graphqlReadSession, { name: name, now: Date.now() });
         try { last = await gqlOnce(id, name, vars, "GET", features, toggles); }
-        catch { last = { httpStatus: 0, body: null }; break; }
-        const missing = missingFeatureNames(last.body);
+        catch { last = { httpStatus: 0, body: null }; }
+        const status = last && last.httpStatus;
         let added = false;
-        for (const flag of missing) {
-          if (!Object.prototype.hasOwnProperty.call(features, flag)) {
-            features[flag] = false;
-            added = true;
+        if (status !== 401 && status !== 403) {
+          const missing = missingFeatureNames(last.body);
+          for (const flag of missing) {
+            if (!Object.prototype.hasOwnProperty.call(features, flag)) {
+              features[flag] = false;
+              added = true;
+            }
+          }
+          const missingVars = missingVariableNames(last.body);
+          for (const key of missingVars) {
+            if (!Object.prototype.hasOwnProperty.call(vars, key)) {
+              vars[key] = fillMissingGraphqlVariable(key);
+              added = true;
+            }
           }
         }
-        const missingVars = missingVariableNames(last.body);
-        for (const key of missingVars) {
-          if (!Object.prototype.hasOwnProperty.call(vars, key)) {
-            vars[key] = fillMissingGraphqlVariable(key);
-            added = true;
-          }
+        const plan = graphqlReadAttemptPlan({ status: status, attempt: attempt, added: added });
+        if (plan.action === "retry-features") continue;
+        if (plan.action === "backoff") {
+          await waitMs(plan.backoffMs);
+          continue;
         }
-        if (added) continue;
-        break;
+        if (plan.action === "block") {
+          noteGraphqlReadResult(graphqlReadSession, { name: name, tweetId: tweetId, status: status });
+          return last;
+        }
+        if (plan.action === "done") return last;
+        if (plan.action === "next-query") break;
+        return last;
       }
-      const status = last && last.httpStatus;
-      if (status >= 200 && status < 300) return last;
-      if (status && status !== 404 && status !== 403 && status !== 401 && status !== 400 && status !== 422) return last;
     }
     return last;
+  }
+
+  async function gqlTimeline(name, variables) {
+    const tweetId = name === "TweetDetail" ? String(variables && variables.focalTweetId || "") : "";
+    const cacheKey = name === "TweetDetail" ? tweetDetailCacheKey(variables) : "";
+    if (name === "TweetDetail" && cacheKey !== "|") {
+      if (tweetDetailCache.has(cacheKey)) return tweetDetailCache.get(cacheKey);
+      if (tweetDetailInflight.has(cacheKey)) return tweetDetailInflight.get(cacheKey);
+    }
+    const gate = graphqlReadGatePlan(graphqlReadSession, { name: name, tweetId: tweetId, now: Date.now() });
+    if (!gate.fetch && gate.reason === "blocked") return { httpStatus: graphqlReadSession.blockedOps[name] || 401, body: null };
+    const run = (async () => {
+      if (name === "TweetDetail") {
+        const allowed = await waitForTweetDetailBudget(tweetId);
+        if (!allowed) return { httpStatus: graphqlReadSession.blockedOps.TweetDetail || 429, body: null };
+        await acquireTweetDetailSlot();
+      }
+      try {
+        const result = await gqlTimelineRequest(name, variables);
+        if (name === "TweetDetail" && cacheKey !== "|" && result && result.httpStatus >= 200 && result.httpStatus < 300) {
+          tweetDetailCache.set(cacheKey, result);
+        }
+        return result;
+      } finally {
+        if (name === "TweetDetail") releaseTweetDetailSlot();
+      }
+    })();
+    if (name === "TweetDetail" && cacheKey !== "|") tweetDetailInflight.set(cacheKey, run);
+    try {
+      return await run;
+    } finally {
+      if (name === "TweetDetail" && cacheKey !== "|") tweetDetailInflight.delete(cacheKey);
+    }
   }
 
   async function loadOwnChannelVideos(profile) {
@@ -14027,6 +14195,9 @@
     let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
     const featureSet = features || featuresForOperation(name);
     const toggles = togglesForOperation(name);
+    if (!write && graphqlReadSession.blockedOps[name]) {
+      return { httpStatus: graphqlReadSession.blockedOps[name], body: null, operation: name, queryId: "", variables: variables || {} };
+    }
     for (const id of ids) {
       const wire = write ? wireOperationName(name, id) : name;
       let vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
@@ -14036,7 +14207,12 @@
       try { last = await gqlOnce(id, wire, vars, method, featureSet, toggles); }
       catch { last = { httpStatus: 0, body: null }; }
       last = Object.assign({}, last, { operation: name, wire: wire, queryId: id, variables: vars || {} });
-      if (last.httpStatus !== 404 && last.httpStatus !== 403 && last.httpStatus !== 401) {
+      if (last.httpStatus === 401 || last.httpStatus === 403) {
+        if (!write) noteGraphqlReadResult(graphqlReadSession, { name: name, tweetId: vars && vars.focalTweetId, status: last.httpStatus });
+        if (write) logMutationFailure(name, last);
+        return last;
+      }
+      if (last.httpStatus !== 404) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
         else if (write) logMutationFailure(name, last);
         return last;
