@@ -120,6 +120,7 @@ test("a native X post stays uncovered so Open on X can show the real page", () =
   assert.equal(theater.classList.has("xvt-app-cover"), true);
   assert.equal(mount({ local: { xvtCover: "1" }, path: "/compose/post", search: "?in_reply_to=111&xvt=native" }).classList.has("xvt-app-cover"), false);
   assert.equal(mount({ local: { xvtCover: "1" }, path: "/home", name: "xvt-open-on-x" }).classList.has("xvt-app-cover"), false);
+  assert.equal(mount({ local: { xvtCover: "1" }, path: "/i/history", name: "xvt-bookmarks-capture" }).classList.has("xvt-app-cover"), false);
 });
 
 test("a watch permalink is covered from the pending flag or xvt=theater", () => {

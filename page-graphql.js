@@ -9,17 +9,40 @@
     HomeLatestTimelineQuery: true,
     HomeTimeline: true,
     TweetDetail: true,
+    TweetResultByRestId: true,
+    TweetResultsByRestIds: true,
+    UserTweets: true,
+    UserTweetsAndReplies: true,
+    UserOriginalsTimeline: true,
     BookmarkTimeline: true,
-    BookmarkFoldersSlice: true
+    BookmarkFoldersSlice: true,
+    BookmarkFolderTimeline: true
   };
 
   window.__xvtGraphqlQueue = window.__xvtGraphqlQueue || [];
 
+  function wantedOperation(name) {
+    var op = String(name || "");
+    if (!op) return "";
+    if (OPS[op]) return op;
+    if (/bookmark/i.test(op)) return op;
+    if (/^Tweet(Detail|Result)/i.test(op)) return op;
+    if (/^User(Tweets|Originals)/i.test(op)) return op;
+    if (/^Home(Latest)?Timeline/i.test(op)) return op;
+    return "";
+  }
+
   function operationFromUrl(url) {
     var text = String(url || "");
     var match = text.match(/\/(?:i\/api\/)?graphql\/[A-Za-z0-9_-]+\/([A-Za-z0-9_]+)/);
-    if (!match || !OPS[match[1]]) return "";
-    return match[1];
+    if (match) return wantedOperation(match[1]);
+    var named = text.match(/[?&]operationName=([A-Za-z0-9_]+)/);
+    return named ? wantedOperation(named[1]) : "";
+  }
+
+  function postTo(target, message) {
+    if (!target || target === window) return;
+    try { target.postMessage(message, "*"); } catch (e) { /* ignore */ }
   }
 
   function publish(operation, body) {
@@ -28,8 +51,15 @@
     window.__xvtGraphqlQueue.push(message);
     try { console.info("MorphX captured " + operation); } catch (e) { /* ignore */ }
     try { window.postMessage(message, "*"); } catch (e) { /* ignore */ }
+    postTo(window.parent, message);
+    postTo(window.top, message);
+    postTo(window.opener, message);
     try {
-      if (window.opener && window.opener !== window) window.opener.postMessage(message, "*");
+      if (typeof BroadcastChannel === "function") {
+        var channel = new BroadcastChannel("xvt-graphql");
+        channel.postMessage(message);
+        channel.close();
+      }
     } catch (e) { /* ignore */ }
   }
 

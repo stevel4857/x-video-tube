@@ -3604,6 +3604,7 @@
     const text = String(name || "").replace(/\s+/g, " ").trim();
     if (!text) return false;
     if (/^@/.test(text)) return false;
+    if (/^(live|broadcast|pinned|promoted|ad)$/i.test(text)) return false;
     if (/^(now|\d+\s*[smhdw]|\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(text)) return false;
     if (/^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:,\s*\d{4})?$/i.test(text)) return false;
     if (/^\d{4}-\d{2}-\d{2}/.test(text)) return false;
@@ -4318,12 +4319,57 @@
     return next;
   }
 
+  const XVT_GRAPHQL_BOOKMARKS = "xvtGraphqlBookmarks";
+
+  function persistGraphqlBookmarks() {
+    try {
+      if (typeof chrome === "undefined" || typeof chrome.storage.local.set !== "function") return;
+      chrome.storage.local.set({
+        [XVT_GRAPHQL_BOOKMARKS]: {
+          posts: capturedBookmarkPosts.slice(0, 200),
+          folders: capturedFolderBody,
+          cursor: capturedBookmarkCursor,
+          at: Date.now()
+        }
+      });
+    } catch { /* ignore */ }
+  }
+
+  function absorbStoredBookmarks(record) {
+    if (!record || typeof record !== "object") return false;
+    let changed = false;
+    for (const post of Array.isArray(record.posts) ? record.posts : []) {
+      if (!post || !post.id || capturedBookmarkIds.has(post.id)) continue;
+      capturedBookmarkIds.add(post.id);
+      capturedBookmarkPosts.push(post);
+      changed = true;
+    }
+    if (record.folders && !capturedFolderBody) {
+      capturedFolderBody = record.folders;
+      changed = true;
+    }
+    if (record.cursor && !capturedBookmarkCursor) capturedBookmarkCursor = record.cursor;
+    return changed;
+  }
+
+  function restoreStoredBookmarks() {
+    try {
+      if (typeof chrome === "undefined" || typeof chrome.storage.local.get !== "function") return;
+      chrome.storage.local.get({ [XVT_GRAPHQL_BOOKMARKS]: null }, (stored) => {
+        if (absorbStoredBookmarks(stored && stored[XVT_GRAPHQL_BOOKMARKS])) {
+          if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+        }
+      });
+    } catch { /* ignore */ }
+  }
+
   function ingestGraphqlCapture(operation, body) {
     if (!body || typeof body !== "object") return false;
     capturedTweetBodies.push(body);
     if (capturedTweetBodies.length > 40) capturedTweetBodies.shift();
     rememberCapturedUsers(body, new Set());
-    if (operation === "BookmarkTimeline") {
+    const op = String(operation || "");
+    if (op === "BookmarkTimeline" || op === "BookmarkFolderTimeline" || /bookmarktimeline/i.test(op)) {
       const parsed = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(body) : { posts: [], cursor: "" };
       for (const post of parsed.posts || []) {
         if (!post || capturedBookmarkIds.has(post.id)) continue;
@@ -4331,8 +4377,14 @@
         capturedBookmarkPosts.push(post);
       }
       if (parsed.cursor) capturedBookmarkCursor = parsed.cursor;
+      persistGraphqlBookmarks();
     }
-    if (operation === "BookmarkFoldersSlice") capturedFolderBody = body;
+    if (op === "BookmarkFoldersSlice" || /bookmarkfolders/i.test(op)) {
+      capturedFolderBody = body;
+      persistGraphqlBookmarks();
+      if (typeof xFoldersReady !== "undefined") xFoldersReady = false;
+      if (typeof ensureXFolders === "function") ensureXFolders();
+    }
     return true;
   }
 
@@ -4346,15 +4398,124 @@
     }
   }
 
+  function noteGraphqlMessage(data) {
+    if (!data || data.source !== "xvt-graphql") return;
+    ingestGraphqlCapture(data.operation, data.body);
+    if (typeof scan === "function") scan();
+    if (typeof renderReadList === "function" && typeof viewMode !== "undefined" && viewMode === "read") renderReadList(false);
+    if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+  }
+
   if (typeof window !== "undefined" && window.addEventListener) {
     window.addEventListener("message", (event) => {
-      const data = event && event.data;
-      if (!data || data.source !== "xvt-graphql") return;
-      ingestGraphqlCapture(data.operation, data.body);
-      if (typeof scan === "function") scan();
-      if (typeof renderReadList === "function" && typeof viewMode !== "undefined" && viewMode === "read") renderReadList(false);
-      if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+      noteGraphqlMessage(event && event.data);
     });
+    try {
+      if (typeof BroadcastChannel === "function") {
+        const channel = new BroadcastChannel("xvt-graphql");
+        channel.addEventListener("message", (event) => noteGraphqlMessage(event && event.data));
+      }
+    } catch { /* ignore */ }
+    restoreStoredBookmarks();
+    try {
+      if (typeof chrome !== "undefined" && typeof chrome.storage.onChanged.addListener === "function") {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area !== "local" || !changes || !changes[XVT_GRAPHQL_BOOKMARKS]) return;
+          absorbStoredBookmarks(changes[XVT_GRAPHQL_BOOKMARKS].newValue);
+          if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
+        });
+      }
+    } catch { /* ignore */ }
+  }
+
+  function readMediaBitsFromTweet(tweet) {
+    const node = unwrapReadTweet(tweet);
+    const legacy = node && node.legacy || {};
+    const media = (node && Array.isArray(node.media_entities2) && node.media_entities2.length)
+      ? node.media_entities2
+      : ((legacy.extended_entities && legacy.extended_entities.media) || (legacy.entities && legacy.entities.media) || []);
+    const photos = [];
+    let videoPoster = "";
+    let hasVideo = false;
+    let duration = "";
+    for (const item of Array.isArray(media) ? media : []) {
+      const src = String(item && (item.media_url_https || item.media_url) || "").trim();
+      const type = String(item && item.type || "");
+      if (type === "photo" && /^https?:\/\//i.test(src) && photos.indexOf(src) === -1) photos.push(src);
+      if (type === "video" || type === "animated_gif") {
+        hasVideo = true;
+        if (!videoPoster && /^https?:\/\//i.test(src)) videoPoster = src;
+        const ms = item && item.video_info && item.video_info.duration_millis;
+        if (!duration && ms) {
+          const total = Math.round(Number(ms) / 1000);
+          duration = Math.floor(total / 60) + ":" + String(total % 60).padStart(2, "0");
+        }
+      }
+    }
+    return { photos: photos, videoPoster: videoPoster, hasVideo: hasVideo, duration: duration };
+  }
+
+  function readPostFromTweetRecord(tweet) {
+    const outer = unwrapReadTweet(tweet);
+    if (!outer) return null;
+    const displayed = readDisplayedTweet(outer) || outer;
+    const id = readTweetRecordId(displayed) || readTweetRecordId(outer);
+    if (!/^\d{1,30}$/.test(id)) return null;
+    const author = fillCapturedAuthor(readTweetUserBits(displayed) || {}, "");
+    const handleName = String(author.handle || "").replace(/^@+/, "");
+    const media = readMediaBitsFromTweet(displayed);
+    const counts = readCountsFromTweetRecord(outer, id);
+    const reposter = readRetweetedTweet(outer) ? fillCapturedAuthor(readTweetUserBits(outer) || {}, "") : null;
+    return snapshotReadPost({
+      id: id,
+      url: "https://x.com/" + (handleName || "i") + "/status/" + id,
+      handle: author.handle || "",
+      name: author.name || "",
+      avatar: author.avatar || "",
+      text: typeof tweetDisplayText === "function" ? tweetDisplayText(displayed) : "",
+      photos: media.photos,
+      hasVideo: media.hasVideo,
+      videoPoster: media.videoPoster,
+      duration: media.duration,
+      quote: readQuoteFromTweetRecord(outer),
+      repostedBy: reposter,
+      replies: counts ? counts.replies : null,
+      reposts: counts ? counts.reposts : null,
+      likes: counts ? counts.likes : null,
+      countsKnown: !!counts
+    });
+  }
+
+  function readPostsFromTimeline(body) {
+    const posts = [];
+    const seen = new Set();
+    if (!body || typeof body !== "object") return posts;
+    const visited = new Set();
+    const stack = [body];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || visited.has(node)) continue;
+      visited.add(node);
+      if (Array.isArray(node)) {
+        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+        continue;
+      }
+      const packed = node.tweet_results || node.tweetResult || null;
+      const candidate = packed ? (packed.result || packed) : null;
+      if (candidate) {
+        const post = readPostFromTweetRecord(candidate);
+        if (post && !seen.has(post.id)) {
+          seen.add(post.id);
+          posts.push(post);
+        }
+      }
+      const keys = Object.keys(node);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        stack.push(node[keys[i]]);
+      }
+    }
+    return posts.reverse();
   }
   /* READ_MODE_END */
 
@@ -6605,6 +6766,14 @@
     try { return window.name === "xvt-open-on-x"; } catch { return false; }
   }
 
+  function bookmarkCaptureWindow() {
+    try { return window.name === "xvt-bookmarks-capture"; } catch { return false; }
+  }
+
+  function embeddedGraphqlFrame() {
+    try { return !!(window.top && window !== window.top); } catch { return true; }
+  }
+
   function nativePostBypass() {
     const statusId = currentStatusId();
     let pendingTheater = false;
@@ -8151,6 +8320,14 @@
       const parsed = statusFromHref(href);
       if (parsed) return { handle: parsed.handle, id: parsed.id, url: parsed.url, timeEl };
     }
+    const nested = $$("article", article).find((node) => node !== article);
+    if (nested) {
+      const innerTime = $("time", nested);
+      const innerLink = innerTime && (innerTime.closest("a[href]") || null);
+      const innerHref = (innerLink && innerLink.getAttribute("href")) || "";
+      const innerParsed = statusFromHref(innerHref);
+      if (innerParsed) return { handle: innerParsed.handle, id: innerParsed.id, url: innerParsed.url, timeEl: innerTime || timeEl };
+    }
     for (const a of $$('a[href*="/i/broadcasts/"]', article)) hrefs.push(a.getAttribute("href") || "");
     for (const href of hrefs) {
       const broadcast = broadcastFromHref(href);
@@ -8203,9 +8380,19 @@
     // is no separate display name.
     const author = tweetUserBits(article, link.handle);
     const fiberAuthor = reactTweetAuthor(article, link.id);
-    let name = (fiberAuthor && fiberAuthor.name) || author.name;
+    let name = (fiberAuthor && readAuthorNameOk(fiberAuthor.name, fiberAuthor.handle) && fiberAuthor.name) || (readAuthorNameOk(author.name, author.handle) && author.name) || "";
     let handle = (fiberAuthor && fiberAuthor.handle) || author.handle;
     let avatar = (fiberAuthor && fiberAuthor.avatar) || author.avatar;
+    const knownUser = capturedUserByHandle(handle || link.handle);
+    if (knownUser) {
+      if (!readAuthorNameOk(name, handle) && readAuthorNameOk(knownUser.name, knownUser.handle || handle)) name = knownUser.name;
+      if (!avatar && knownUser.avatar) avatar = knownUser.avatar;
+      if (knownUser.handle) handle = knownUser.handle;
+    }
+    const capturedAuthor = fillCapturedAuthor(capturedPostBits(link.id) || {}, handle || link.handle);
+    if (capturedAuthor.name && readAuthorNameOk(capturedAuthor.name, capturedAuthor.handle || handle)) name = capturedAuthor.name;
+    if (capturedAuthor.handle) handle = capturedAuthor.handle;
+    if (capturedAuthor.avatar) avatar = capturedAuthor.avatar;
 
     // Timestamp
     let timeText = "", datetime = "";
@@ -8287,12 +8474,32 @@
     };
   }
 
-  function quoteRootOf(article) {
-    return $('[data-testid="quoteTweet"]', article)
-      || $('[data-slot="embedded-tweet-frame"]', article)
-      || $$("article", article).find((node) => node !== article)
-      || $$('div[role="link"]', article).find((node) => node !== article && ($('[data-testid="User-Name"]', node) || $(".x-middot-group", node)) && ($('[data-testid="tweetText"]', node) || $(".whitespace-pre-wrap", node) || $("time", node) || node.getAttribute("data-href")))
+  function articleIsRepost(article) {
+    if (!article) return false;
+    const context = $('[data-testid="socialContext"]', article);
+    const label = context ? String(context.textContent || "") : "";
+    if (/\breposted\b/i.test(label)) return true;
+    const link = permalinkOf(article);
+    const tweet = link && reactTweetNode(article, link.id);
+    return !!(tweet && readRetweetedTweet(tweet));
+  }
+
+  function quoteRootIn(scope, article) {
+    if (!scope) return null;
+    return $('[data-testid="quoteTweet"]', scope)
+      || $('[data-slot="embedded-tweet-frame"]', scope)
+      || $$("article", scope).find((node) => node !== scope && node !== article)
+      || $$('div[role="link"]', scope).find((node) => node !== scope && node !== article && ($('[data-testid="User-Name"]', node) || $(".x-middot-group", node)) && ($('[data-testid="tweetText"]', node) || $(".whitespace-pre-wrap", node) || $("time", node) || node.getAttribute("data-href")))
       || null;
+  }
+
+  function quoteRootOf(article) {
+    const found = quoteRootIn(article, article);
+    if (!found) return null;
+    // A repost wraps the original post. That original is the card body, and a
+    // quote inside it is the only nested quote.
+    if (articleIsRepost(article) && found !== article) return quoteRootIn(found, article);
+    return found;
   }
 
   function inQuote(node, quoteRoot) {
@@ -8451,6 +8658,10 @@
       quote = captured.quote;
     }
     if (captured.repostedBy) repostedBy = fillCapturedAuthor(Object.assign({}, captured.repostedBy), captured.repostedBy.handle);
+    if (captured.text && (!text || /^RT @/i.test(text))) {
+      text = captured.text;
+      parts = linkifyPlain(captured.text);
+    }
     if (captured.counts) {
       rememberReadCounts(link.id, captured.counts);
     }
@@ -8570,6 +8781,46 @@
     return fromLabel != null ? fromLabel : null;
   }
 
+  function readItemAlreadyListed(post) {
+    if (!post || !post.id) return true;
+    if (readItems.has(post.id)) return true;
+    for (const existing of readItems.values()) {
+      if (!existing) continue;
+      if (existing.url && post.url && existing.url === post.url) return true;
+      if (existing.handle && post.handle && existing.handle === post.handle && existing.text && post.text && existing.text === post.text) return true;
+    }
+    return false;
+  }
+
+  function mergeCapturedReadPosts() {
+    drainGraphqlCaptures();
+    let changed = false;
+    for (let i = 0; i < capturedTweetBodies.length; i++) {
+      const posts = typeof readPostsFromTimeline === "function" ? readPostsFromTimeline(capturedTweetBodies[i]) : [];
+      for (const post of posts) {
+        if (!post) continue;
+        const prev = readItems.get(post.id);
+        if (prev) {
+          if (post.repostedBy && !prev.repostedBy) { prev.repostedBy = post.repostedBy; changed = true; }
+          if (post.name && !readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(post.name, post.handle)) { prev.name = post.name; changed = true; }
+          if (post.avatar && !prev.avatar) { prev.avatar = post.avatar; changed = true; }
+          if (post.countsKnown && !prev.countsKnown) {
+            prev.countsKnown = true;
+            prev.replies = post.replies;
+            prev.reposts = post.reposts;
+            prev.likes = post.likes;
+            changed = true;
+          }
+          continue;
+        }
+        if (readItemAlreadyListed(post) || readItems.size >= MAX_ITEMS) continue;
+        readItems.set(post.id, post);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   function scan() {
     scanQueued = false;
     let added = 0;
@@ -8590,6 +8841,10 @@
           let changed = false;
           for (const k of ["poster", "duration", "avatar", "caption", "captionParts", "datetime", "lang"]) {
             if (!prev[k] && data[k]) { prev[k] = data[k]; changed = true; }
+          }
+          if (!readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(data.name, data.handle || prev.handle)) {
+            prev.name = data.name;
+            changed = true;
           }
           if (data.caption && String(data.caption).length > String(prev.caption || "").length) {
             prev.caption = data.caption;
@@ -8696,6 +8951,7 @@
         }
       }
     }
+    if (mergeCapturedReadPosts()) readAdded++;
     if (added || featuredDirty || readAdded || mosaicAdded || (viewMode === "read" && readRendered.size !== readItems.size) || (viewMode === "mosaic" && mosaicPane === "live" && mosaicRendered.size !== mosaicItems.size)) scheduleRender();
     scheduleStatsCommentsScan();
     if (mode === "theater") {
@@ -15745,6 +16001,11 @@
       discoverXFolderOps();
       if (!readCt0()) { leaveXFolders(); return; }
       const res = await fetchBookmarkFolderList();
+      if (!res || !res.httpStatus) {
+        leaveXFolders();
+        xFoldersReady = false;
+        return;
+      }
       const plan = xFolderAccessPlan(res);
       if (plan.mode !== "x-folders") {
         if (plan.log) logXFolderFallback(plan.reason);
@@ -15758,7 +16019,8 @@
       logXFolderFallback("request");
       leaveXFolders();
     } finally {
-      xFoldersReady = true;
+      xFoldersReady = !!capturedFolderBody;
+      if (!xFoldersReady) xFolderLoad = null;
       if (libraryOpen) renderLibrary(true);
     }
   }
@@ -16074,12 +16336,43 @@
     return "https://x.com/i/history";
   }
 
+  function bookmarksPath(path) {
+    const value = String(path || "");
+    return value === "/i/history" || value === "/i/bookmarks" || value.indexOf("/i/bookmarks/") === 0;
+  }
+
+  function clickBookmarksTab(root) {
+    const scope = root || document;
+    const links = $$('a[href="/i/bookmarks"], a[href="/i/history"], a[href*="/i/bookmarks"], [role="tab"], [role="link"]', scope);
+    for (const node of links) {
+      const label = String(node.textContent || node.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      const href = String(node.getAttribute("href") || "");
+      if (!/^bookmarks$/i.test(label) && href !== "/i/bookmarks" && href.indexOf("/i/history") !== 0) continue;
+      try { node.click(); } catch { /* ignore */ }
+      return true;
+    }
+    return false;
+  }
+
+  async function wakeBookmarksPage(root) {
+    const scope = root || document;
+    clickBookmarksTab(scope);
+    try {
+      const view = scope.defaultView || window;
+      if (view && typeof view.scrollTo === "function") view.scrollTo(0, (scope.documentElement && scope.documentElement.scrollHeight) || 0);
+    } catch { /* ignore */ }
+  }
+
   async function captureBookmarksFromX() {
+    restoreStoredBookmarks();
+    drainGraphqlCaptures();
+    if (capturedBookmarkPosts.length) return true;
     const path = String(location.pathname || "");
-    if (path === "/i/history" || path === "/i/bookmarks" || path.indexOf("/i/bookmarks/") === 0) {
-      for (let i = 0; i < 12 && !capturedBookmarkPosts.length; i++) {
+    if (bookmarksPath(path)) {
+      for (let i = 0; i < 16 && !capturedBookmarkPosts.length; i++) {
         drainGraphqlCaptures();
-        window.scrollTo(0, document.documentElement.scrollHeight);
+        restoreStoredBookmarks();
+        await wakeBookmarksPage(document);
         await waitMs(400);
       }
       return capturedBookmarkPosts.length > 0;
@@ -16088,13 +16381,18 @@
     try {
       popup = window.open(bookmarksCaptureUrl(), "xvt-bookmarks-capture", "popup=yes,width=520,height=760");
     } catch { popup = null; }
-    for (let i = 0; i < 20 && !capturedBookmarkPosts.length; i++) {
+    for (let i = 0; i < 24 && !capturedBookmarkPosts.length; i++) {
       drainGraphqlCaptures();
+      restoreStoredBookmarks();
       try {
-        if (popup && !popup.closed) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
+        if (popup && !popup.closed) {
+          clickBookmarksTab(popup.document);
+          popup.scrollTo(0, popup.document.documentElement.scrollHeight);
+        }
       } catch { /* the popup is cross-document until X finishes the redirect */ }
       await waitMs(400);
     }
+    try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
     return capturedBookmarkPosts.length > 0;
   }
 
@@ -16112,6 +16410,7 @@
       }
       libraryBookmarksStatus = "loading";
       if (libraryOpen) renderLibrary(true);
+      restoreStoredBookmarks();
       drainGraphqlCaptures();
       if (!capturedBookmarkPosts.length) await captureBookmarksFromX();
       drainGraphqlCaptures();
@@ -18312,9 +18611,11 @@
     const link = permalinkOf(article);
     if (!link) return null;
     const bits = tweetUserBits(article, link.handle);
+    const known = capturedUserByHandle(bits.handle || link.handle);
     const text = tweetTextNodes(article, true)[0] || null;
+    const resolved = (readAuthorNameOk(bits.name, bits.handle) && bits.name) || (known && known.name) || "";
     return {
-      name: bits.name || link.handle,
+      name: resolved || link.handle,
       handle: bits.handle || ("@" + link.handle),
       avatar: bits.avatar,
       timeText: link.timeEl ? link.timeEl.textContent.trim() : "",
@@ -18743,7 +19044,15 @@
     });
     if (plan === "skip" || plan === "lookup") return;
     if (plan === "tag-inners") { tagStageInners(player); return; }
-    if (plan === "mark-only") { stampTheaterTarget(article); fillWatchMeta(article); return; }
+    if (plan === "mark-only") {
+      stampTheaterTarget(article);
+      if (stagePlayer && !article.contains(stagePlayer)) {
+        stagePlayer.removeAttribute("data-xvt-stage-player");
+        stagePlayer = null;
+      }
+      fillWatchMeta(article);
+      return;
+    }
     stageWithoutGap(article, player);
   }
 
@@ -18945,10 +19254,13 @@
   function refreshTheaterTarget() {
     if (documentFullscreenElement()) return;
     if (mode !== "theater" || !theaterId) return;
+    const wanted = findArticleById(theaterId) || (currentStatusId() === theaterId ? firstTweetArticle() : null);
+    if (wanted) { markTheaterTarget(wanted); return; }
     const current = $("[data-xvt-theater-target]");
-    if (current && current.isConnected) { markTheaterTarget(current); return; }
-    const article = findArticleById(theaterId) || (currentStatusId() === theaterId ? firstTweetArticle() : null);
-    if (article) markTheaterTarget(article);
+    if (current && current.isConnected) {
+      const link = permalinkOf(current);
+      if (link && String(link.id) === String(theaterId)) markTheaterTarget(current);
+    }
   }
 
   function fullscreenTarget(article) {
@@ -20803,6 +21115,16 @@
   function init() {
     // Open on X popups stay on X's own page. xvt=native covers the first load,
     // and the window name covers later redirects that drop the query.
+    if (embeddedGraphqlFrame()) return;
+    if (bookmarkCaptureWindow()) {
+      const tick = () => {
+        drainGraphqlCaptures();
+        wakeBookmarksPage(document);
+      };
+      tick();
+      setInterval(tick, 500);
+      return;
+    }
     if (openOnXPopupWindow() || nativePostQuery(location.search)) return;
     let bootedWatch = false;
     try {

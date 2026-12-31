@@ -220,6 +220,8 @@ test("watch-stage entry does not jump the timeline or force layout while marks a
   assert.match(fnBody(content, "waitForPlayerThenPlay"), /clickPosterPlay\s*\(/);
   assert.match(fnBody(content, "revealTheaterArticle"), /theaterScrollPlan\s*\(/);
   assert.match(fnBody(content, "markTheaterTarget"), /restagePlan\s*\(/);
+  assert.match(fnBody(content, "markTheaterTarget"), /stagePlayer && !article\.contains\(stagePlayer\)/);
+  assert.match(fnBody(content, "refreshTheaterTarget"), /findArticleById\(theaterId\)/);
   assert.equal(content.includes("function tryPlay("), false);
   assert.equal(content.includes("function stageThePlayer("), false);
   assert.equal(content.includes("function expandTheaterPlayer("), false);

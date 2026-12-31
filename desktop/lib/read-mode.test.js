@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline };"
   )();
 }
 
@@ -368,6 +368,8 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.equal(api.decodeHtmlEntities("Tom &amp; Jerry"), "Tom & Jerry");
   assert.equal(api.readMetricLine({ id: "111", countsKnown: false, replies: 4, reposts: 4, likes: 76 }), "");
   assert.equal(api.readAuthorNameOk("Tesla", "@Tesla"), true);
+  assert.equal(api.readAuthorNameOk("LIVE", "@RealAmVoice"), false);
+  assert.equal(api.readAuthorNameOk("Broadcast", "@RealAmVoice"), false);
   assert.equal(api.readAuthorNameOk("2h", "@Tesla"), false);
   assert.equal(api.readAuthorNameOk("Dec 31", "@Tesla"), false);
   assert.match(content, /legacy\.reply_count/);
@@ -527,6 +529,19 @@ test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote
   assert.equal(repost.repostedBy.handle, "@PostHuman_Swarm");
   assert.match(repost.repostedBy.avatar, /JI7fjkjF_normal\.jpg$/);
   assert.match(repost.quote.text, /THE 2026 AI DEBATE IN 60 SECONDS/);
+  const outerRepost = api.readPostBitsFromTimeline(home, "2138744090074169557");
+  assert.equal(outerRepost.name, "HealthRanger");
+  assert.equal(outerRepost.repostedBy.handle, "@PostHuman_Swarm");
+  assert.equal(outerRepost.counts.likes, 29);
+  const timelinePosts = api.readPostsFromTimeline(home);
+  const listedRepost = timelinePosts.find((post) => post && post.id === "2138738179364827639");
+  assert.ok(listedRepost);
+  assert.equal(listedRepost.name, "HealthRanger");
+  assert.equal(listedRepost.handle, "@HealthRanger");
+  assert.equal(listedRepost.repostedBy.name, "☢️ 𝗣𝗢𝗦𝗧-𝗛𝗨𝗠𝗔𝗡 𝗦𝗪𝗔𝗥𝗠");
+  assert.match(listedRepost.text, /This is accurate, and also hilarious to read/);
+  assert.equal(listedRepost.countsKnown, true);
+  assert.equal(listedRepost.likes, 29);
 
   const detail = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "tweet-detail.json"), "utf8"));
   const focal = api.readFocalFromTweetDetail(detail, "2138759604582383898");

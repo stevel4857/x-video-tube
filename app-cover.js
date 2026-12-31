@@ -57,7 +57,8 @@
     var search = "";
     try { search = location.search || ""; } catch (e) { search = ""; }
     if (/(?:^|[?&])xvt=theater(?:&|$)/.test(search)) return false;
-    try { if (window.name === "xvt-open-on-x") return true; } catch (e0) { /* ignore */ }
+    try { if (window.name === "xvt-open-on-x" || window.name === "xvt-bookmarks-capture") return true; } catch (e0) { /* ignore */ }
+    try { if (window.top && window !== window.top) return true; } catch (e1) { return true; }
     if (/(?:^|[?&])xvt=native(?:&|$)/.test(search)) return true;
     var id = statusId(location.pathname);
     if (!id) return false;

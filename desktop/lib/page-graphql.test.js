@@ -13,13 +13,20 @@ test("the page observer is a MAIN-world document_start script and only watches X
   const entry = manifest.content_scripts.find((item) => item.js && item.js[0] === "page-graphql.js");
   assert.equal(entry.run_at, "document_start");
   assert.equal(entry.world, "MAIN");
+  assert.equal(entry.all_frames, true);
+  assert.equal(manifest.content_scripts.find((item) => item.js && item.js[0] === "content.js").all_frames, true);
   assert.match(observer, /window\.fetch = function/);
   assert.match(observer, /response\.clone\(\)\.json\(\)/);
   assert.match(observer, /MorphX captured/);
   assert.doesNotMatch(observer, /x-client-transaction-id/);
   assert.match(content, /ingestGraphqlCapture/);
   assert.match(content, /drainGraphqlCaptures/);
+  assert.match(content, /xvt-bookmarks-capture/);
+  assert.match(content, /BroadcastChannel/);
+  assert.match(observer, /BroadcastChannel/);
+  assert.match(observer, /window\.parent/);
   assert.doesNotMatch(content, /gqlTimeline\("TweetDetail"/);
+  assert.doesNotMatch(content, /gqlTimeline\("BookmarkFoldersSlice"/);
 });
 
 test("page fetch responses pass through the observer into the capture queue", async () => {
