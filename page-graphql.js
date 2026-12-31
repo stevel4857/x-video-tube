@@ -53,9 +53,9 @@
     try { target.postMessage(message, "*"); } catch (e) { /* ignore */ }
   }
 
-  function publish(operation, body) {
+  function publish(operation, body, status) {
     if (!operation || body == null) return;
-    var message = { source: "xvt-graphql", operation: operation, body: body };
+    var message = { source: "xvt-graphql", operation: operation, body: body, status: status || 200 };
     window.__xvtGraphqlQueue.push(message);
     try { console.info("MorphX captured " + operation); } catch (e) { /* ignore */ }
     try { window.postMessage(message, "*"); } catch (e) { /* ignore */ }
@@ -75,9 +75,13 @@
     if (!graphqlUrl(url) || !response || typeof response.clone !== "function") return;
     var operation = operationFromUrl(url) || operationFromBody(requestBody) || "GraphQL";
     try {
+      if (response.status === 429) {
+        publish(operation, { errors: [{ message: "Rate limit exceeded", code: 88 }] }, 429);
+        return;
+      }
       response.clone().json().then(function (body) {
         if (!bodyLooksUseful(body, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
-        publish(operation, body);
+        publish(operation, body, response.status);
       }).catch(function () { /* the page still owns the original response */ });
     } catch (e) { /* ignore */ }
   }
@@ -113,7 +117,7 @@
       try {
         var parsed = xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText || "null");
         if (!bodyLooksUseful(parsed, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
-        publish(operation, parsed);
+        publish(operation, parsed, xhr.status);
       } catch (e) { /* ignore */ }
     });
     return xhrSend.apply(this, arguments);

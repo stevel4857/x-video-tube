@@ -4280,6 +4280,9 @@
   const capturedBookmarkIds = new Set();
   let capturedFolderBody = null;
   let capturedBookmarkCursor = "";
+  let lastLoggedBookmarkCount = -1;
+  let graphqlRateLimitedUntil = 0;
+  const capturedPostById = new Map();
 
   function rememberCapturedUsers(node, seen) {
     if (!node || typeof node !== "object" || seen.has(node)) return;
@@ -4289,7 +4292,15 @@
       return;
     }
     const bits = typeof readUserBitsFromResult === "function" ? readUserBitsFromResult(node) : null;
-    if (bits && bits.handle) capturedUsersByScreenName.set(bits.handle.replace(/^@+/, "").toLowerCase(), bits);
+    if (bits && bits.handle) {
+      const key = bits.handle.replace(/^@+/, "").toLowerCase();
+      const prev = capturedUsersByScreenName.get(key);
+      capturedUsersByScreenName.set(key, {
+        name: (bits.name || (prev && prev.name) || ""),
+        handle: bits.handle || (prev && prev.handle) || "",
+        avatar: (bits.avatar || (prev && prev.avatar) || "")
+      });
+    }
     const keys = Object.keys(node);
     for (const key of keys) rememberCapturedUsers(node[key], seen);
   }
@@ -4299,9 +4310,38 @@
     return key ? capturedUsersByScreenName.get(key) || null : null;
   }
 
+  function rememberCapturedPosts(body) {
+    if (!body || typeof readPostsFromTimeline !== "function") return;
+    const posts = readPostsFromTimeline(body);
+    for (const post of posts) {
+      if (!post || !post.id) continue;
+      capturedPostById.set(post.id, post);
+    }
+  }
+
   function capturedPostBits(id) {
     const key = String(id || "");
     if (!key) return null;
+    const latest = capturedPostById.get(key);
+    if (latest) {
+      return {
+        id: latest.id,
+        counts: latest.countsKnown ? {
+          structured: true,
+          matched: true,
+          restId: latest.id,
+          replies: latest.replies,
+          reposts: latest.reposts,
+          likes: latest.likes
+        } : null,
+        name: latest.name || "",
+        handle: latest.handle || "",
+        avatar: latest.avatar || "",
+        text: latest.text || "",
+        quote: latest.quote || null,
+        repostedBy: latest.repostedBy || null
+      };
+    }
     for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
       const bits = readPostBitsFromTimeline(capturedTweetBodies[i], key);
       if (bits && (bits.counts || bits.name || bits.handle || bits.quote || bits.repostedBy)) return bits;
@@ -4375,7 +4415,11 @@
     return !!(data && (data.bookmark_timeline_v2 || data.bookmark_timeline || data.bookmark_collection_timeline));
   }
 
-  function ingestGraphqlCapture(operation, body) {
+  function ingestGraphqlCapture(operation, body, status) {
+    if (Number(status) === 429) {
+      graphqlRateLimitedUntil = Date.now() + 60000;
+      return false;
+    }
     if (typeof body === "string") {
       try { body = JSON.parse(body); } catch { return false; }
     }
@@ -4393,8 +4437,12 @@
       }
       if (parsed.cursor) capturedBookmarkCursor = parsed.cursor;
       persistGraphqlBookmarks();
-      try { console.info("MorphX parsed " + (op || "BookmarkTimeline") + ": " + capturedBookmarkPosts.length + " bookmarks"); } catch { /* ignore */ }
+      if (capturedBookmarkPosts.length !== lastLoggedBookmarkCount) {
+        lastLoggedBookmarkCount = capturedBookmarkPosts.length;
+        try { console.info("MorphX parsed " + (op || "BookmarkTimeline") + ": " + capturedBookmarkPosts.length + " bookmarks"); } catch { /* ignore */ }
+      }
     }
+    rememberCapturedPosts(body);
     if (op === "BookmarkFoldersSlice" || /bookmarkfolders/i.test(op)) {
       capturedFolderBody = body;
       persistGraphqlBookmarks();
@@ -4410,13 +4458,13 @@
     if (!Array.isArray(queue)) return;
     while (queue.length) {
       const message = queue.shift();
-      if (message && message.source === "xvt-graphql") ingestGraphqlCapture(message.operation, message.body);
+      if (message && message.source === "xvt-graphql") ingestGraphqlCapture(message.operation, message.body, message.status);
     }
   }
 
   function noteGraphqlMessage(data) {
     if (!data || data.source !== "xvt-graphql") return;
-    ingestGraphqlCapture(data.operation, data.body);
+    ingestGraphqlCapture(data.operation, data.body, data.status);
     if (typeof scan === "function") scan();
     if (typeof renderReadList === "function" && typeof viewMode !== "undefined" && viewMode === "read") renderReadList(false);
     if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
@@ -4516,7 +4564,7 @@
         for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
         continue;
       }
-      const packed = node.tweet_results || node.tweetResult || null;
+      const packed = node.tweet_results || node.tweetResult || node.tweetResults || null;
       const candidate = packed ? (packed.result || packed) : null;
       if (candidate) {
         const post = readPostFromTweetRecord(candidate);
@@ -4527,11 +4575,26 @@
       }
       const keys = Object.keys(node);
       for (let i = keys.length - 1; i >= 0; i--) {
-        if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;
+        if (keys[i] === "tweet_results" || keys[i] === "tweetResult" || keys[i] === "tweetResults") continue;
         stack.push(node[keys[i]]);
       }
     }
     return posts.reverse();
+  }
+
+  function timelineCapturePlan(state) {
+    const next = state && typeof state === "object" ? state : {};
+    const pages = Math.max(0, Number(next.pages) || 0);
+    const maxPages = Math.max(1, Number(next.maxPages) || 4);
+    const cursor = String(next.cursor || "");
+    const seen = Array.isArray(next.seenCursors) ? next.seenCursors.map(String) : [];
+    const newIds = Math.max(0, Number(next.newIds) || 0);
+    if (next.rateLimited) return { action: "stop", reason: "rate-limit", waitMs: 60000 };
+    if (next.windowOpen && next.otherWindow) return { action: "stop", reason: "busy", waitMs: 0 };
+    if (pages >= maxPages) return { action: "stop", reason: "page-cap", waitMs: 0 };
+    if (cursor && seen.indexOf(cursor) !== -1) return { action: "stop", reason: "cursor-repeat", waitMs: 0 };
+    if (pages > 0 && newIds === 0) return { action: "stop", reason: "no-new-ids", waitMs: 0 };
+    return { action: "continue", reason: "more", waitMs: 0 };
   }
   /* READ_MODE_END */
 
@@ -5037,6 +5100,27 @@
       const feed = url.searchParams.get("f") || "";
       if (current.toLowerCase() === nextQuery.toLowerCase() && feed === "live") return "";
       return myChannelUrl(handle, mode);
+    } catch {
+      return "";
+    }
+  }
+  function modeSwitchSearchUrl(href, mode) {
+    try {
+      const url = new URL(String(href || ""), "https://x.com");
+      if (!/^\/search\/?$/.test(url.pathname)) return "";
+      const current = String(url.searchParams.get("q") || "").replace(/\s+/g, " ").trim();
+      if (!current || channelHandleFromQuery(current)) return "";
+      const nextMode = normalizeViewMode(mode);
+      let next = current
+        .replace(/\s*filter:native_video\b/ig, " ")
+        .replace(/\s*filter:images\b/ig, " ")
+        .replace(/\s*filter:media\b/ig, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (nextMode === "mosaic") next = (next + " filter:images").trim();
+      else if (nextMode === "watch") next = (next + " filter:native_video").trim();
+      if (next.toLowerCase() === current.toLowerCase()) return "";
+      return "https://x.com/search?q=" + encodeURIComponent(next) + "&f=live";
     } catch {
       return "";
     }
@@ -8678,14 +8762,24 @@
 
     const captured = fillCapturedAuthor(capturedPostBits(link.id) || {}, handle);
     if (captured.name && readAuthorNameOk(captured.name, captured.handle || handle)) name = captured.name;
+    const knownName = capturedUserByHandle(handle || link.handle);
+    if (knownName && readAuthorNameOk(knownName.name, knownName.handle || handle) && (!readAuthorNameOk(name, handle) || String(name).replace(/^@+/, "").toLowerCase() === String(handle || "").replace(/^@+/, "").toLowerCase())) {
+      name = knownName.name;
+    }
     const mineName = typeof signedInDisplayName === "function" ? signedInDisplayName(handle || link.handle) : "";
-    if (mineName && !readAuthorNameOk(name, handle)) name = mineName;
+    if (mineName && (!readAuthorNameOk(name, handle) || String(name).replace(/^@+/, "").toLowerCase() === String(handle || "").replace(/^@+/, "").toLowerCase())) name = mineName;
     if (captured.handle) handle = captured.handle;
     if (captured.avatar) avatar = captured.avatar;
-    if (captured.quote && (captured.quote.text || captured.quote.name || captured.quote.avatar || (captured.quote.photos && captured.quote.photos.length))) {
+    if (captured.repostedBy) {
+      repostedBy = fillCapturedAuthor(Object.assign({}, captured.repostedBy), captured.repostedBy.handle);
+      quote = captured.quote || null;
+    } else if (captured.quote && (captured.quote.text || captured.quote.name || captured.quote.avatar || (captured.quote.photos && captured.quote.photos.length))) {
       quote = captured.quote;
     }
-    if (captured.repostedBy) repostedBy = fillCapturedAuthor(Object.assign({}, captured.repostedBy), captured.repostedBy.handle);
+    if ((repostedBy || articleIsRepost(article)) && quote && (!text || String(quote.text || "") === String(text || "") || /^RT @/i.test(text))) {
+      if (!text && quote.text) text = quote.text;
+      quote = captured.repostedBy ? (captured.quote || null) : null;
+    }
     if (captured.text && (!text || /^RT @/i.test(text))) {
       text = captured.text;
       parts = linkifyPlain(captured.text);
@@ -8846,10 +8940,11 @@
         if (!post) continue;
         const prev = readItems.get(post.id);
         if (prev) {
-          if (post.repostedBy && !prev.repostedBy) { prev.repostedBy = post.repostedBy; changed = true; }
-          if (post.name && !readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(post.name, post.handle)) { prev.name = post.name; changed = true; }
+          if (post.repostedBy) { prev.repostedBy = post.repostedBy; changed = true; }
+          if (post.repostedBy) { prev.quote = post.quote || null; changed = true; }
+          if (post.name && readAuthorNameOk(post.name, post.handle) && (!readAuthorNameOk(prev.name, prev.handle) || String(prev.name).replace(/^@+/, "").toLowerCase() === String(prev.handle || "").replace(/^@+/, "").toLowerCase())) { prev.name = post.name; changed = true; }
           if (post.avatar && !prev.avatar) { prev.avatar = post.avatar; changed = true; }
-          if (post.text && !prev.text) { prev.text = post.text; changed = true; }
+          if (post.text && (!prev.text || /^RT @/i.test(prev.text))) { prev.text = post.text; changed = true; }
           const known = capturedUserByHandle(prev.handle || post.handle);
           if (known && !readAuthorNameOk(prev.name, prev.handle) && readAuthorNameOk(known.name, known.handle || prev.handle)) {
             prev.name = known.name;
@@ -10862,6 +10957,11 @@
       navigateApp(channelUrl);
       return;
     }
+    const searchUrl = modeSwitchSearchUrl(location.href, viewMode);
+    if (searchUrl) {
+      navigateApp(searchUrl);
+      return;
+    }
     scan();
     applyViewChrome();
     if (viewMode === "read") renderReadList(true);
@@ -11156,25 +11256,32 @@
   async function captureChannelFromX(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     if (!clean) return false;
+    if (captureWindowBusy || graphqlRateLimitedUntil > Date.now()) return false;
+    captureWindowBusy = true;
     let popup = null;
     try {
       popup = window.open("https://x.com/" + clean, "xvt-timeline-capture", "popup=yes,width=520,height=760");
     } catch { popup = null; }
-    for (let i = 0; i < 20; i++) {
-      drainGraphqlCaptures();
-      if (typeof mergeCapturedReadPosts === "function") mergeCapturedReadPosts();
-      const found = Array.from(readItems.values()).some((post) => {
-        const author = String(post && post.handle || "").replace(/^@+/, "").toLowerCase();
-        const reposter = String(post && post.repostedBy && post.repostedBy.handle || "").replace(/^@+/, "").toLowerCase();
-        return author === clean.toLowerCase() || reposter === clean.toLowerCase();
-      });
-      if (found && i > 2) break;
-      try {
-        if (popup && !popup.closed) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
-      } catch { /* the popup stays cross-document until the profile finishes loading */ }
-      await waitMs(400);
+    try {
+      for (let i = 0; i < 4; i++) {
+        drainGraphqlCaptures();
+        if (typeof mergeCapturedReadPosts === "function") mergeCapturedReadPosts();
+        const plan = timelineCapturePlan({
+          pages: i,
+          maxPages: 4,
+          newIds: 1,
+          rateLimited: graphqlRateLimitedUntil > Date.now()
+        });
+        if (plan.action === "stop") break;
+        try {
+          if (popup && !popup.closed && i < 2) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
+        } catch { /* the popup stays cross-document until the profile finishes loading */ }
+        await waitMs(500);
+      }
+    } finally {
+      try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
+      captureWindowBusy = false;
     }
-    try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
     if (viewMode === "read" && typeof renderReadList === "function") renderReadList(true);
     return true;
   }
@@ -16535,36 +16642,55 @@
     } catch { /* ignore */ }
   }
 
+  let captureWindowBusy = false;
+  let bookmarkCaptureDone = false;
+
   async function captureBookmarksFromX() {
     restoreStoredBookmarks();
     drainGraphqlCaptures();
     if (capturedBookmarkPosts.length) return true;
+    if (bookmarkCaptureDone || captureWindowBusy) return capturedBookmarkPosts.length > 0;
+    if (graphqlRateLimitedUntil > Date.now()) return false;
+    captureWindowBusy = true;
     const path = String(location.pathname || "");
-    if (bookmarksPath(path)) {
-      for (let i = 0; i < 16 && !capturedBookmarkPosts.length; i++) {
+    let popup = null;
+    let pages = 0;
+    let before = capturedBookmarkPosts.length;
+    const seenCursors = [];
+    try {
+      if (!bookmarksPath(path)) {
+        try { popup = window.open(bookmarksCaptureUrl(), "xvt-bookmarks-capture", "popup=yes,width=520,height=760"); } catch { popup = null; }
+      } else {
+        clickBookmarksTab(document);
+      }
+      for (let i = 0; i < 8; i++) {
         drainGraphqlCaptures();
         restoreStoredBookmarks();
-        await wakeBookmarksPage(document);
-        await waitMs(400);
+        const cursor = capturedBookmarkCursor || "";
+        const plan = timelineCapturePlan({
+          pages: pages,
+          maxPages: 4,
+          cursor: cursor,
+          seenCursors: seenCursors,
+          newIds: capturedBookmarkPosts.length - before,
+          rateLimited: graphqlRateLimitedUntil > Date.now()
+        });
+        if (cursor && seenCursors.indexOf(cursor) === -1) seenCursors.push(cursor);
+        if (plan.action === "stop" && (capturedBookmarkPosts.length || plan.reason !== "no-new-ids" || i > 2)) break;
+        if (plan.action === "stop" && plan.reason === "rate-limit") break;
+        before = capturedBookmarkPosts.length;
+        pages++;
+        try {
+          if (popup && !popup.closed && pages <= 3) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
+          else if (!popup && pages <= 3) window.scrollTo(0, document.documentElement.scrollHeight);
+        } catch { /* the popup is cross-document until X finishes the redirect */ }
+        await waitMs(500);
       }
-      return capturedBookmarkPosts.length > 0;
+    } finally {
+      try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
+      captureWindowBusy = false;
+      bookmarkCaptureDone = true;
     }
-    let popup = null;
-    try {
-      popup = window.open(bookmarksCaptureUrl(), "xvt-bookmarks-capture", "popup=yes,width=520,height=760");
-    } catch { popup = null; }
-    for (let i = 0; i < 24 && !capturedBookmarkPosts.length; i++) {
-      drainGraphqlCaptures();
-      restoreStoredBookmarks();
-      try {
-        if (popup && !popup.closed) {
-          clickBookmarksTab(popup.document);
-          popup.scrollTo(0, popup.document.documentElement.scrollHeight);
-        }
-      } catch { /* the popup is cross-document until X finishes the redirect */ }
-      await waitMs(400);
-    }
-    try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
     return capturedBookmarkPosts.length > 0;
   }
 
@@ -16598,7 +16724,7 @@
       libraryBookmarksLoad = null;
       if (libraryBookmarksReload) {
         libraryBookmarksReload = false;
-        loadLibraryBookmarks();
+        if (libraryOpen) renderLibrary(true);
       }
     }
   }
@@ -21296,12 +21422,15 @@
     // and the window name covers later redirects that drop the query.
     if (embeddedGraphqlFrame()) return;
     if (bookmarkCaptureWindow()) {
+      let steps = 0;
       const tick = () => {
         drainGraphqlCaptures();
-        wakeBookmarksPage(document);
+        if (steps === 0 && bookmarksPath(location.pathname)) clickBookmarksTab(document);
+        steps++;
+        if (steps >= 4) clearInterval(timer);
       };
       tick();
-      setInterval(tick, 500);
+      const timer = setInterval(tick, 800);
       return;
     }
     if (openOnXPopupWindow() || nativePostQuery(location.search)) return;
