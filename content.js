@@ -2285,7 +2285,10 @@
   function fillMissingGraphqlVariable(name) {
     const key = String(name || "");
     if (!key) return false;
-    if (key.indexOf("__relay_internal__pv__") === 0) return false;
+    if (key.indexOf("__relay_internal__pv__") === 0) {
+      if (key.indexOf("appviewerisloggedin") !== -1) return true;
+      return X_RELAY_PROVIDERS[key] === true;
+    }
     if (/^with/i.test(key) || key === "includePromotedContent") return true;
     if (key === "cursor") return null;
     return false;
@@ -3846,7 +3849,11 @@
       method: "POST",
       variables: {
         tweet_text: String(text || ""),
-        reply: { exclude_reply_user_ids: [], in_reply_to_tweet_id: String(id || "").trim() }
+        media: { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: [],
+        reply: { exclude_reply_user_ids: [], in_reply_to_tweet_id: String(id || "").trim() },
+        dark_request: false,
+        disallowed_reply_options: null
       },
       resultFields: ["create_tweet"]
     };
@@ -9400,7 +9407,7 @@
 
   async function runReadGraphqlAction(plan) {
     try { await discoverXOpsFromBundles(); } catch { /* ignore */ }
-    const features = plan.operation === "CreateTweet" ? X_CREATE_TWEET_FEATURES : null;
+    const features = plan.operation === "CreateTweet" ? featuresForOperation("CreateTweet") : null;
     return runReadActionMutation(plan, async (request) => {
       try { return await gql(request.operation, request.variables, request.method, features); }
       catch { return { httpStatus: 0, body: null }; }
@@ -10136,9 +10143,10 @@
   }
 
   async function gqlTimeline(name, variables) {
-    let features = channelTimelineFeatures();
-    const toggles = { withArticlePlainText: false };
-    const vars = Object.assign({}, variables || {});
+    try { await discoverXOpsFromBundles(); } catch { /* use fallback ids */ }
+    let features = featuresForOperation(name) || channelTimelineFeatures();
+    const toggles = togglesForOperation(name) || { withArticlePlainText: false };
+    let vars = relayProvidersForOperation(name, Object.assign({}, variables || {}));
     let last = { httpStatus: 0, body: null };
     for (const id of opIds(name)) {
       for (let attempt = 0; attempt < 8; attempt++) {
@@ -10164,7 +10172,7 @@
       }
       const status = last && last.httpStatus;
       if (status >= 200 && status < 300) return last;
-      if (status && status !== 404 && status !== 403 && status !== 400 && status !== 422) return last;
+      if (status && status !== 404 && status !== 403 && status !== 401 && status !== 400 && status !== 422) return last;
     }
     return last;
   }
@@ -13443,21 +13451,21 @@
     UserMedia: ["QWOimofaocjeRda7Tm5pNA", "VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "D6z-FJI2pKuwEeYYxVIGbg", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
     UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q", "xVdXIBtRqlmSdNtJFJv-Ug"],
-    SearchTimeline: ["vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw", "WcMk5GS1l9BTv_pVWxqS8A"],
-    SearchByRawQuery: ["27SEaLg8xbZ1B6h29v_CLA"],
-    TweetDetail: ["JSFuBgYJEe9FMyB4P9XwwA", "HZWNn_49t0wTuTbt_KKd2w", "dQDdKtt882nl-Km98FJGSQ", "lAupyVZsL-_LtGuRfwzAaQ"],
+    SearchTimeline: ["sWZ1gDRWJeyq091NSuyu8A", "vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw", "WcMk5GS1l9BTv_pVWxqS8A"],
+    SearchByRawQuery: ["cYV_uJTpW2nt6m4PSKKRsQ", "27SEaLg8xbZ1B6h29v_CLA"],
+    TweetDetail: ["4JZY_uKkLE8UD637ceBc-A", "lAupyVZsL-_LtGuRfwzAaQ", "JSFuBgYJEe9FMyB4P9XwwA", "HZWNn_49t0wTuTbt_KKd2w", "dQDdKtt882nl-Km98FJGSQ"],
     NotificationsTimeline: ["RCtPKym4fKYKfBr2M4ULbg", "XANkUc-HLIcCl8q85rGC2A", "Dq3rS49hDF4W-3cNQyTxUg"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
     bookmarkTweetToFolder: ["4KHZvvNbHNf07bsgnL9gWA"],
-    CreateBookmark: ["9559L3Eb62SZndMSVHIeNw", "aoDbu3RHznuiSkQ9aNM67Q"],
-    DeleteBookmark: ["jTTS9lZmxUq-eYwmY8pHiA", "Wlmlj2-xzyS1GN3a6cj-mQ"],
+    CreateBookmark: ["aoDbu3RHznuiSkQ9aNM67Q", "9559L3Eb62SZndMSVHIeNw"],
+    DeleteBookmark: ["Wlmlj2-xzyS1GN3a6cj-mQ", "jTTS9lZmxUq-eYwmY8pHiA"],
     DeleteBookmarkFolder: ["2UTTsO-6zs93XqlEUZPsSg"],
-    FavoriteTweet: ["gWHQmsY1Atd_XuOoMR2v5A", "lI07N6Otwv1PhnEgXILM7A"],
-    UnfavoriteTweet: ["jd_5MSDRzKH4MJ3c4BmrqQ", "ZYKSe-w7KEslx3JhSIk5LA"],
-    CreateRetweet: ["lBRHQaQKWQwF0eaGzH209w", "mbRO74GrOvSfRcJnlMapnQ"],
-    DeleteRetweet: ["TSIYEnua4u_yleM5nrWzFw", "ZyZigVsNiFO6v1dEks1eWg"],
-    CreateTweet: ["I71RcOCR-8JJZwrAEM1ylQ", "l4hk8uVGvR-a8kzQ4nOhPA"]
+    FavoriteTweet: ["lI07N6Otwv1PhnEgXILM7A", "gWHQmsY1Atd_XuOoMR2v5A"],
+    UnfavoriteTweet: ["ZYKSe-w7KEslx3JhSIk5LA", "jd_5MSDRzKH4MJ3c4BmrqQ"],
+    CreateRetweet: ["mbRO74GrOvSfRcJnlMapnQ", "lBRHQaQKWQwF0eaGzH209w"],
+    DeleteRetweet: ["ZyZigVsNiFO6v1dEks1eWg", "TSIYEnua4u_yleM5nrWzFw"],
+    CreateTweet: ["XDnXQiTvqHPuGYj-cyt0dQ", "I71RcOCR-8JJZwrAEM1ylQ", "l4hk8uVGvR-a8kzQ4nOhPA"]
   };
   // X's rebuilt web app renamed several write operations. The request path and
   // the query id both have to use the name the current bundle publishes.
@@ -13488,31 +13496,111 @@
     DeleteRetweet: "ZyZigVsNiFO6v1dEks1eWg",
     CreateTweet: "l4hk8uVGvR-a8kzQ4nOhPA"
   };
-  const X_CREATE_TWEET_FEATURES = {
+  const X_RELAY_PROVIDERS = {
+    __relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider: true,
+    __relay_internal__pv__xclientsfeaturestranslationgroktranslatedpostenabledrelayprovider: true,
+    __relay_internal__pv__replydownvoteenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestweetcomponentspostctapostctafetchenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestweetcomponentsgrokanalyzepostrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestranslationnoteautotranslationenabledrelayprovider: true,
+    __relay_internal__pv__brandpartnerlabelenabledrelayprovider: false,
+    __relay_internal__pv__brandpartnerreviewenabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestweetcomponentsmediavideochaptersfetchenabledrelayprovider: false,
+    __relay_internal__pv__brandpartnertaggingenabledrelayprovider: false,
+    __relay_internal__pv__composerv2enabledrelayprovider: false,
+    __relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider: true,
+    __relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider: true,
+    __relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider: false
+  };
+  const X_CREATE_TWEET_FEATURE_NAMES = [
+    "premium_content_api_read_enabled",
+    "communities_web_enable_tweet_community_results_fetch",
+    "c9s_tweet_anatomy_moderator_badge_enabled",
+    "responsive_web_grok_analyze_button_fetch_trends_enabled",
+    "responsive_web_grok_analyze_post_followups_enabled",
+    "rweb_cashtags_composer_attachment_enabled",
+    "responsive_web_jetfuel_frame",
+    "rweb_sports_post_context_enabled",
+    "x_elections_post_context_enabled",
+    "responsive_web_grok_share_attachment_enabled",
+    "responsive_web_grok_annotations_enabled",
+    "responsive_web_edit_tweet_api_enabled",
+    "rweb_conversational_replies_downvote_enabled",
+    "graphql_is_translatable_rweb_tweet_is_translatable_enabled",
+    "view_counts_everywhere_api_enabled",
+    "longform_notetweets_consumption_enabled",
+    "responsive_web_twitter_article_tweet_consumption_enabled",
+    "content_disclosure_indicator_enabled",
+    "content_disclosure_ai_generated_indicator_enabled",
+    "responsive_web_grok_show_grok_translated_post",
+    "responsive_web_grok_analysis_button_from_backend",
+    "post_ctas_fetch_enabled",
+    "longform_notetweets_rich_text_read_enabled",
+    "longform_notetweets_inline_media_enabled",
+    "profile_label_improvements_pcf_label_in_post_enabled",
+    "responsive_web_profile_redirect_enabled",
+    "rweb_tipjar_consumption_enabled",
+    "verified_phone_label_enabled",
+    "responsive_web_nested_quote_preview_enabled",
+    "articles_preview_enabled",
+    "rweb_cashtags_enabled",
+    "responsive_web_grok_community_note_auto_translation_is_enabled",
+    "freedom_of_speech_not_reach_fetch_enabled",
+    "standardized_nudges_misinfo",
+    "tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled",
+    "responsive_web_grok_image_annotation_enabled",
+    "responsive_web_grok_imagine_annotation_enabled",
+    "responsive_web_made_on_x_label_enabled",
+    "responsive_web_graphql_timeline_navigation_enabled"
+  ];
+  const X_CREATE_TWEET_TOGGLES = [
+    "withArticleRichContentState", "withArticlePlainText", "withArticleSummaryText", "withArticleVoiceOver",
+    "withGrokAnalyze", "withDisallowedReplyControls", "withPayments", "withDmBlocks", "withAuxiliaryUserLabels"
+  ];
+  const X_FEATURE_DEFAULTS = {
     premium_content_api_read_enabled: false,
     communities_web_enable_tweet_community_results_fetch: true,
     c9s_tweet_anatomy_moderator_badge_enabled: true,
     responsive_web_grok_analyze_button_fetch_trends_enabled: false,
-    responsive_web_grok_analyze_post_followups_enabled: true,
+    responsive_web_grok_analyze_post_followups_enabled: false,
     rweb_cashtags_composer_attachment_enabled: true,
     responsive_web_jetfuel_frame: true,
+    rweb_sports_post_context_enabled: true,
+    x_elections_post_context_enabled: true,
+    responsive_web_grok_share_attachment_enabled: true,
+    responsive_web_grok_annotations_enabled: true,
     responsive_web_edit_tweet_api_enabled: true,
+    rweb_conversational_replies_downvote_enabled: false,
     graphql_is_translatable_rweb_tweet_is_translatable_enabled: true,
     view_counts_everywhere_api_enabled: true,
     longform_notetweets_consumption_enabled: true,
     responsive_web_twitter_article_tweet_consumption_enabled: true,
+    content_disclosure_indicator_enabled: true,
+    content_disclosure_ai_generated_indicator_enabled: true,
+    responsive_web_grok_show_grok_translated_post: true,
+    responsive_web_grok_analysis_button_from_backend: true,
+    post_ctas_fetch_enabled: false,
     longform_notetweets_rich_text_read_enabled: true,
     longform_notetweets_inline_media_enabled: false,
     profile_label_improvements_pcf_label_in_post_enabled: true,
     responsive_web_profile_redirect_enabled: true,
     rweb_tipjar_consumption_enabled: false,
     verified_phone_label_enabled: false,
+    responsive_web_nested_quote_preview_enabled: true,
     articles_preview_enabled: true,
     rweb_cashtags_enabled: true,
+    responsive_web_grok_community_note_auto_translation_is_enabled: true,
     freedom_of_speech_not_reach_fetch_enabled: true,
     standardized_nudges_misinfo: true,
     tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled: true,
-    responsive_web_graphql_timeline_navigation_enabled: true
+    responsive_web_grok_image_annotation_enabled: true,
+    responsive_web_grok_imagine_annotation_enabled: true,
+    responsive_web_made_on_x_label_enabled: false,
+    responsive_web_graphql_timeline_navigation_enabled: true,
+    rweb_video_screen_enabled: false,
+    responsive_web_jetfuel_supplementary_frame_enabled: false,
+    creator_subscriptions_tweet_preview_api_enabled: true,
+    responsive_web_enhance_cards_enabled: false
   };
   const X_WEB_BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
   const X_GQL_FEATURES = {
@@ -13531,7 +13619,12 @@
     responsive_web_enhance_cards_enabled: false
   };
   let xFolderOps = {};
+  let xOpFeatures = {};
+  let xOpToggles = {};
+  let xOpProviders = {};
   let xBearer = "";
+  let xFeatureValues = null;
+  let xClassicMainChecked = false;
 
   function logXFolderFallback(reason) {
     try { console.info("X Video Tube: bookmark folders unavailable (" + reason + "). Using saved categories."); } catch { /* ignore */ }
@@ -13560,8 +13653,91 @@
         if (X_FOLDER_OPS[name]) xFolderOps[name] = id;
       }
     }
+    const records = String(text).matchAll(/queryId:"([A-Za-z0-9_-]{10,})",operationName:"([A-Za-z0-9_]+)",operationType:"(?:query|mutation)",metadata:\{featureSwitches:\[(.*?)\],fieldToggles:\[(.*?)\]\}/g);
+    for (const record of records) {
+      const name = X_OP_FROM_WIRE[record[2]] || record[2];
+      if (!X_FOLDER_OPS[name] && name !== "CreateTweet") continue;
+      xFolderOps[name] = record[1];
+      xOpFeatures[name] = record[3].split(",").map((part) => part.replace(/"/g, "").trim()).filter(Boolean);
+      xOpToggles[name] = record[4].split(",").map((part) => part.replace(/"/g, "").trim()).filter(Boolean);
+    }
+    const provided = String(text).matchAll(/name:`([A-Za-z0-9_]+)`[\s\S]{0,180}providedVariables:\{([^}]*)\}/g);
+    for (const record of provided) {
+      const name = X_OP_FROM_WIRE[record[1]] || record[1];
+      const keys = record[2].match(/__relay_internal__pv__[A-Za-z0-9_]+/g) || [];
+      if (keys.length) xOpProviders[name] = keys;
+    }
     const created = String(text).match(/id:`([A-Za-z0-9_-]{10,})`,metadata:\{\},name:`CreateTweet`/);
     if (created && created[1]) xFolderOps.CreateTweet = created[1];
+  }
+
+  function readXFeatureValues() {
+    if (xFeatureValues) return xFeatureValues;
+    const values = Object.assign({}, X_FEATURE_DEFAULTS);
+    const blobs = [];
+    try {
+      for (const node of document.querySelectorAll("script")) {
+        const text = node.textContent || "";
+        if (text.indexOf('":{"value":') !== -1) blobs.push(text);
+      }
+    } catch { /* ignore */ }
+    for (const blob of blobs) {
+      const re = /"([A-Za-z0-9_]+)":\{"value":(true|false)\}/g;
+      let match;
+      while ((match = re.exec(blob))) values[match[1]] = match[2] === "true";
+    }
+    xFeatureValues = values;
+    return values;
+  }
+
+  function featuresForOperation(name) {
+    const values = readXFeatureValues();
+    const names = (xOpFeatures[name] && xOpFeatures[name].length)
+      ? xOpFeatures[name]
+      : (name === "CreateTweet" || name === "TweetDetail" || name === "SearchTimeline" || name === "SearchByRawQuery" ? X_CREATE_TWEET_FEATURE_NAMES.concat(["rweb_video_screen_enabled", "responsive_web_jetfuel_supplementary_frame_enabled", "creator_subscriptions_tweet_preview_api_enabled", "responsive_web_enhance_cards_enabled"]) : null);
+    if (!names) return null;
+    const features = {};
+    for (const flag of names) features[flag] = values[flag] === true;
+    return features;
+  }
+
+  function togglesForOperation(name) {
+    const names = (xOpToggles[name] && xOpToggles[name].length)
+      ? xOpToggles[name]
+      : (name === "CreateTweet" || name === "TweetDetail" || name === "SearchTimeline" ? X_CREATE_TWEET_TOGGLES : null);
+    if (!names) return null;
+    const toggles = {};
+    for (const flag of names) toggles[flag] = false;
+    return toggles;
+  }
+
+  function relayProvidersForOperation(name, variables) {
+    const keys = xOpProviders[name] || (name === "CreateTweet" || name === "TweetDetail" || name === "SearchByRawQuery" ? Object.keys(X_RELAY_PROVIDERS) : []);
+    if (!keys.length) return variables || {};
+    const next = Object.assign({}, variables || {});
+    const values = readXFeatureValues();
+    for (const key of keys) {
+      if (Object.prototype.hasOwnProperty.call(next, key)) continue;
+      if (key.indexOf("appviewerisloggedin") !== -1) next[key] = true;
+      else if (key.indexOf("groktranslatedpost") !== -1) next[key] = values.responsive_web_grok_show_grok_translated_post === true;
+      else if (key.indexOf("replydownvote") !== -1) next[key] = values.rweb_conversational_replies_downvote_enabled === true;
+      else if (key.indexOf("postcta") !== -1) next[key] = values.post_ctas_fetch_enabled === true;
+      else if (key.indexOf("grokanalyzepost") !== -1) next[key] = values.responsive_web_grok_analyze_post_followups_enabled === true;
+      else if (key.indexOf("noteautotranslation") !== -1) next[key] = values.responsive_web_grok_community_note_auto_translation_is_enabled === true;
+      else if (key.indexOf("sportspostcontext") !== -1) next[key] = values.rweb_sports_post_context_enabled === true;
+      else if (key.indexOf("liveeventpostcontext") !== -1) next[key] = values.x_elections_post_context_enabled === true;
+      else next[key] = X_RELAY_PROVIDERS[key] === true;
+    }
+    return next;
+  }
+
+  function pageUsesClassicClient() {
+    try {
+      for (const node of document.querySelectorAll("script[src]")) {
+        if (/responsive-web\/client-web\/main\./i.test(node.src || "")) return true;
+      }
+    } catch { /* ignore */ }
+    return false;
   }
 
   function discoverXFolderOps() {
@@ -13578,7 +13754,7 @@
     const urls = [];
     const add = (value) => {
       const src = String(value || "");
-      if (!/abs\.twimg\.com\/x-web\/.+\.js(?:$|\?)/i.test(src)) return;
+      if (!/abs\.twimg\.com\/(?:x-web\/.+\.js|responsive-web\/client-web\/main\.[^/?]+\.js)(?:$|\?)/i.test(src)) return;
       if (urls.indexOf(src) === -1) urls.push(src);
     };
     try {
@@ -13606,6 +13782,15 @@
   async function discoverXOpsFromBundles() {
     try { discoverXFolderOps(); } catch { /* ignore */ }
     const urls = xBundleUrls();
+    if (!xClassicMainChecked && !urls.some((url) => /responsive-web\/client-web\/main\./i.test(url))) {
+      xClassicMainChecked = true;
+      try {
+        const page = await fetch("https://x.com/i/jf/", { credentials: "omit" });
+        const html = page.ok ? await page.text() : "";
+        const main = html.match(/https:\/\/abs\.twimg\.com\/responsive-web\/client-web\/main\.[^"'\\\s]+\.js/);
+        if (main && urls.indexOf(main[0]) === -1) urls.push(main[0]);
+      } catch { /* classic bundle stays optional */ }
+    }
     const seen = new Set(urls);
     for (let i = 0; i < urls.length && i < 120; i++) {
       const url = urls[i];
@@ -13616,7 +13801,7 @@
         if (!text || text.length >= 2500000) continue;
         absorbXOps(text);
         for (const next of noteBundleImports(text, url)) {
-          if (seen.has(next) || !/abs\.twimg\.com\/x-web\/.+\.js(?:$|\?)/i.test(next)) continue;
+          if (seen.has(next) || !/abs\.twimg\.com\/(?:x-web\/.+\.js|responsive-web\/client-web\/main\.[^/?]+\.js)(?:$|\?)/i.test(next)) continue;
           seen.add(next);
           urls.push(next);
         }
@@ -13634,7 +13819,9 @@
   function mutationVariablesForRequest(name, queryId, variables) {
     const vars = variables && typeof variables === "object" ? variables : {};
     const legacy = X_OP_LEGACY_IDS[name] && X_OP_LEGACY_IDS[name] === queryId;
-    if (legacy) return vars.tweet_id || vars.source_tweet_id ? vars : legacyMutationVariables(name, vars);
+    if (legacy || (name === "CreateTweet" && queryId === "XDnXQiTvqHPuGYj-cyt0dQ")) {
+      return vars.tweet_id || vars.source_tweet_id ? vars : legacyMutationVariables(name, vars);
+    }
     return modernMutationVariables(name, vars);
   }
 
@@ -13653,7 +13840,13 @@
     }
     if (name === "CreateTweet") {
       const reply = variables && variables.reply ? variables.reply : null;
-      const next = { tweet_text: String((variables && variables.tweet_text) || "") };
+      const next = {
+        tweet_text: String((variables && variables.tweet_text) || ""),
+        media: (variables && variables.media) || { media_entities: [], possibly_sensitive: false },
+        semantic_annotation_ids: (variables && variables.semantic_annotation_ids) || [],
+        dark_request: false,
+        disallowed_reply_options: null
+      };
       if (reply && reply.in_reply_to_tweet_id) {
         next.reply = {
           exclude_reply_user_ids: Array.isArray(reply.exclude_reply_user_ids) ? reply.exclude_reply_user_ids : [],
@@ -13677,7 +13870,8 @@
         reply: variables && variables.reply ? variables.reply : undefined,
         media: { media_entities: [], possibly_sensitive: false },
         semantic_annotation_ids: [],
-        dark_request: false
+        dark_request: false,
+        disallowed_reply_options: null
       };
     }
     return variables || {};
@@ -13709,7 +13903,19 @@
   function opIds(name) {
     const ids = [];
     if (xFolderOps[name]) ids.push(xFolderOps[name]);
-    for (const id of X_FOLDER_OPS[name] || []) if (ids.indexOf(id) === -1) ids.push(id);
+    const fallback = (X_FOLDER_OPS[name] || []).slice();
+    if (!pageUsesClassicClient()) {
+      const prefer = {
+        CreateTweet: "I71RcOCR-8JJZwrAEM1ylQ",
+        TweetDetail: "4JZY_uKkLE8UD637ceBc-A",
+        SearchByRawQuery: "cYV_uJTpW2nt6m4PSKKRsQ"
+      };
+      if (prefer[name] && fallback.indexOf(prefer[name]) !== -1) {
+        fallback.splice(fallback.indexOf(prefer[name]), 1);
+        fallback.unshift(prefer[name]);
+      }
+    }
+    for (const id of fallback) if (ids.indexOf(id) === -1) ids.push(id);
     return ids;
   }
 
@@ -13750,25 +13956,28 @@
         last = { httpStatus: 0, body: null };
       }
       if (last.httpStatus >= 200 && last.httpStatus < 300) return last;
-      if (last.httpStatus && last.httpStatus !== 403 && last.httpStatus !== 404) return last;
+      if (last.httpStatus && last.httpStatus !== 401 && last.httpStatus !== 403 && last.httpStatus !== 404) return last;
     }
     return last;
   }
 
   async function gql(name, variables, method, features) {
     const write = String(method || "GET").toUpperCase() === "POST";
-    if (write) {
-      try { await discoverXOpsFromBundles(); } catch { /* use the fallback ids */ }
-    }
+    try { await discoverXOpsFromBundles(); } catch { /* use the fallback ids */ }
     const ids = opIds(name);
     let last = { httpStatus: 0, body: null, operation: name, queryId: "", variables: variables || {} };
+    const featureSet = features || featuresForOperation(name);
+    const toggles = togglesForOperation(name);
     for (const id of ids) {
       const wire = write ? wireOperationName(name, id) : name;
-      const vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
-      try { last = await gqlOnce(id, wire, vars, method, features); }
+      let vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
+      if (id === "I71RcOCR-8JJZwrAEM1ylQ" || id === "4JZY_uKkLE8UD637ceBc-A" || id === "cYV_uJTpW2nt6m4PSKKRsQ") {
+        vars = relayProvidersForOperation(name, vars);
+      }
+      try { last = await gqlOnce(id, wire, vars, method, featureSet, toggles); }
       catch { last = { httpStatus: 0, body: null }; }
       last = Object.assign({}, last, { operation: name, wire: wire, queryId: id, variables: vars || {} });
-      if (last.httpStatus !== 404 && last.httpStatus !== 403) {
+      if (last.httpStatus !== 404 && last.httpStatus !== 403 && last.httpStatus !== 401) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
         else if (write) logMutationFailure(name, last);
         return last;
@@ -15858,7 +16067,7 @@
   async function removeKnownBookmark(item) {
     const id = String(item && item.id || "");
     const plan = removeBookmarkPlan(id);
-    if (!/^\d{1,30}$/.test(plan.variables.tweet_id)) return;
+    if (!/^\d{1,30}$/.test(String(plan.variables.tweetId || plan.variables.tweet_id || ""))) return;
     closeCardMenu();
     const result = await runBookmarkMutation(plan, async (request) => {
       try { return await gql(request.operation, request.variables, request.method); }

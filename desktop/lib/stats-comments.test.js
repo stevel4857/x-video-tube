@@ -438,7 +438,7 @@ test("notifications mentions JSON parse and dedupe with search, TweetDetail, and
     errors: [{ message: "must be defined", path: ["variable", "withFocalTweet"] }]
   }), ["withFocalTweet"]);
   assert.equal(api.fillMissingGraphqlVariable("withFocalTweet"), true);
-  assert.equal(api.fillMissingGraphqlVariable("__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider"), false);
+  assert.equal(api.fillMissingGraphqlVariable("__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider"), true);
 });
 
 test("other authors' browsed posts stay excluded from Creator Studio comments", () => {

@@ -514,8 +514,8 @@ test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { data: { favorite_tweet: "Done" } } }, ["favorite_tweet"]).ok, true);
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { errors: [{ message: "no" }] } }, ["favorite_tweet"]).ok, false);
   assert.equal(api.readSignedOutMessage("like"), "Sign in to X to like this post.");
-  assert.match(content, /FavoriteTweet: \["gWHQmsY1Atd_XuOoMR2v5A"/);
-  assert.match(content, /CreateRetweet: \["lBRHQaQKWQwF0eaGzH209w"/);
+  assert.match(content, /FavoriteTweet: \["lI07N6Otwv1PhnEgXILM7A"/);
+  assert.match(content, /CreateRetweet: \["mbRO74GrOvSfRcJnlMapnQ"/);
   assert.match(content, /likeButtonControlUnfavoriteMutation/);
   assert.match(content, /retweetButtonUnretweetMutation/);
   assert.match(content, /function toggleWatchLike\(/);
@@ -543,8 +543,11 @@ test("Read Like and Repost mutations succeed and fail through the session transp
   assert.equal(replyPlan.variables.reply.in_reply_to_tweet_id, "111");
   assert.deepEqual(replyPlan.variables.reply.exclude_reply_user_ids, []);
   assert.equal(replyPlan.variables.tweet_text, "Nice post");
-  assert.equal(replyPlan.variables.dark_request, undefined);
-  assert.match(content, /CreateTweet: \["I71RcOCR-8JJZwrAEM1ylQ"/);
+  assert.equal(replyPlan.variables.dark_request, false);
+  assert.equal(replyPlan.variables.disallowed_reply_options, null);
+  assert.deepEqual(replyPlan.variables.media, { media_entities: [], possibly_sensitive: false });
+  assert.match(content, /CreateTweet: \["XDnXQiTvqHPuGYj-cyt0dQ"/);
+  assert.match(content, /client-web/);
   assert.match(content, /watchLikedIds/);
   assert.match(content, /function watchBookmarkPlan\(/);
 });

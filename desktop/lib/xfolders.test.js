@@ -1008,8 +1008,9 @@ test("remove bookmark calls DeleteBookmark and undo calls CreateBookmark", async
   assert.match(content, /text: "Remove bookmark"/);
   assert.match(content, /Removed from bookmarks/);
   assert.match(content, /text: "Undo"/);
-  assert.match(content, /DeleteBookmark: \["jTTS9lZmxUq-eYwmY8pHiA"/);
-  assert.match(content, /CreateBookmark: \["9559L3Eb62SZndMSVHIeNw"/);
+  assert.match(content, /DeleteBookmark: \["Wlmlj2-xzyS1GN3a6cj-mQ"/);
+  assert.match(content, /CreateBookmark: \["aoDbu3RHznuiSkQ9aNM67Q"/);
+  assert.match(content, /plan\.variables\.tweetId \|\| plan\.variables\.tweet_id/);
   assert.match(content, /BookmarkAdd/);
   assert.match(content, /BookmarkDelete/);
   assert.match(content, /folders/);
