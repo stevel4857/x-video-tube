@@ -2,7 +2,12 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.16**
+Current version: **1.8.17**
+
+New in 1.8.17:
+
+- Watch Stage shows the video picture again on X's rebuilt web app. Audio already played, and fullscreen already showed the picture; the expanded view now does too. X's isolate stacking kept the player under the Watch Stage backdrop, and a leftover cover is cleared once frames render.
+- Watch Stage keeps its controls on screen at phone, tablet, and laptop sizes. The phone toolbar uses two rows, and the bottom action buttons wrap so Save, Bookmark on X, and Copy link stay visible on posts with longer text.
 
 New in 1.8.16:
 
