@@ -140,7 +140,7 @@ html.xvt-overlay-on body {
   transition: grid-template-rows 0.3s ease;
 }
 #xvt-overlay.xvt-chrome-open .xvt-chrome-menus {
-  grid-template-rows: 1fr;
+  grid-template-rows: auto;
   pointer-events: auto;
 }
 .xvt-chrome-menus-inner {
@@ -149,6 +149,10 @@ html.xvt-overlay-on body {
   min-width: 0;
   overflow: hidden;
   min-height: 0;
+}
+#xvt-overlay.xvt-chrome-open .xvt-chrome-menus-inner {
+  min-height: auto;
+  overflow: visible;
 }
 #xvt-overlay.xvt-chrome-collapsed .xvt-chrome-menus {
   grid-template-rows: 0fr;
@@ -2179,7 +2183,7 @@ button.xvt-text-link { display: inline; }
 }
 
 @media (max-width: 599px) {
-  :root { --xvt-stage-top: 108px; --xvt-stage-bottom: 196px; }
+  :root { --xvt-stage-top: 108px; --xvt-stage-bottom: calc(236px + env(safe-area-inset-bottom, 0px)); }
   .xvt-search-row-inner { flex-wrap: wrap; }
   .xvt-search { flex: 1 1 100%; max-width: none; }
   .xvt-pills,
@@ -2257,11 +2261,11 @@ button.xvt-text-link { display: inline; }
   }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
-    align-content: center;
+    align-content: flex-start;
     align-items: center;
     flex-wrap: wrap;
-    overflow: hidden;
-    padding: 8px 12px;
+    overflow: visible;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
   }
   .xvt-watch-caption-wrap { flex: 1 1 100%; padding-left: 0; border-left: none; }
   .xvt-watch-actions {
@@ -3323,7 +3327,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
     grid-template-rows: 0fr;
   }
   #xvt-overlay.xvt-chrome-open .xvt-chrome-menus {
-    grid-template-rows: 1fr;
+    grid-template-rows: auto;
   }
 }
 

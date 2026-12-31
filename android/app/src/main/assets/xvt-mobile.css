@@ -435,10 +435,11 @@ html.xvt-theater #xvt-theater-bar {
 }
 
 @media (max-width: 599px) {
-  :root { --xvt-stage-top: 108px; --xvt-stage-bottom: 196px; }
+  :root { --xvt-stage-top: 108px; --xvt-stage-bottom: calc(236px + env(safe-area-inset-bottom, 0px)); }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
-    overflow: hidden;
+    overflow: visible;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
   .xvt-watch-action-label { display: inline; }
   .xvt-watch-actions { flex-wrap: wrap; overflow: visible; }

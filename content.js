@@ -7056,6 +7056,7 @@
       e.preventDefault();
       e.stopPropagation();
       setBookmarksSectionOpen(true);
+      renderBookmarks();
     });
     bookmarksSection = el("section", { id: "xvt-bookmarks", class: "xvt-bookmarks", hidden: "", "aria-label": "Bookmarks" }, [
       bookmarksShowBtn,
@@ -15988,13 +15989,17 @@
     return flags;
   }
 
+  function watchChromeControl(node) {
+    return !!(node && node.closest && node.closest("#xvt-watch-meta, #xvt-theater-bar, #xvt-overlay"));
+  }
+
   function readBookmarkFlags(article) {
     if (!article) return { hasBookmark: false, hasRemove: false };
-    const remove = $('[data-testid="removeBookmark"]', article);
+    const remove = $$('[data-testid="removeBookmark"]', article).find((node) => !watchChromeControl(node));
     if (remove) return { hasRemove: true, hasBookmark: false, node: remove };
-    const add = $('[data-testid="bookmark"]', article);
+    const add = $$('[data-testid="bookmark"]', article).find((node) => !watchChromeControl(node));
     if (add) return { hasBookmark: true, hasRemove: false, node: add };
-    const buttons = $$("button, [role='button']", article);
+    const buttons = $$("button, [role='button']", article).filter((button) => !watchChromeControl(button));
     for (const button of buttons) {
       const label = button.getAttribute("aria-label") || "";
       if (/remove bookmark|bookmarked/i.test(label)) return { hasRemove: true, hasBookmark: false, node: button };

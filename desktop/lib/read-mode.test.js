@@ -548,6 +548,8 @@ test("Read Like and Repost mutations succeed and fail through the session transp
   assert.match(content, /client-web/);
   assert.match(content, /watchLikedIds/);
   assert.match(content, /function watchBookmarkPlan\(/);
+  assert.match(content, /function watchChromeControl\(/);
+  assert.match(content, /#xvt-watch-meta, #xvt-theater-bar, #xvt-overlay/);
 });
 
 test("Read Reply composer validates text, posting, and signed-out state", () => {

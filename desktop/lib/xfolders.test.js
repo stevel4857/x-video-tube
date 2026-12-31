@@ -643,7 +643,7 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(content, /placeFloatingMenu\(/);
   const css = fs.readFileSync(path.join(__dirname, "..", "..", "content.css"), "utf8");
   assert.match(css, /\.xvt-menu-sheet/);
-  assert.match(css, /--xvt-stage-bottom: 196px/);
+  assert.match(css, /--xvt-stage-bottom:\s*calc\(236px \+ env\(safe-area-inset-bottom/);
   assert.match(css, /\.xvt-search-row/);
   assert.doesNotMatch(css, /\.xvt-bookmarks:not\(\.xvt-collapsed\) \.xvt-bookmarks-list/);
   assert.match(content, /xvt-bookmarks-folders/);

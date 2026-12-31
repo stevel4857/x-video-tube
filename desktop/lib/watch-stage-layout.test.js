@@ -37,6 +37,8 @@ test("Watch Stage layout breakpoints cover phone, tablet, laptop, and desktop", 
   assert.match(actions, /\.xvt-watch-actions \{[\s\S]*flex-wrap:\s*wrap/);
   assert.match(actions, /--xvt-stage-bottom:\s*168px/);
   assert.match(css, /\.xvt-watch-caption \{[\s\S]*max-height:\s*calc\(1\.35em \* 2\)/);
+  assert.match(css, /--xvt-stage-bottom:\s*calc\(236px \+ env\(safe-area-inset-bottom/);
+  assert.match(css, /#xvt-overlay\.xvt-chrome-open \.xvt-chrome-menus-inner \{[\s\S]*overflow:\s*visible/);
 
   const phone = mediaBlock(css, "Phone Watch Stage toolbar");
   assert.match(phone, /@media \(max-width: 599px\)/);
