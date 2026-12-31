@@ -656,11 +656,13 @@
   }
 
   function bookmarkSlice(body) {
-    const result = body && body.data && body.data.viewer && body.data.viewer.user_results && body.data.viewer.user_results.result;
+    const viewer = body && body.data && (body.data.viewer_v2 || body.data.viewer);
+    const result = viewer && viewer.user_results && viewer.user_results.result;
     if (!result || typeof result !== "object") return null;
-    const slice = result.bookmark_collections_slice;
-    if (!slice || typeof slice !== "object" || !Array.isArray(slice.items)) return null;
-    return slice;
+    const slice = result.bookmark_collections_slice || result.bookmark_collections;
+    if (slice && typeof slice === "object" && Array.isArray(slice.items)) return slice;
+    if (Array.isArray(result.bookmark_collections)) return { items: result.bookmark_collections };
+    return null;
   }
 
   function errorText(body) {
@@ -3915,20 +3917,31 @@
     return new RegExp("(?:^|/)status/" + id + "(?:/|$)").test(path);
   }
 
+  function readReplyComposerUrl(id, text) {
+    const postId = String(id || "").trim();
+    if (!/^\d{1,30}$/.test(postId)) return "";
+    const params = new URLSearchParams();
+    params.set("in_reply_to", postId);
+    const draft = String(text || "").trim();
+    if (draft) params.set("text", draft);
+    return "https://x.com/compose/post?" + params.toString();
+  }
+
   function readReplySubmitPlan(state) {
     const next = state && typeof state === "object" ? state : {};
     const composer = readReplyComposerPlan(next);
     const postId = String(next.postId || "").trim();
-    const mutation = composer.ok ? readReplyMutationPlan(postId, composer.text) : null;
+    const url = composer.ok ? readReplyComposerUrl(postId, composer.text) : "";
     return {
-      ok: composer.ok,
+      ok: composer.ok && !!url,
       reason: composer.reason,
       message: composer.message,
       text: composer.text,
       postId: postId,
-      primary: composer.ok ? "graphql" : "none",
-      mutation: mutation,
-      allowDomFallback: !!(composer.ok && readStatusPathMatchesPost(next.pathname, postId))
+      primary: composer.ok && url ? "composer" : "none",
+      url: url,
+      mutation: null,
+      allowDomFallback: false
     };
   }
   /* READ_MODE_END */
@@ -7983,11 +7996,13 @@
           prevRead.truncated = true;
         }
         if (read.hasVideo && !prevRead.hasVideo) { prevRead.hasVideo = true; changed = true; }
+        const actionLock = readActionState.get(read.id);
         for (const k of ["likes", "replies", "reposts"]) {
+          if (actionLock && (k === "likes" || k === "reposts") && actionLock[k] != null) continue;
           if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
         }
-        if (!!read.liked !== !!prevRead.liked) { prevRead.liked = !!read.liked; changed = true; }
-        if (!!read.reposted !== !!prevRead.reposted) { prevRead.reposted = !!read.reposted; changed = true; }
+        if (!(actionLock && actionLock.liked != null) && !!read.liked !== !!prevRead.liked) { prevRead.liked = !!read.liked; changed = true; }
+        if (!(actionLock && actionLock.reposted != null) && !!read.reposted !== !!prevRead.reposted) { prevRead.reposted = !!read.reposted; changed = true; }
         if (changed && viewMode === "read") readRendered.delete(read.id);
       }
       if (read.truncated || readTextLooksTruncated(read.text)) queueReadFullText(read.id);
@@ -8488,7 +8503,7 @@
         class: "xvt-read-group" + (group.kind === "thread" ? " xvt-read-thread" : "") + (group.kind === "longform" ? " xvt-read-longform" : "")
       });
       group.posts.forEach((post, index) => {
-        section.append(buildReadArticle(post, index, group.posts.length));
+        section.append(buildReadArticle(applyReadActionOverride(post), index, group.posts.length));
         readRendered.add(post.id);
       });
       readList.append(section);
@@ -8593,7 +8608,7 @@
     if (channelLead) channelLead.hidden = true;
     if (emptyMsg) emptyMsg.hidden = true;
     readDetail.hidden = false;
-    const post = currentReadDetailPost();
+    const post = applyReadActionOverride(currentReadDetailPost());
     if (!post) {
       readDetail.replaceChildren(el("div", { class: "xvt-read-replies-status", text: "This post isn't available in Read right now." }));
       applyViewChrome();
@@ -8760,7 +8775,7 @@
     if (!parsed.replies.length && !readRepliesCursor) {
       const conv = statsCommentConversationPlan(id);
       if (conv) {
-        for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+        for (const op of ["SearchByRawQuery"]) {
           let search = null;
           try { search = await gqlTimeline(op, conv); } catch { search = null; }
           if (token !== readRepliesToken) return;
@@ -9288,6 +9303,17 @@
     return readActionState.get(String(id || "")) || null;
   }
 
+  function applyReadActionOverride(post) {
+    if (!post || !post.id) return post;
+    const over = readActionOverride(post.id);
+    if (!over) return post;
+    if (over.liked != null) post.liked = !!over.liked;
+    if (over.reposted != null) post.reposted = !!over.reposted;
+    if (over.likes != null) post.likes = Math.max(0, Number(over.likes) || 0);
+    if (over.reposts != null) post.reposts = Math.max(0, Number(over.reposts) || 0);
+    return post;
+  }
+
   function rememberReadAction(id, patch) {
     const key = String(id || "");
     if (!/^\d{1,30}$/.test(key)) return;
@@ -9456,32 +9482,14 @@
       showBookmarkToast(readSignedOutMessage("repost"));
       return;
     }
-    const article = findArticleById(id);
-    const flags = readRepostFlagsFor(id, article);
-    const next = toggleReadRepostState(flags);
-    const prev = { reposted: !!flags.reposted, reposts: flags.count };
-    rememberReadAction(id, { reposted: next.reposted, reposts: next.count });
-    syncReadActions();
+    const live = readLivePost(id) || post;
+    const url = (live && live.url) || ("https://x.com/i/status/" + id);
     readActionBusy = "repost:" + id;
     if (btn) btn.disabled = true;
-    let ok = false;
-    try {
-      const result = await runReadGraphqlAction(readRepostMutationPlan(id, prev.reposted));
-      ok = !!result.ok;
-      if (!ok && article) ok = await clickNativeReadRepost(article, !!flags.reposted);
-    } catch {
-      ok = false;
-    }
+    const opened = openOnXSurface(url);
     readActionBusy = "";
     if (btn) btn.disabled = false;
-    if (!ok) {
-      rememberReadAction(id, prev);
-      syncReadActions();
-      showBookmarkToast("Couldn't update that repost. Try again.");
-      return;
-    }
-    rememberReadAction(id, { reposted: next.reposted, reposts: next.count });
-    syncReadActions();
+    showBookmarkToast(opened ? "Repost or undo the repost on X." : "Couldn't open that post on X.");
   }
 
   function captureReadReplyDraft() {
@@ -9596,7 +9604,7 @@
     const id = readDetailId;
     if (!id) return;
     readReplyPosting = true;
-    setReadReplyStatus("Sending reply…", false);
+    setReadReplyStatus("Opening the X composer…", false);
     const send = readDetail && readDetail.querySelector(".xvt-read-reply-send");
     if (send) {
       send.disabled = true;
@@ -9611,18 +9619,14 @@
         postId: id,
         pathname: location.pathname
       });
-      const result = await runReadGraphqlAction(submit.mutation || readReplyMutationPlan(id, plan.text));
-      ok = !!result.ok;
-      if (!ok && submit.allowDomFallback) {
-        ok = await postReadReplyViaComposer(plan.text, id);
-      }
+      ok = !!(submit.url && openOnXSurface(submit.url));
     } catch {
       ok = false;
     }
     readReplyPosting = false;
     if (!ok) {
-      setReadReplyStatus("Couldn't post that reply. Try again, or use Open on X.", true);
-      showBookmarkToast("Couldn't post that reply. Try again.");
+      setReadReplyStatus("Couldn't open the X reply composer. Try again, or use Open on X.", true);
+      showBookmarkToast("Couldn't open the X reply composer.");
       const again = readDetail && readDetail.querySelector(".xvt-read-reply-send");
       if (again) {
         again.disabled = false;
@@ -9630,15 +9634,13 @@
       }
       return;
     }
-    readReplyDraft = "";
-    appendLocalReadReply(plan.text);
-    const live = readLivePost(id);
-    if (live) live.replies = Math.max(0, Number(live.replies) || 0) + 1;
-    if (readDetailPost && readDetailPost.id === id) readDetailPost.replies = Math.max(0, Number(readDetailPost.replies) || 0) + 1;
-    setReadReplyStatus("Reply posted", false);
-    showBookmarkToast("Reply posted");
-    renderReadDetail(true);
-    setTimeout(() => { if (readDetailId === id) loadReadReplies(true); }, 900);
+    setReadReplyStatus("Finish the reply in the X composer.", false);
+    showBookmarkToast("Finish the reply in the X composer.");
+    const again = readDetail && readDetail.querySelector(".xvt-read-reply-send");
+    if (again) {
+      again.disabled = false;
+      again.textContent = "Reply";
+    }
   }
 
   function syncReadActions() {
@@ -10146,7 +10148,9 @@
     try { await discoverXOpsFromBundles(); } catch { /* use fallback ids */ }
     let features = featuresForOperation(name) || channelTimelineFeatures();
     const toggles = togglesForOperation(name) || { withArticlePlainText: false };
-    let vars = relayProvidersForOperation(name, Object.assign({}, variables || {}));
+    let vars = (name === "TweetDetail" || name === "SearchByRawQuery" || name === "SearchTimeline")
+      ? relayProvidersForOperation(name, Object.assign({}, variables || {}))
+      : Object.assign({}, variables || {});
     let last = { httpStatus: 0, body: null };
     for (const id of opIds(name)) {
       for (let attempt = 0; attempt < 8; attempt++) {
@@ -13444,6 +13448,7 @@
 
   const X_FOLDER_OPS = {
     BookmarkFoldersSlice: ["i78YDd0Tza-dV4SYs58kRg"],
+    bookmarksAddToFolderFoldersQuery: ["dtlRz5MqxjwWNFevJierMw"],
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["fjf5b5Lu82lYMSBRhppK2g", "qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
@@ -13451,9 +13456,9 @@
     UserMedia: ["QWOimofaocjeRda7Tm5pNA", "VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
     UserTweets: ["7_KBXBpG0zBPRN6UCIV0-w", "D6z-FJI2pKuwEeYYxVIGbg", "V7H0Ap3_Hh2FyS75OCDO3Q", "OdBLACRZ0-9NikpJotaT7g"],
     UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q", "xVdXIBtRqlmSdNtJFJv-Ug"],
-    SearchTimeline: ["sWZ1gDRWJeyq091NSuyu8A", "vLHjqbDv7TPFMBkIIO1nOA", "hyPfJYJ_XAtDYoslQc-Rgg", "BYppgupFFS2yqVmmRNjlsw", "WcMk5GS1l9BTv_pVWxqS8A"],
-    SearchByRawQuery: ["cYV_uJTpW2nt6m4PSKKRsQ", "27SEaLg8xbZ1B6h29v_CLA"],
-    TweetDetail: ["4JZY_uKkLE8UD637ceBc-A", "lAupyVZsL-_LtGuRfwzAaQ", "JSFuBgYJEe9FMyB4P9XwwA", "HZWNn_49t0wTuTbt_KKd2w", "dQDdKtt882nl-Km98FJGSQ"],
+    SearchTimeline: ["sWZ1gDRWJeyq091NSuyu8A"],
+    SearchByRawQuery: ["cYV_uJTpW2nt6m4PSKKRsQ"],
+    TweetDetail: ["4JZY_uKkLE8UD637ceBc-A", "lAupyVZsL-_LtGuRfwzAaQ"],
     NotificationsTimeline: ["RCtPKym4fKYKfBr2M4ULbg", "XANkUc-HLIcCl8q85rGC2A", "Dq3rS49hDF4W-3cNQyTxUg"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
@@ -13510,7 +13515,8 @@
     __relay_internal__pv__composerv2enabledrelayprovider: false,
     __relay_internal__pv__xclientsfeaturestweetliveeventpostcontextliveeventpostcontextenabledrelayprovider: true,
     __relay_internal__pv__xclientsfeaturestweetsportspostcontextenabledrelayprovider: true,
-    __relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider: false
+    __relay_internal__pv__xclientsfeaturestweetcomponentssupplementaryframeenabledrelayprovider: false,
+    __relay_internal__pv__timelineuserbioautotranslationrelayprovider: false
   };
   const X_CREATE_TWEET_FEATURE_NAMES = [
     "premium_content_api_read_enabled",
@@ -13971,7 +13977,7 @@
     for (const id of ids) {
       const wire = write ? wireOperationName(name, id) : name;
       let vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
-      if (id === "I71RcOCR-8JJZwrAEM1ylQ" || id === "4JZY_uKkLE8UD637ceBc-A" || id === "cYV_uJTpW2nt6m4PSKKRsQ") {
+      if (name === "TweetDetail" || name === "SearchByRawQuery") {
         vars = relayProvidersForOperation(name, vars);
       }
       try { last = await gqlOnce(id, wire, vars, method, featureSet, toggles); }
@@ -14267,7 +14273,7 @@
     bookmarkTimelinePending = null;
     renderBookmarks();
     try {
-      const again = await gql("BookmarkFoldersSlice", {}, "GET");
+      const again = await fetchBookmarkFolderList();
       const access = xFolderAccessPlan(again);
       if (access.mode === "x-folders") {
         xFolders = access.folders;
@@ -14758,11 +14764,19 @@
     return xFolderLoad;
   }
 
+  async function fetchBookmarkFolderList() {
+    let res = await gql("bookmarksAddToFolderFoldersQuery", {}, "GET");
+    if (!res || res.httpStatus < 200 || res.httpStatus >= 300 || !bookmarkSlice(res.body)) {
+      res = await gql("BookmarkFoldersSlice", {}, "GET");
+    }
+    return res;
+  }
+
   async function refreshXFolders() {
     try {
       discoverXFolderOps();
       if (!readCt0()) { leaveXFolders(); return; }
-      const res = await gql("BookmarkFoldersSlice", {}, "GET");
+      const res = await fetchBookmarkFolderList();
       const plan = xFolderAccessPlan(res);
       if (plan.mode !== "x-folders") {
         if (plan.log) logXFolderFallback(plan.reason);
@@ -14793,7 +14807,7 @@
       return null;
     }
     let id = createdFolderId(res.body);
-    const again = await gql("BookmarkFoldersSlice", {}, "GET");
+    const again = await fetchBookmarkFolderList();
     const plan = xFolderAccessPlan(again);
     if (plan.mode === "x-folders") {
       xFolders = plan.folders;
@@ -14846,7 +14860,7 @@
       const id = createdFolderId(res.body);
       if (id) byName.set(create.name.toLowerCase(), id);
     }
-    const listed = await gql("BookmarkFoldersSlice", {}, "GET");
+    const listed = await fetchBookmarkFolderList();
     const access = xFolderAccessPlan(listed);
     if (access.mode === "x-folders") {
       xFolders = access.folders;
@@ -18659,7 +18673,7 @@
         studioCommentsLoading = false;
         return;
       }
-      for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+      for (const op of ["SearchByRawQuery"]) {
         let search = null;
         try { search = await gqlTimeline(op, plan); } catch { search = null; }
         if (search && search.httpStatus >= 200 && search.httpStatus < 300) takeComments(search.body);
@@ -18685,7 +18699,7 @@
       if (!incoming.length) {
         const convPlan = statsCommentConversationPlan(post.id);
         if (!convPlan) continue;
-        for (const op of ["SearchByRawQuery", "SearchTimeline"]) {
+        for (const op of ["SearchByRawQuery"]) {
           let conv = null;
           try { conv = await gqlTimeline(op, convPlan); } catch { conv = null; }
           if (conv && conv.httpStatus >= 200 && conv.httpStatus < 300) takeComments(conv.body);
