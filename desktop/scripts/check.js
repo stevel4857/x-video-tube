@@ -54,9 +54,12 @@ if (/YouTube|Pinterest|TikTok|Reddit/i.test(manifest.name + " " + manifest.descr
 if (manifest.homepage_url !== "https://usemorphx.com") fail("manifest.json homepage_url changed: " + manifest.homepage_url);
 const scripts = manifest.content_scripts || [];
 const coverScript = scripts.find((entry) => entry.js && entry.js[0] === "app-cover.js");
+const observerScript = scripts.find((entry) => entry.js && entry.js[0] === "page-graphql.js");
 const mainScript = scripts.find((entry) => entry.js && entry.js[0] === "content.js");
 if (!coverScript || coverScript.run_at !== "document_start") fail("app cover must run at document_start");
+if (!observerScript || observerScript.run_at !== "document_start" || observerScript.world !== "MAIN") fail("GraphQL observer must run in the MAIN world at document_start");
 if (!mainScript || mainScript.run_at !== "document_idle") fail("content script entry changed");
+if (!fs.existsSync(path.join(repo, "page-graphql.js"))) fail("missing page-graphql.js");
 if (!mainScript.css || mainScript.css[0] !== "content.css") fail("content css entry changed");
 if (!fs.existsSync(path.join(repo, "app-cover.js"))) fail("missing app-cover.js");
 const perms = manifest.permissions || [];
@@ -88,7 +91,7 @@ const icns = fs.readFileSync(path.join(build, "icon.icns"));
 if (icns.toString("ascii", 0, 4) !== "icns") fail("icon.icns header is invalid");
 if (!fs.existsSync(path.join(build, "icons", "512x512.png"))) fail("Missing 512x512 linux icon");
 
-const runtime = ["manifest.json", "background.js", "content.js", "content.css", "popup.html", "popup.js", "popup.css", "icons/icon128.png"];
+const runtime = ["manifest.json", "background.js", "content.js", "content.css", "popup.html", "popup.js", "popup.css", "page-graphql.js", "icons/icon128.png"];
 for (const rel of runtime) {
   if (!fs.existsSync(path.join(repo, rel))) fail("Missing extension file " + rel);
 }

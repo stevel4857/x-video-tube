@@ -786,9 +786,15 @@ class MainActivity : ComponentActivity() {
                 Log.w(TAG, "App cover missing", err)
                 ""
             }
+            val observer = try {
+                readAsset("page-graphql.js")
+            } catch (err: Exception) {
+                Log.w(TAG, "GraphQL observer missing", err)
+                ""
+            }
             WebViewCompat.addDocumentStartJavaScript(
                 target,
-                Injector.documentStart(readAsset("xvt-shim.js"), cover),
+                Injector.documentStart(readAsset("xvt-shim.js"), cover + "\n" + observer),
                 NavigationPolicy.documentStartOrigins()
             )
         } catch (err: Exception) {

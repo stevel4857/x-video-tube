@@ -325,8 +325,9 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.equal(saved.id, "111");
   assert.equal(saved.caption, "First line\nSecond line");
   assert.equal(saved.poster, "https://pbs.twimg.com/media/cover.jpg");
-  assert.equal(api.readMetricLine(textPost), "3 replies · 1 repost · 12 likes");
-  assert.equal(api.readMetricLine({ id: "111", replies: 1, reposts: 0, likes: 1 }), "1 reply · 0 reposts · 1 like");
+  assert.equal(api.readMetricLine(Object.assign({}, textPost, { countsKnown: true })), "3 replies · 1 repost · 12 likes");
+  assert.equal(api.readMetricLine({ id: "111", countsKnown: true, replies: 1, reposts: 0, likes: 1 }), "1 reply · 0 reposts · 1 like");
+  assert.equal(api.readMetricLine({ id: "111", replies: 0, reposts: 0, likes: 0 }), "");
   assert.equal(api.countNoun(1, "like"), "1 like");
   assert.equal(api.countNoun(2, "like"), "2 likes");
   assert.equal(api.formatQuietCount(1500), "1.5K");
@@ -597,8 +598,9 @@ test("Read detail loads TweetDetail replies and can page or fall back", () => {
   assert.equal(parsed.cursor, "CURSOR1");
   assert.equal(api.readRepliesCopy("empty").title, "No replies yet");
   assert.equal(api.readRepliesCopy("error").title, "Replies couldn't be loaded");
-  assert.match(content, /gqlTimeline\("TweetDetail"/);
+  assert.match(content, /readRepliesFromTweetDetail\(capturedTweetBodies/);
   assert.match(content, /readFocalFromTweetDetail/);
+  assert.doesNotMatch(content, /gqlTimeline\("TweetDetail"/);
   assert.match(content, /statsCommentTweetDetailPlan/);
   assert.match(content, /statsCommentConversationPlan/);
   assert.match(content, /text: "Load more"/);

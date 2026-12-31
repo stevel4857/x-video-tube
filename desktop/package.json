@@ -57,6 +57,10 @@
         "to": "extension/app-cover.js"
       },
       {
+        "from": "../page-graphql.js",
+        "to": "extension/page-graphql.js"
+      },
+      {
         "from": "../background.js",
         "to": "extension/background.js"
       },
