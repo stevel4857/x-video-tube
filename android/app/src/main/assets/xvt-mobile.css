@@ -415,7 +415,7 @@ html.xvt-theater #xvt-theater-bar {
 }
 
 @media (max-width: 1400px) {
-  :root { --xvt-stage-bottom: 148px; }
+  :root { --xvt-stage-bottom: 168px; }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
     flex-wrap: wrap;

@@ -3977,6 +3977,27 @@
       .replace(/\s+$/, "");
   }
 
+  // X can leave both the truncated preview and the note_tweet body in the
+  // article. Keep the longer copy when one text contains the other.
+  function uniquePostTextChunks(chunks) {
+    const keyOf = (value) => String(value || "").replace(/\s+/g, " ").trim().replace(/(?:…|\.\.\.|Show more)$/i, "").trim();
+    const cleaned = [];
+    for (const chunk of Array.isArray(chunks) ? chunks : []) {
+      const text = String(chunk || "").trim();
+      if (!text) continue;
+      const norm = keyOf(text);
+      let replaced = false;
+      for (let i = 0; i < cleaned.length; i++) {
+        const prev = keyOf(cleaned[i]);
+        if (!norm || !prev) continue;
+        if (prev === norm || prev.indexOf(norm) === 0 || prev.indexOf(norm) !== -1) { replaced = true; break; }
+        if (norm.indexOf(prev) === 0 || norm.indexOf(prev) !== -1) { cleaned[i] = text; replaced = true; break; }
+      }
+      if (!replaced) cleaned.push(text);
+    }
+    return cleaned;
+  }
+
   /* MOSAIC_MODE_START */
   const MOSAIC_STORE = "xvtMosaic";
   const MOSAIC_DEFAULT_COLLECTION = "Pinned";
@@ -7671,15 +7692,14 @@
     let postLang = article.getAttribute("lang") || "";
     const texts = tweetTextNodes(article, false);
     if (texts.length) {
-      caption = texts.map((t) => t.innerText.trim()).filter(Boolean).join(" · ");
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
-    caption = caption.replace(/\s+/g, " ").trim();
-    const captionFull = watchCommentsCaptionText(texts.length ? texts.map((t) => t.innerText || "").filter(Boolean).join("\n") : caption);
-    if (captionFull && captionFull.replace(/\s+/g, " ").trim().length > caption.length) {
-      caption = captionFull.replace(/\s+/g, " ").trim();
-    }
-    const captionParts = texts.length ? partsFromTweetText(texts[0]) : linkifyPlain(caption);
+    const captionChunks = uniquePostTextChunks(texts.map((t) => t.innerText || ""));
+    caption = captionChunks.join(" ").replace(/\s+/g, " ").trim();
+    const captionFull = watchCommentsCaptionText(captionChunks.length ? captionChunks.join("\n") : caption);
+    if (captionFull) caption = captionFull.replace(/\s+/g, " ").trim() || caption;
+    const captionNode = texts.slice().sort((a, b) => String(b.innerText || "").length - String(a.innerText || "").length)[0] || texts[0];
+    const captionParts = captionNode ? partsFromTweetText(captionNode) : linkifyPlain(caption);
 
     // Thumbnail
     let poster = "";
@@ -7798,13 +7818,16 @@
       parts = partsFromReadText(longBody);
       text = readPlainTextFromNode(longBody);
     } else if (texts.length) {
-      const chunks = [];
-      for (let i = 0; i < texts.length; i++) {
-        const nodeParts = partsFromReadText(texts[i]);
+      const rawChunks = texts.map((node) => ({ node: node, text: readPlainTextFromNode(node) }));
+      const chunks = uniquePostTextChunks(rawChunks.map((row) => row.text));
+      const used = new Set();
+      for (const chunk of chunks) {
+        const row = rawChunks.find((item) => !used.has(item.node) && item.text && (item.text === chunk || chunk.indexOf(item.text) !== -1 || item.text.indexOf(chunk) !== -1));
+        if (!row) continue;
+        used.add(row.node);
+        const nodeParts = partsFromReadText(row.node);
         if (parts.length && nodeParts.length) parts.push({ kind: "text", text: "\n\n" });
         parts = parts.concat(nodeParts);
-        const chunk = readPlainTextFromNode(texts[i]);
-        if (chunk) chunks.push(chunk);
       }
       text = preservePostText(chunks.join("\n\n"));
     }
@@ -17666,6 +17689,16 @@
       }
     } catch { /* ignore */ }
     revealWatchStagePicture(video);
+    // A player that stays at 0:00 gets one more play attempt after the source settles.
+    setTimeout(() => {
+      if (mode !== "theater" || video !== stageVideo()) return;
+      if (fullscreenGuard && fullscreenGuard.userPaused) return;
+      if (!video.paused || video.currentTime > 0 || video.ended) return;
+      try {
+        const again = video.play();
+        if (again && typeof again.catch === "function") again.catch(() => {});
+      } catch { /* ignore */ }
+    }, 1500);
     return true;
   }
 

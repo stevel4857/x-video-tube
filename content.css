@@ -938,7 +938,8 @@ html.xvt-theater body { padding-top: 0 !important; }
 }
 .xvt-watch-caption {
   min-width: 0; font-size: 15px; line-height: 1.35;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  max-height: calc(1.35em * 2); overflow-x: hidden; overflow-y: auto;
 }
 .xvt-watch-caption-wrap .xvt-translate { flex: 0 0 auto; }
 .xvt-watch-actions { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; margin-left: auto; min-width: 0; max-width: 100%; }
@@ -995,7 +996,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
    long caption then pushes Save / Bookmark / Copy link past the right edge.
    768 already wraps under the old 960px rule, so the wrap starts at 1400px. */
 @media (max-width: 1400px) {
-  :root { --xvt-stage-bottom: 148px; }
+  :root { --xvt-stage-bottom: 168px; }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
     flex-wrap: wrap;
@@ -1005,6 +1006,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
     padding: 8px 12px;
     overflow: hidden;
   }
+  .xvt-watch-caption-wrap { max-height: calc(1.35em * 2 + 22px); overflow: hidden; }
   .xvt-watch-author { max-width: min(260px, 42vw); }
   .xvt-watch-caption-wrap {
     flex: 1 1 160px;
@@ -2178,6 +2180,35 @@ button.xvt-text-link { display: inline; }
 
 @media (max-width: 599px) {
   :root { --xvt-stage-top: 108px; --xvt-stage-bottom: 196px; }
+  .xvt-search-row-inner { flex-wrap: wrap; }
+  .xvt-search { flex: 1 1 100%; max-width: none; }
+  .xvt-pills,
+  .xvt-topics {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .xvt-saved-bar {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .xvt-saved-list {
+    flex: 1 1 100%;
+    width: 100%;
+    order: 3;
+  }
+  .xvt-saved-bar > .xvt-pinned-label { order: 1; }
+  .xvt-saved-bar > .xvt-pin-add,
+  .xvt-saved-bar > .xvt-playall-btn,
+  .xvt-saved-bar > .xvt-shuffle-btn { order: 2; }
+  .xvt-grid-wrap { padding-left: 12px; padding-right: 12px; }
+  .xvt-grid,
+  .xvt-featured {
+    width: 100%;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .xvt-card,
+  .xvt-featured .xvt-card { width: 100%; max-width: 100%; }
   .xvt-pinned-bar > .xvt-pinned-label { display: none; }
   .xvt-pin-add-long { display: none; }
   .xvt-pin-add-short { display: inline; }

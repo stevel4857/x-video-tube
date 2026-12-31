@@ -47,8 +47,8 @@ function fnBody(src, name) {
 function loadCaptionHelper() {
   const start = content.indexOf("function watchCommentsCaptionText(");
   assert.ok(start !== -1, "caption helper missing");
-  const body = fnBody(content, "watchCommentsCaptionText");
-  return new Function(body + "\nreturn { watchCommentsCaptionText };")();
+  const body = fnBody(content, "watchCommentsCaptionText") + "\n" + fnBody(content, "uniquePostTextChunks");
+  return new Function(body + "\nreturn { watchCommentsCaptionText, uniquePostTextChunks };")();
 }
 
 const api = loadCaptionHelper();
@@ -86,7 +86,13 @@ test("the duplicate bottom Comments button and centered popup are gone", () => {
 
 test("Watch captions still keep a cleaned full-text snapshot", () => {
   assert.equal(api.watchCommentsCaptionText("First line\nSecond line\n\n\nThird  "), "First line\nSecond line\n\nThird");
+  assert.deepEqual(api.uniquePostTextChunks([
+    "Been shipping fast on MorphX…",
+    "Been shipping fast on MorphX and the rest of the post."
+  ]), ["Been shipping fast on MorphX and the rest of the post."]);
+  assert.deepEqual(api.uniquePostTextChunks(["Same post text", "Same post text"]), ["Same post text"]);
   assert.match(content, /captionFull = watchCommentsCaptionText/);
+  assert.match(content, /uniquePostTextChunks/);
   const ui = content.slice(content.indexOf("commentsBtn = el"), content.indexOf("commentsBtn = el") + 900);
   assert.doesNotMatch(ui, /YouTube|Pinterest|TikTok|Reddit/i);
   assert.doesNotMatch(css.slice(css.indexOf("slide-out Comments drawer")), /YouTube|Pinterest|TikTok|Reddit/i);

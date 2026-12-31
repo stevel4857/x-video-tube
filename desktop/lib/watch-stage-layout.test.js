@@ -35,7 +35,8 @@ test("Watch Stage layout breakpoints cover phone, tablet, laptop, and desktop", 
   const actions = mediaBlock(css, "@media (max-width: 1400px)");
   assert.match(actions, /\.xvt-watch-actions \{[\s\S]*flex:\s*1 1 100%/);
   assert.match(actions, /\.xvt-watch-actions \{[\s\S]*flex-wrap:\s*wrap/);
-  assert.match(actions, /--xvt-stage-bottom:\s*148px/);
+  assert.match(actions, /--xvt-stage-bottom:\s*168px/);
+  assert.match(css, /\.xvt-watch-caption \{[\s\S]*max-height:\s*calc\(1\.35em \* 2\)/);
 
   const phone = mediaBlock(css, "Phone Watch Stage toolbar");
   assert.match(phone, /@media \(max-width: 599px\)/);
@@ -101,7 +102,7 @@ function fixtureHtml() {
   <div id="xvt-watch-meta" class="xvt-visible">
     <img class="xvt-watch-avatar" alt="">
     <div class="xvt-watch-author"><div class="xvt-watch-name">NASA</div><div class="xvt-watch-handle">@NASA</div></div>
-    <div class="xvt-watch-caption-wrap"><div class="xvt-watch-caption">This year was big for exploration and discovery, and we're keeping that momentum. From Artemis III, which will test two commercial lunar landers, to science missions on and off our planet, see what we have planned for 2027 and beyond.</div></div>
+    <div class="xvt-watch-caption-wrap"><div class="xvt-watch-caption">This year was big for exploration and discovery, and we're keeping that momentum. From Artemis III, which will test two commercial lunar landers, to science missions on and off our planet, see what we have planned for 2027 and beyond. A longer caption keeps going so the action buttons must stay fully visible under the clamped text, including Save, Bookmark, and Copy link.</div></div>
     <div class="xvt-watch-actions">
       <button class="xvt-watch-action xvt-watch-like" type="button"><span class="xvt-watch-action-label">Like</span></button>
       <button class="xvt-watch-action xvt-watch-save" type="button"><span class="xvt-watch-action-label">Save</span></button>
@@ -121,9 +122,12 @@ function fixtureHtml() {
         return style.display !== "none" && rect.width > 0 && rect.height > 0;
       });
       const actions = [...document.querySelectorAll(".xvt-watch-actions .xvt-watch-action")];
-      function clipped(el) {
+      const metaBox = meta.getBoundingClientRect();
+      function clipped(el, insideMeta) {
         const rect = el.getBoundingClientRect();
-        return rect.left < -1 || rect.right > vw + 1 || rect.top < -1 || rect.bottom > vh + 1;
+        const outsideViewport = rect.left < -1 || rect.right > vw + 1 || rect.top < -1 || rect.bottom > vh + 1;
+        if (!insideMeta) return outsideViewport;
+        return outsideViewport || rect.bottom > metaBox.bottom + 1 || rect.top < metaBox.top - 1;
       }
       function overlaps(a, b) {
         const A = a.getBoundingClientRect();
@@ -139,8 +143,8 @@ function fixtureHtml() {
         vw, vh,
         barHeight: bar.getBoundingClientRect().height,
         metaHeight: meta.getBoundingClientRect().height,
-        clippedControls: controls.filter(clipped).map((el) => el.className || el.ariaLabel),
-        clippedActions: actions.filter(clipped).map((el) => el.textContent.trim()),
+        clippedControls: controls.filter((el) => clipped(el, false)).map((el) => el.className || el.ariaLabel),
+        clippedActions: actions.filter((el) => clipped(el, true)).map((el) => el.textContent.trim()),
         heartMenuOverlap: overlaps(heart, menu),
         autoplayText: (autoplay.innerText || "").replace(/\\s+/g, " ").trim(),
         fullscreenText: ((fullscreen && (fullscreen.innerText || fullscreen.textContent)) || "").replace(/\\s+/g, " ").trim(),
