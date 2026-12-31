@@ -502,6 +502,16 @@ test("HomeTimeline counts and authors unwrap reposts and visibility results", ()
   });
   assert.equal(lockedZero.known, true);
   assert.equal(lockedZero.likes, 0);
+  const refreshed = api.rememberReadCounts("3003", {
+    structured: true,
+    matched: true,
+    restId: "3003",
+    replies: 4,
+    reposts: 425,
+    likes: 12
+  });
+  assert.equal(refreshed.reposts, 425);
+  assert.equal(refreshed.known, true);
 });
 
 test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote text", () => {

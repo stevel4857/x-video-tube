@@ -34,6 +34,7 @@
   let renderedIds = new Set(); // ids currently drawn as cards
   let mode = "grid";           // "grid" | "theater"
   let viewMode = "watch";      // "watch" | "read" | "mosaic" — session choice, default Watch
+  let channelReadHandle = "";
   let watchLengthFilter = "all"; // Watch length filter, always starts on All
   let theaterId = null;
   let theaterFrom = null;      // URL of the feed the theater was opened from
@@ -3564,7 +3565,6 @@
     const ids = counts && Array.isArray(counts.ids) ? counts.ids.map(String) : [];
     const matched = !!(counts && counts.structured && counts.matched && (String(counts.restId || "") === key || ids.indexOf(key) !== -1));
     if (!matched) return prev;
-    if (prev.locked && prev.known) return prev;
     const next = {
       replies: prev.replies,
       reposts: prev.reposts,
@@ -4384,7 +4384,7 @@
     if (capturedTweetBodies.length > 40) capturedTweetBodies.shift();
     rememberCapturedUsers(body, new Set());
     const op = String(operation || "");
-    if (op === "BookmarkTimeline" || op === "BookmarkFolderTimeline" || /bookmarktimeline/i.test(op) || captureBodyLooksLikeBookmarks(body)) {
+    if (/bookmarks?timeline/i.test(op) || op === "BookmarkFolderTimeline" || captureBodyLooksLikeBookmarks(body)) {
       const parsed = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(body) : { posts: [], cursor: "" };
       for (const post of parsed.posts || []) {
         if (!post || capturedBookmarkIds.has(post.id)) continue;
@@ -5688,7 +5688,7 @@
     const outer = libraryTweetNode(tweet) || tweet;
     const node = (typeof tweetDisplayed === "function" ? tweetDisplayed(outer) : outer) || outer;
     if (!node || typeof node !== "object") return null;
-    const id = String(node.rest_id || node.id_str || "").trim();
+    const id = String(node.rest_id || node.id_str || outer.rest_id || outer.id_str || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
     const handle = libraryTweetHandle(node);
     const media = libraryTweetMedia(node);
@@ -5753,8 +5753,11 @@
     }
     const posts = [];
     const seen = new Set();
-    const timeline = bookmarkTimelineRoot(body);
-    const instructions = timeline && Array.isArray(timeline.instructions) ? timeline.instructions : [];
+    let instructions = typeof bookmarkInstructions === "function" ? bookmarkInstructions(body) : [];
+    if (!instructions.length) {
+      const timeline = bookmarkTimelineRoot(body);
+      if (timeline && Array.isArray(timeline.instructions)) instructions = timeline.instructions;
+    }
     for (const instruction of instructions) {
       const entries = [];
       if (instruction && Array.isArray(instruction.entries)) {
@@ -5762,46 +5765,16 @@
       }
       if (instruction && instruction.entry) entries.push(instruction.entry);
       for (const entry of entries) {
-        const content = entry && (entry.content || entry);
-        const item = content && (content.itemContent || content);
-        const packed = item && (item.tweet_results || item.tweetResult || item.tweetResults);
-        const tweet = packed && (libraryTweetNode(packed.result || packed) || packed.result);
-        const fromEntry = String((entry && (entry.entry_id || entry.entryId)) || "").match(/tweet-(\d{1,30})/);
-        const node = tweet && typeof tweet === "object"
-          ? ((!tweet.rest_id && fromEntry) ? Object.assign({}, tweet, { rest_id: fromEntry[1] }) : tweet)
-          : null;
-        const parsed = node ? libraryBookmarkFromTweet(node) : null;
-        if (parsed && !seen.has(parsed.id)) {
-          seen.add(parsed.id);
-          posts.push(parsed);
+        const packets = typeof bookmarkTweetPackets === "function" ? bookmarkTweetPackets(entry) : [];
+        for (const packet of packets) {
+          const packed = packet && (packet.tweet_results || packet.tweetResult || packet.tweetResults);
+          const tweet = packed && (packed.result || packed);
+          const parsed = tweet ? libraryBookmarkFromTweet(tweet) : null;
+          if (parsed && !seen.has(parsed.id)) {
+            seen.add(parsed.id);
+            posts.push(parsed);
+          }
         }
-      }
-    }
-    if (posts.length) return { posts: posts, cursor: libraryBookmarkCursor(body) };
-    const visited = new Set();
-    const stack = [body];
-    while (stack.length) {
-      const node = stack.pop();
-      if (!node || typeof node !== "object") continue;
-      if (visited.has(node)) continue;
-      visited.add(node);
-      if (Array.isArray(node)) {
-        for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
-        continue;
-      }
-      const packed = node.tweet_results || node.tweetResult || node.tweetResults;
-      const tweet = packed && (libraryTweetNode(packed.result || packed) || packed.result);
-      if (tweet) {
-        const item = libraryBookmarkFromTweet(tweet);
-        if (item && !seen.has(item.id)) {
-          seen.add(item.id);
-          posts.push(item);
-        }
-      }
-      const keys = Object.keys(node);
-      for (let i = keys.length - 1; i >= 0; i--) {
-        if (keys[i] === "tweet_results" || keys[i] === "tweetResult" || keys[i] === "tweetResults") continue;
-        stack.push(node[keys[i]]);
       }
     }
     return { posts: posts, cursor: libraryBookmarkCursor(body) };
@@ -6820,7 +6793,7 @@
   }
 
   function bookmarkCaptureWindow() {
-    try { return window.name === "xvt-bookmarks-capture"; } catch { return false; }
+    try { return window.name === "xvt-bookmarks-capture" || window.name === "xvt-timeline-capture"; } catch { return false; }
   }
 
   function embeddedGraphqlFrame() {
@@ -8705,6 +8678,8 @@
 
     const captured = fillCapturedAuthor(capturedPostBits(link.id) || {}, handle);
     if (captured.name && readAuthorNameOk(captured.name, captured.handle || handle)) name = captured.name;
+    const mineName = typeof signedInDisplayName === "function" ? signedInDisplayName(handle || link.handle) : "";
+    if (mineName && !readAuthorNameOk(name, handle)) name = mineName;
     if (captured.handle) handle = captured.handle;
     if (captured.avatar) avatar = captured.avatar;
     if (captured.quote && (captured.quote.text || captured.quote.name || captured.quote.avatar || (captured.quote.photos && captured.quote.photos.length))) {
@@ -8881,12 +8856,26 @@
             changed = true;
           }
           if (known && !prev.avatar && known.avatar) { prev.avatar = known.avatar; changed = true; }
-          if (post.countsKnown && !prev.countsKnown) {
-            prev.countsKnown = true;
-            prev.replies = post.replies;
-            prev.reposts = post.reposts;
-            prev.likes = post.likes;
-            changed = true;
+          if (post.countsKnown) {
+            const newer = !prev.countsKnown
+              || Number(post.replies) !== Number(prev.replies)
+              || Number(post.reposts) !== Number(prev.reposts)
+              || Number(post.likes) !== Number(prev.likes);
+            if (newer) {
+              prev.countsKnown = true;
+              prev.replies = post.replies;
+              prev.reposts = post.reposts;
+              prev.likes = post.likes;
+              rememberReadCounts(post.id, {
+                structured: true,
+                matched: true,
+                restId: post.id,
+                replies: post.replies,
+                reposts: post.reposts,
+                likes: post.likes
+              });
+              changed = true;
+            }
           }
           continue;
         }
@@ -9839,6 +9828,18 @@
     return !!capturedTweetDetail(id);
   }
 
+  function signedInDisplayName(handle) {
+    const want = String(handle || "").replace(/^@+/, "").trim().toLowerCase();
+    const mine = String((typeof detectMyHandle === "function" && detectMyHandle()) || "").replace(/^@+/, "").trim().toLowerCase();
+    if (!want || !mine || want !== mine) return "";
+    const known = capturedUserByHandle(mine);
+    if (known && readAuthorNameOk(known.name, known.handle || mine)) return known.name;
+    const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+    const text = switcher ? String(switcher.textContent || "").replace(/\s+/g, " ").trim() : "";
+    const name = text.replace(/@([A-Za-z0-9_]{1,15}).*$/, "").trim();
+    return readAuthorNameOk(name, mine) ? name : "";
+  }
+
   function applyCapturedReadAuthor(post) {
     if (!post) return post;
     const known = capturedUserByHandle(post.handle);
@@ -9847,6 +9848,8 @@
     const bits = capturedPostBits(post.id);
     if (bits && bits.name && readAuthorNameOk(bits.name, bits.handle || post.handle)) post.name = bits.name;
     if (bits && bits.avatar && !post.avatar) post.avatar = bits.avatar;
+    const mine = signedInDisplayName(post.handle);
+    if (mine && !readAuthorNameOk(post.name, post.handle)) post.name = mine;
     return post;
   }
 
@@ -9883,7 +9886,7 @@
         applyReadFullText(id, focal.text, focal.parts);
       }
     }
-    if (!parsed.replies.length) failed = true;
+    if (!parsed.replies.length) failed = false;
     if (token !== readRepliesToken) return;
     readReplies = mergeReadReplies(reset ? [] : readReplies, parsed.replies);
     readRepliesCursor = parsed.cursor && parsed.cursor !== readRepliesCursor ? parsed.cursor : "";
@@ -11150,6 +11153,32 @@
     });
   }
 
+  async function captureChannelFromX(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    if (!clean) return false;
+    let popup = null;
+    try {
+      popup = window.open("https://x.com/" + clean, "xvt-timeline-capture", "popup=yes,width=520,height=760");
+    } catch { popup = null; }
+    for (let i = 0; i < 20; i++) {
+      drainGraphqlCaptures();
+      if (typeof mergeCapturedReadPosts === "function") mergeCapturedReadPosts();
+      const found = Array.from(readItems.values()).some((post) => {
+        const author = String(post && post.handle || "").replace(/^@+/, "").toLowerCase();
+        const reposter = String(post && post.repostedBy && post.repostedBy.handle || "").replace(/^@+/, "").toLowerCase();
+        return author === clean.toLowerCase() || reposter === clean.toLowerCase();
+      });
+      if (found && i > 2) break;
+      try {
+        if (popup && !popup.closed) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
+      } catch { /* the popup stays cross-document until the profile finishes loading */ }
+      await waitMs(400);
+    }
+    try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
+    if (viewMode === "read" && typeof renderReadList === "function") renderReadList(true);
+    return true;
+  }
+
   async function openMyChannel() {
     let handle = detectMyHandleFromDom() || await fetchSignedInHandle() || storedMyHandle();
     if (!handle) {
@@ -11169,6 +11198,8 @@
       openCreatorChannel(handle);
       return;
     }
+    channelReadHandle = handle;
+    captureChannelFromX(handle);
     const url = myChannelUrl(handle, viewMode);
     if (url) navigateApp(url);
   }
