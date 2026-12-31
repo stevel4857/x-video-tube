@@ -1,0 +1,637 @@
+{
+  "data": {
+    "tweet_result_by_rest_id": {
+      "id": "VHdlZXRSZXN1bHRzOjIxMzg3NTk2MDQ1ODIzODM4OTg=",
+      "rest_id": "2138759604582383898",
+      "result": {
+        "__typename": "Tweet",
+        "core": {
+          "user_results": {
+            "id": "VXNlclJlc3VsdHM6MTMyNDk3MzMyMjIwODIyMzIzMg==",
+            "result": {
+              "__typename": "User",
+              "avatar": {
+                "image_url": "https://pbs.twimg.com/profile_images/2052736242949701635/ARWmPNnJ_normal.jpg"
+              },
+              "core": {
+                "name": "VraserX e/acc",
+                "screen_name": "VraserX"
+              },
+              "id": "VXNlcjoxMzI0OTczMzIyMjA4MjIzMjMy",
+              "location": {
+                "location": ""
+              },
+              "profile_bio": {
+                "description": "Teacher by heart, AI enthusiast by curiosity, passionate about inspiring minds, exploring tech, and making learning exciting, human, and future-focused!",
+                "entities": {
+                  "description": {}
+                }
+              },
+              "rest_id": "1324973322208223232",
+              "verification": {
+                "is_blue_verified": true
+              }
+            }
+          }
+        },
+        "counts": {
+          "favorite_count": 1,
+          "quote_count": 0,
+          "reply_count": 0,
+          "retweet_count": 0
+        },
+        "details": {
+          "created_at_ms": 1798755000000,
+          "full_text": "Massive respect to Elon and xAI for this.\n\nImagine spending billions developing a frontier model and then letting your competitors use it to potentially beat you at your own game.\n\nThat\u2019s the kind of confidence I want to see from AI labs.",
+          "hashtag_entities": [],
+          "smarttags": []
+        },
+        "edit_control": {
+          "__typename": "EditControlInitial",
+          "edit_tweet_ids": [
+            "2138759604582383898"
+          ]
+        },
+        "id": "VHdlZXQ6MjEzODc1OTYwNDU4MjM4Mzg5OA==",
+        "legacy": {},
+        "media_entities2": [],
+        "quoted_tweet_results": {
+          "id": "VHdlZXRSZXN1bHRzOjIxMzg3NTE5Mzk1NzU3NDY2NjU=",
+          "rest_id": "2138751939575746665",
+          "result": {
+            "__typename": "Tweet",
+            "card": {
+              "id": "Q2FyZDpodHRwczovL3QuY28vdktkaktUODNPVQ=="
+            },
+            "core": {
+              "user_results": {
+                "id": "VXNlclJlc3VsdHM6NDQxOTYzOTc=",
+                "result": {
+                  "__typename": "User",
+                  "avatar": {
+                    "image_url": "https://pbs.twimg.com/profile_images/2122506092437504001/NSS4RHyZ_normal.jpg"
+                  },
+                  "core": {
+                    "name": "Elon Musk",
+                    "screen_name": "elonmusk"
+                  },
+                  "id": "VXNlcjo0NDE5NjM5Nw==",
+                  "location": {
+                    "location": ""
+                  },
+                  "profile_bio": {
+                    "description": "https://t.co/ZdBx5WABYx",
+                    "entities": {
+                      "description": {
+                        "urls": [
+                          {
+                            "display_url": "Terafab.AI",
+                            "expanded_url": "http://Terafab.AI",
+                            "indices": [
+                              0,
+                              23
+                            ],
+                            "url": "https://t.co/ZdBx5WABYx"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "rest_id": "44196397",
+                  "verification": {
+                    "is_blue_verified": true
+                  }
+                }
+              }
+            },
+            "counts": {
+              "favorite_count": 19199,
+              "quote_count": 523,
+              "reply_count": 1266,
+              "retweet_count": 1879
+            },
+            "details": {
+              "created_at_ms": 1798753173000,
+              "full_text": "Importantly, Grok 5 is NOT nerfed for helping you with your AI/SI work and scores #1 in the world at doing so. \n\nAs with Tesla making all its patents open source and SpaceX launching even directly competitive satellite constellations, we believe in helping others in our fields.",
+              "hashtag_entities": [],
+              "smarttags": []
+            },
+            "id": "VHdlZXQ6MjEzODc1MTkzOTU3NTc0NjY2NQ==",
+            "legacy": {},
+            "media_entities2": [],
+            "note_tweet": {
+              "note_tweet_results": {
+                "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTM4NzUxOTM5NDQ1NzAyNjU3",
+                "result": {
+                  "__typename": "NoteTweet",
+                  "entity_set": {
+                    "urls": [
+                      {
+                        "display_url": "frontier-rsi.org",
+                        "expanded_url": "https://frontier-rsi.org",
+                        "url": "https://t.co/vKdjKT83OU"
+                      }
+                    ]
+                  },
+                  "id": "Tm90ZVR3ZWV0OjIxMzg3NTE5Mzk0NDU3MDI2NTc=",
+                  "text": "Importantly, Grok 5 is NOT nerfed for helping you with your AI/SI work and scores #1 in the world at doing so. \n\nAs with Tesla making all its patents open source and SpaceX launching even directly competitive satellite constellations, we believe in helping others in our fields. \n\nhttps://t.co/vKdjKT83OU"
+                }
+              }
+            },
+            "rest_id": "2138751939575746665",
+            "url_entities": [],
+            "views": {
+              "count": "843751"
+            }
+          }
+        },
+        "rest_id": "2138759604582383898",
+        "url_entities": [],
+        "views": {
+          "count": "130"
+        }
+      }
+    },
+    "threaded_conversation_with_injections_v2": {
+      "instructions": [
+        {
+          "__typename": "TimelineAddEntries",
+          "entries": [
+            {
+              "content": {
+                "__typename": "TimelineTimelineItem",
+                "client_event_info": {
+                  "component": "tweet",
+                  "element": "tweet"
+                },
+                "itemContent": {
+                  "__isTimelineTimelineItemContent": "TimelineTweet",
+                  "__typename": "TimelineTweet",
+                  "display_type": "Tweet",
+                  "tweet_results": {
+                    "id": "VHdlZXRSZXN1bHRzOjIxMzg3NTk2MDQ1ODIzODM4OTg=",
+                    "rest_id": "2138759604582383898",
+                    "result": {
+                      "__isTweetResult": "Tweet",
+                      "__typename": "Tweet",
+                      "cashtag_attachments": [],
+                      "conversation_muted": false,
+                      "core": {
+                        "user_results": {
+                          "id": "VXNlclJlc3VsdHM6MTMyNDk3MzMyMjIwODIyMzIzMg==",
+                          "result": {
+                            "__typename": "User",
+                            "avatar": {
+                              "image_url": "https://pbs.twimg.com/profile_images/2052736242949701635/ARWmPNnJ_normal.jpg"
+                            },
+                            "core": {
+                              "name": "VraserX e/acc",
+                              "screen_name": "VraserX"
+                            },
+                            "follow_request_sent": false,
+                            "id": "VXNlcjoxMzI0OTczMzIyMjA4MjIzMjMy",
+                            "identity_profile_labels_highlighted_label": {},
+                            "is_followed_by": false,
+                            "is_following": true,
+                            "legacy": {
+                              "notifications": false
+                            },
+                            "location": {
+                              "location": ""
+                            },
+                            "parody_commentary_fan_label": "None",
+                            "pinned_items": {
+                              "tweet_ids_str": [
+                                "2022543019103391822"
+                              ]
+                            },
+                            "privacy": {
+                              "protected": false
+                            },
+                            "profile_bio": {
+                              "description": "Teacher by heart, AI enthusiast by curiosity, passionate about inspiring minds, exploring tech, and making learning exciting, human, and future-focused!",
+                              "entities": {
+                                "description": {}
+                              }
+                            },
+                            "profile_image_shape": "Circle",
+                            "relationship_counts": {
+                              "followers": 24894,
+                              "following": 473
+                            },
+                            "relationship_perspectives": {
+                              "blocked_by": false,
+                              "blocking": false,
+                              "dm_blocked_by": false,
+                              "dm_blocking": false,
+                              "followed_by": false,
+                              "following": true,
+                              "muting": false
+                            },
+                            "rest_id": "1324973322208223232",
+                            "super_follow_eligible": true,
+                            "super_followed_by": false,
+                            "super_following": false,
+                            "tweet_counts": {
+                              "tweets": 36304
+                            },
+                            "verification": {
+                              "is_blue_verified": true
+                            }
+                          }
+                        }
+                      },
+                      "counts": {
+                        "bookmark_count": 0,
+                        "favorite_count": 1,
+                        "quote_count": 0,
+                        "reply_count": 0,
+                        "retweet_count": 0
+                      },
+                      "details": {
+                        "cashtag_entities": [],
+                        "created_at_ms": 1798755000000,
+                        "display_text_range": [
+                          0,
+                          238
+                        ],
+                        "full_text": "Massive respect to Elon and xAI for this.\n\nImagine spending billions developing a frontier model and then letting your competitors use it to potentially beat you at your own game.\n\nThat\u2019s the kind of confidence I want to see from AI labs.",
+                        "hashtag_entities": [],
+                        "smarttags": []
+                      },
+                      "edit_control": {
+                        "__typename": "EditControlInitial",
+                        "edit_tweet_ids": [
+                          "2138759604582383898"
+                        ],
+                        "editable_until_msecs": "1798758600000",
+                        "edits_remaining": "5",
+                        "is_edit_eligible": true
+                      },
+                      "grok_analysis_button": true,
+                      "grok_annotations": {},
+                      "grok_translated_post_with_availability": {
+                        "__typename": "ApiGrokTranslateResponse",
+                        "is_available": false
+                      },
+                      "id": "VHdlZXQ6MjEzODc1OTYwNDU4MjM4Mzg5OA==",
+                      "is_translatable": false,
+                      "legacy": {
+                        "conversation_id_str": "2138759604582383898",
+                        "entities": {},
+                        "lang": "en",
+                        "quoted_status_permalink": {
+                          "expanded": "https://twitter.com/elonmusk/status/2138751939575746665"
+                        }
+                      },
+                      "media_entities2": [],
+                      "mention_entities": [],
+                      "perspective": {
+                        "favorited": false,
+                        "retweeted": false
+                      },
+                      "quick_promote_eligibility": {
+                        "eligibility": "IneligibleTweet"
+                      },
+                      "quoted_tweet_results": {
+                        "__typename": "TweetResults",
+                        "id": "VHdlZXRSZXN1bHRzOjIxMzg3NTE5Mzk1NzU3NDY2NjU=",
+                        "rest_id": "2138751939575746665",
+                        "result": {
+                          "__isTweetResult": "Tweet",
+                          "__typename": "Tweet",
+                          "card": {
+                            "id": "Q2FyZDpodHRwczovL3QuY28vdktkaktUODNPVQ=="
+                          },
+                          "cashtag_attachments": [],
+                          "core": {
+                            "user_results": {
+                              "id": "VXNlclJlc3VsdHM6NDQxOTYzOTc=",
+                              "result": {
+                                "__typename": "User",
+                                "avatar": {
+                                  "image_url": "https://pbs.twimg.com/profile_images/2122506092437504001/NSS4RHyZ_normal.jpg"
+                                },
+                                "core": {
+                                  "name": "Elon Musk",
+                                  "screen_name": "elonmusk"
+                                },
+                                "id": "VXNlcjo0NDE5NjM5Nw==",
+                                "identity_profile_labels_highlighted_label": {
+                                  "label": {
+                                    "badge": {
+                                      "url": "https://pbs.twimg.com/profile_images/1955359038532653056/OSHY3ewP_bigger.jpg"
+                                    },
+                                    "description": "X",
+                                    "url": {
+                                      "url": "https://twitter.com/X"
+                                    },
+                                    "user_label_display_type": "Badge",
+                                    "user_label_type": "BusinessLabel"
+                                  }
+                                },
+                                "location": {
+                                  "location": ""
+                                },
+                                "parody_commentary_fan_label": "None",
+                                "privacy": {
+                                  "protected": false
+                                },
+                                "profile_bio": {
+                                  "description": "https://t.co/ZdBx5WABYx"
+                                },
+                                "profile_image_shape": "Circle",
+                                "relationship_counts": {
+                                  "followers": 239338758,
+                                  "following": 1441
+                                },
+                                "relationship_perspectives": {
+                                  "followed_by": false,
+                                  "following": true
+                                },
+                                "rest_id": "44196397",
+                                "super_follow_eligible": true,
+                                "super_followed_by": false,
+                                "super_following": false,
+                                "tweet_counts": {
+                                  "tweets": 115304
+                                },
+                                "verification": {
+                                  "is_blue_verified": true
+                                }
+                              }
+                            }
+                          },
+                          "counts": {
+                            "favorite_count": 19199,
+                            "quote_count": 523,
+                            "reply_count": 1266,
+                            "retweet_count": 1879
+                          },
+                          "details": {
+                            "cashtag_entities": [],
+                            "created_at_ms": 1798753173000,
+                            "display_text_range": [
+                              0,
+                              278
+                            ],
+                            "full_text": "Importantly, Grok 5 is NOT nerfed for helping you with your AI/SI work and scores #1 in the world at doing so. \n\nAs with Tesla making all its patents open source and SpaceX launching even directly competitive satellite constellations, we believe in helping others in our fields.",
+                            "hashtag_entities": [],
+                            "smarttags": []
+                          },
+                          "edit_control": {
+                            "__typename": "EditControlInitial",
+                            "edit_tweet_ids": [
+                              "2138751939575746665"
+                            ]
+                          },
+                          "grok_annotations": {},
+                          "grok_translated_post_with_availability": {
+                            "__typename": "ApiGrokTranslateResponse",
+                            "is_available": false
+                          },
+                          "id": "VHdlZXQ6MjEzODc1MTkzOTU3NTc0NjY2NQ==",
+                          "legacy": {
+                            "entities": {},
+                            "lang": "en"
+                          },
+                          "media_entities2": [],
+                          "mention_entities": [],
+                          "note_tweet": {
+                            "is_expandable": true,
+                            "note_tweet_results": {
+                              "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTM4NzUxOTM5NDQ1NzAyNjU3",
+                              "result": {
+                                "__typename": "NoteTweet",
+                                "entity_set": {
+                                  "hashtags": [],
+                                  "smarttags": [],
+                                  "symbols": [],
+                                  "urls": [
+                                    {
+                                      "display_url": "frontier-rsi.org",
+                                      "expanded_url": "https://frontier-rsi.org",
+                                      "indices": [
+                                        281,
+                                        304
+                                      ],
+                                      "url": "https://t.co/vKdjKT83OU"
+                                    }
+                                  ],
+                                  "user_mentions": []
+                                },
+                                "id": "Tm90ZVR3ZWV0OjIxMzg3NTE5Mzk0NDU3MDI2NTc=",
+                                "text": "Importantly, Grok 5 is NOT nerfed for helping you with your AI/SI work and scores #1 in the world at doing so. \n\nAs with Tesla making all its patents open source and SpaceX launching even directly competitive satellite constellations, we believe in helping others in our fields. \n\nhttps://t.co/vKdjKT83OU"
+                              }
+                            }
+                          },
+                          "rest_id": "2138751939575746665",
+                          "unmention_data": {
+                            "id": "VW5tZW50aW9uczoKAAEdrl+OtRcQaQ8AAgoAAAAAAA=="
+                          },
+                          "url_entities": [],
+                          "views": {
+                            "count": "843751"
+                          }
+                        }
+                      },
+                      "rest_id": "2138759604582383898",
+                      "unmention_data": {
+                        "id": "VW5tZW50aW9uczoKAAEdrmaHWxaBGg8AAgoAAAAAAA=="
+                      },
+                      "url_entities": [],
+                      "views": {
+                        "count": "130"
+                      }
+                    }
+                  }
+                }
+              },
+              "entry_id": "tweet-2138759604582383898",
+              "sort_index": "2138765127351009280"
+            },
+            {
+              "content": {
+                "__typename": "TimelineTimelineModule",
+                "client_event_info": {
+                  "component": "related_tweet",
+                  "details": {
+                    "conversation_details": {
+                      "conversation_section": "RelatedTweet"
+                    }
+                  }
+                },
+                "display_type": "Vertical",
+                "header": {
+                  "social_context": {
+                    "__typename": "TimelineGeneralContext",
+                    "text": "Sourced from across X"
+                  },
+                  "text": "Discover more"
+                },
+                "items": [
+                  {
+                    "entry_id": "tweetdetailrelatedtweets-2138614145058820198-tweet-2138614145058820198",
+                    "item": {
+                      "__typename": "TimelineTimelineItem",
+                      "client_event_info": {
+                        "component": "related_tweet",
+                        "details": {
+                          "conversation_details": {
+                            "conversation_section": "RelatedTweet"
+                          }
+                        },
+                        "element": "tweet"
+                      },
+                      "itemContent": {
+                        "__isTimelineTimelineItemContent": "TimelineTweet",
+                        "__typename": "TimelineTweet",
+                        "display_type": "Tweet",
+                        "tweet_results": {
+                          "id": "VHdlZXRSZXN1bHRzOjIxMzg2MTQxNDUwNTg4MjAxOTg=",
+                          "rest_id": "2138614145058820198",
+                          "result": {
+                            "__isTweetResult": "Tweet",
+                            "__typename": "Tweet",
+                            "cashtag_attachments": [],
+                            "conversation_muted": false,
+                            "core": {
+                              "user_results": {
+                                "id": "VXNlclJlc3VsdHM6MTMyNDk3MzMyMjIwODIyMzIzMg==",
+                                "result": {
+                                  "__typename": "User",
+                                  "avatar": {
+                                    "image_url": "https://pbs.twimg.com/profile_images/2052736242949701635/ARWmPNnJ_normal.jpg"
+                                  },
+                                  "core": {
+                                    "name": "VraserX e/acc",
+                                    "screen_name": "VraserX"
+                                  },
+                                  "follow_request_sent": false,
+                                  "id": "VXNlcjoxMzI0OTczMzIyMjA4MjIzMjMy",
+                                  "identity_profile_labels_highlighted_label": {},
+                                  "is_followed_by": false,
+                                  "is_following": true,
+                                  "legacy": {
+                                    "notifications": false
+                                  },
+                                  "location": {
+                                    "location": ""
+                                  },
+                                  "parody_commentary_fan_label": "None",
+                                  "pinned_items": {
+                                    "tweet_ids_str": [
+                                      "2022543019103391822"
+                                    ]
+                                  },
+                                  "privacy": {
+                                    "protected": false
+                                  },
+                                  "profile_bio": {
+                                    "description": "Teacher by heart, AI enthusiast by curiosity, passionate about inspiring minds, exploring tech, and making learning exciting, human, and future-focused!",
+                                    "entities": {
+                                      "description": {}
+                                    }
+                                  },
+                                  "profile_image_shape": "Circle",
+                                  "relationship_counts": {
+                                    "followers": 24894,
+                                    "following": 473
+                                  },
+                                  "relationship_perspectives": {
+                                    "blocked_by": false,
+                                    "blocking": false,
+                                    "dm_blocked_by": false,
+                                    "dm_blocking": false,
+                                    "followed_by": false,
+                                    "following": true,
+                                    "muting": false
+                                  },
+                                  "rest_id": "1324973322208223232",
+                                  "super_follow_eligible": true,
+                                  "super_followed_by": false,
+                                  "super_following": false,
+                                  "tweet_counts": {
+                                    "tweets": 36304
+                                  },
+                                  "verification": {
+                                    "is_blue_verified": true
+                                  }
+                                }
+                              }
+                            },
+                            "counts": {
+                              "bookmark_count": 1,
+                              "favorite_count": 12,
+                              "quote_count": 0,
+                              "reply_count": 3,
+                              "retweet_count": 0
+                            },
+                            "details": {
+                              "cashtag_entities": [],
+                              "created_at_ms": 1798720320000,
+                              "display_text_range": [
+                                0,
+                                153
+                              ],
+                              "full_text": "An underrated coding benchmark would be giving models the same broken project and seeing which one actually fixes it without creating three new problems.",
+                              "hashtag_entities": [],
+                              "smarttags": []
+                            },
+                            "edit_control": {
+                              "__typename": "EditControlInitial",
+                              "edit_tweet_ids": [
+                                "2138614145058820198"
+                              ],
+                              "editable_until_msecs": "1798723920000",
+                              "edits_remaining": "5",
+                              "is_edit_eligible": true
+                            },
+                            "grok_analysis_button": true,
+                            "grok_annotations": {
+                              "is_image_editable_by_grok": false
+                            },
+                            "grok_translated_post_with_availability": {
+                              "__typename": "ApiGrokTranslateResponse",
+                              "is_available": false
+                            },
+                            "id": "VHdlZXQ6MjEzODYxNDE0NTA1ODgyMDE5OA==",
+                            "is_translatable": false,
+                            "legacy": {
+                              "conversation_id_str": "2138614145058820198",
+                              "entities": {},
+                              "lang": "en"
+                            },
+                            "media_entities2": [],
+                            "mention_entities": [],
+                            "perspective": {
+                              "favorited": false,
+                              "retweeted": false
+                            },
+                            "quick_promote_eligibility": {
+                              "eligibility": "IneligibleTweet"
+                            },
+                            "rest_id": "2138614145058820198",
+                            "unmention_data": {
+                              "id": "VW5tZW50aW9uczoKAAEdreI769tQZg8AAgoAAAAAAA=="
+                            },
+                            "url_entities": [],
+                            "views": {
+                              "count": "649"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "entry_id": "tweetdetailrelatedtweets-2138614145058820198",
+              "sort_index": "2138765127351009270"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

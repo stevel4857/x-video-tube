@@ -13,7 +13,7 @@ function loadGraphqlReadPolicy() {
   assert.ok(start !== -1 && end > start, "graphql read policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { GRAPHQL_READ_MAX_ATTEMPTS, TWEET_DETAIL_MAX_CONCURRENT, TWEET_DETAIL_MAX_PER_MINUTE, createGraphqlReadSession, graphqlBackoffMs, tweetDetailCacheKey, graphqlReadAttemptPlan, graphqlReadGatePlan, noteGraphqlReadRequest, noteGraphqlReadResult, graphqlFolderReadOp, graphqlReadOpBlocked };"
+    body + "\nreturn { GRAPHQL_READ_MAX_ATTEMPTS, TWEET_DETAIL_MAX_CONCURRENT, TWEET_DETAIL_MAX_PER_MINUTE, createGraphqlReadSession, graphqlBackoffMs, tweetDetailCacheKey, graphqlReadAttemptPlan, graphqlReadGatePlan, noteGraphqlReadRequest, noteGraphqlReadResult, graphqlFolderReadOp, graphqlReadOpBlocked, parseGraphqlRequestUrl };"
   )();
 }
 
@@ -46,6 +46,22 @@ test("a Bookmarks 401 tries the next query id once, then stops for the session",
   assert.match(content, /if \(last\.httpStatus === 401 \|\| last\.httpStatus === 403\) \{\s*if \(write\)/);
   assert.match(content, /continue;/);
   assert.match(content, /noteGraphqlReadResult\(graphqlReadSession, \{ name: name, tweetId: variables && variables.focalTweetId/);
+});
+
+test("page GraphQL URLs reveal the BookmarkTimeline operation and query id", () => {
+  const line = fs.readFileSync(path.join(__dirname, "fixtures", "bookmarks-request.txt"), "utf8").split(/\r?\n/)[0];
+  const parsed = api.parseGraphqlRequestUrl(line);
+  assert.equal(parsed.host, "https://api.x.com/graphql/");
+  assert.equal(parsed.operation, "BookmarkTimeline");
+  assert.equal(parsed.queryId, "eeBBrB2i_geJHTeK61GYxQ");
+  assert.equal(parsed.hasFeatures, false);
+  assert.match(content, /bookmarkReadOperation\(\)/);
+  assert.match(content, /BookmarkTimeline: \["eeBBrB2i_geJHTeK61GYxQ"\]/);
+  assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /FavoriteTweet/);
+  assert.match(content, /CreateBookmark/);
+  assert.match(content, /BookmarkFoldersSlice: \["i78YDd0Tza-dV4SYs58kRg"\]/);
+  assert.match(content, /readReplyComposerPlan/);
 });
 
 test("a folder 401 does not block the Bookmarks query", () => {

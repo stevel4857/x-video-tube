@@ -189,6 +189,7 @@ test("returning from a native post keeps the saved MorphX preference on", () => 
   assert.match(coverSource, /xvt=native/);
   assert.match(coverSource, /xvt:nativePost/);
   assert.match(coverSource, /window\.name === "xvt-open-on-x"/);
-  assert.match(contentSource, /const hosts = \["https:\/\/x\.com\/i\/api\/graphql\/"\];/);
-  assert.doesNotMatch(contentSource, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(contentSource, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(contentSource, /https:\/\/x\.com\/i\/api\/graphql\//);
+  assert.match(contentSource, /last\.httpStatus !== 404/);
 });

@@ -501,6 +501,43 @@ test("HomeTimeline counts and authors unwrap reposts and visibility results", ()
   assert.equal(lockedZero.likes, 0);
 });
 
+test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote text", () => {
+  const home = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "home-timeline.json"), "utf8"));
+  const quotePost = api.readPostBitsFromTimeline(home, "2138738514720367092");
+  assert.equal(quotePost.counts.replies, 5);
+  assert.equal(quotePost.counts.reposts, 2);
+  assert.equal(quotePost.counts.likes, 104);
+  assert.equal(quotePost.name, "Robin");
+  assert.equal(quotePost.handle, "@xdNiBoR");
+  assert.match(quotePost.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+  assert.match(quotePost.quote.text, /Grok 5 exceeds all other frontier models/);
+  assert.equal(quotePost.quote.name, "SpaceX Super Intelligence");
+  assert.equal(quotePost.quote.handle, "@SpaceXSI");
+  assert.match(quotePost.quote.avatar, /eES3dbLy_normal\.jpg$/);
+  assert.equal(quotePost.quote.photos[0], "https://pbs.twimg.com/media/Ha5PzX0WMAEsgsD.jpg");
+
+  const repost = api.readPostBitsFromTimeline(home, "2138738179364827639");
+  assert.equal(repost.counts.replies, 2);
+  assert.equal(repost.counts.reposts, 7);
+  assert.equal(repost.counts.likes, 29);
+  assert.equal(repost.name, "HealthRanger");
+  assert.match(repost.avatar, /qu4FUDr6_normal\.jpeg$/);
+  assert.equal(repost.repostedBy.name, "☢️ 𝗣𝗢𝗦𝗧-𝗛𝗨𝗠𝗔𝗡 𝗦𝗪𝗔𝗥𝗠");
+  assert.equal(repost.repostedBy.handle, "@PostHuman_Swarm");
+  assert.match(repost.repostedBy.avatar, /JI7fjkjF_normal\.jpg$/);
+  assert.match(repost.quote.text, /THE 2026 AI DEBATE IN 60 SECONDS/);
+
+  const detail = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "tweet-detail.json"), "utf8"));
+  const focal = api.readFocalFromTweetDetail(detail, "2138759604582383898");
+  assert.match(focal.text, /Massive respect to Elon and xAI/);
+  const detailBits = api.readPostBitsFromTimeline(detail, "2138759604582383898");
+  assert.equal(detailBits.name, "VraserX e/acc");
+  assert.equal(detailBits.handle, "@VraserX");
+  assert.equal(detailBits.counts.likes, 1);
+  assert.match(detailBits.quote.text, /Grok 5 is NOT nerfed/);
+  assert.match(detailBits.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+});
+
 test("Read article clicks open detail unless a child control or selection is involved", () => {
   assert.equal(api.readArticleClickOpensDetail({}), true);
   assert.equal(api.readArticleClickOpensDetail({ fromRepliesButton: true, interactive: true }), true);

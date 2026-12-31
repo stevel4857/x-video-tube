@@ -195,6 +195,18 @@ test("X Bookmarks parse live posts and signed-out Library shows an Open on X pro
   assert.equal(parsed.posts[0].handle, "@ada");
   assert.equal(parsed.posts[0].text, "A bookmarked note");
   assert.equal(parsed.cursor, "CURSOR9");
+  const live = api.libraryBookmarksFromTimeline(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "bookmarks.json"), "utf8")));
+  assert.equal(live.posts.length, 2);
+  const atakan = live.posts.find((post) => post.id === "2135442754192978299");
+  const merillon = live.posts.find((post) => post.id === "2134350463088853272");
+  assert.equal(atakan.name, "Atakan");
+  assert.equal(atakan.handle, "@atakantech");
+  assert.equal(atakan.avatar, "https://pbs.twimg.com/profile_images/2135512121945276416/apbRthQK_normal.jpg");
+  assert.match(atakan.text, /Bu sitenin API/);
+  assert.equal(merillon.name, "3merillon");
+  assert.equal(merillon.handle, "@3merillon");
+  assert.match(merillon.avatar, /sG7WigP8_normal\.jpg$/);
+  assert.equal(live.cursor, "HBbk5buN5vezpzQAAA==");
   assert.equal(api.libraryBookmarkAccessPlan({ signedIn: false }).status, "signed-out");
   assert.equal(api.libraryBookmarkAccessPlan({ signedIn: false }).copy.href, "https://x.com/i/bookmarks");
   assert.equal(api.libraryBookmarkAccessPlan({ signedIn: true, loading: true }).status, "loading");

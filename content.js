@@ -725,6 +725,7 @@
     pushMedia(lists, legacy.extended_entities);
     pushMedia(lists, legacy.entities);
     pushMedia(lists, tweet.extended_entities);
+    pushMedia(lists, tweet.media_entities2);
     const note = tweet.note_tweet && tweet.note_tweet.note_tweet_results && tweet.note_tweet.note_tweet_results.result;
     if (note && note.entity_set) pushMedia(lists, note.entity_set);
     const videos = [];
@@ -880,27 +881,55 @@
     return String(text).replace(/\s+/g, " ").trim();
   }
 
+  function tweetRepostInner(tweet) {
+    if (!tweet || typeof tweet !== "object") return null;
+    const legacy = tweet.legacy || {};
+    const packed = tweet.retweeted_status_results || tweet.retweeted_status_result
+      || legacy.retweeted_status_results || legacy.retweeted_status_result || null;
+    if (!packed || typeof packed !== "object") return null;
+    const inner = packed.result || packed.tweet || packed;
+    if (!inner || typeof inner !== "object") return null;
+    if (inner.tweet && typeof inner.tweet === "object" && (inner.__typename === "TweetWithVisibilityResults" || !(inner.rest_id || inner.id_str))) {
+      return inner.tweet;
+    }
+    return inner.rest_id || inner.id_str || inner.legacy || inner.counts || inner.details ? inner : null;
+  }
+
+  function tweetDisplayed(tweet) {
+    return tweetRepostInner(tweet) || tweet;
+  }
+
+  function tweetCountField(tweet, field) {
+    const node = tweetDisplayed(tweet) || tweet || {};
+    const counts = node.counts || {};
+    const legacy = node.legacy || {};
+    if (counts[field] != null) return counts[field];
+    if (legacy[field] != null) return legacy[field];
+    return node[field];
+  }
+
   function videoFromTweet(tweet) {
-    const id = String(tweet.rest_id || "").trim();
+    const shown = tweetDisplayed(tweet) || tweet;
+    const id = String((shown && shown.rest_id) || tweet.rest_id || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
-    const media = tweetMedia(tweet).filter(isVideoMedia);
+    const media = tweetMedia(shown).filter(isVideoMedia);
     if (!media.length) return null;
     const clip = media[0];
-    const handle = screenNameOf(tweet);
+    const handle = screenNameOf(shown);
     const ms = clip.video_info && clip.video_info.duration_millis;
-    const legacy = tweet.legacy || {};
+    const legacy = shown.legacy || {};
     return {
       id,
       url: "https://x.com/" + (handle || "i") + "/status/" + id,
       handle: handle ? "@" + handle : "",
-      name: displayNameOf(tweet),
-      caption: tweetDisplayText(tweet).replace(/\s+/g, " ").trim().slice(0, 4000),
+      name: displayNameOf(shown),
+      caption: tweetDisplayText(shown).replace(/\s+/g, " ").trim().slice(0, 4000),
       lang: languagePrimary(legacy.lang),
       poster: String(clip.media_url_https || ""),
-      avatar: avatarOf(tweet),
+      avatar: avatarOf(shown),
       duration: formatMediaDuration(ms),
       timeText: "",
-      postedAt: tweetPostedAt(tweet)
+      postedAt: tweetPostedAt(shown)
     };
   }
 
@@ -1365,8 +1394,8 @@
   function studioIsRepost(tweet) {
     if (!tweet || typeof tweet !== "object") return false;
     const legacy = tweet.legacy;
-    if (tweet.retweeted_status_result) return true;
-    if (legacy && (legacy.retweeted_status_result || legacy.retweeted_status || legacy.retweeted_status_id_str)) return true;
+    if (tweet.retweeted_status_result || tweet.retweeted_status_results) return true;
+    if (legacy && (legacy.retweeted_status_result || legacy.retweeted_status_results || legacy.retweeted_status || legacy.retweeted_status_id_str)) return true;
     return false;
   }
 
@@ -1566,7 +1595,8 @@
     if (!studioAuthoredBy(tweet, handle)) return null;
     const base = videoFromTweet(tweet);
     if (!base) return null;
-    const legacy = tweet.legacy || {};
+    const shown = tweetDisplayed(tweet) || tweet;
+    const legacy = shown.legacy || {};
     const when = studioWhen(tweetPostedAt(tweet));
     const row = {
       id: base.id,
@@ -1580,11 +1610,11 @@
       date: when.label,
       time: when.time,
       views: studioViews(tweet),
-      likes: studioCount(legacy.favorite_count),
-      reposts: studioCount(legacy.retweet_count),
-      replies: studioCount(legacy.reply_count),
-      quotes: studioCount(legacy.quote_count),
-      bookmarks: studioCount(legacy.bookmark_count)
+      likes: studioCount(tweetCountField(tweet, "favorite_count")),
+      reposts: studioCount(tweetCountField(tweet, "retweet_count")),
+      replies: studioCount(tweetCountField(tweet, "reply_count")),
+      quotes: studioCount(tweetCountField(tweet, "quote_count")),
+      bookmarks: studioCount(tweetCountField(tweet, "bookmark_count"))
     };
     const engage = studioEngagement(row);
     row.engagements = engage.engagements;
@@ -2092,16 +2122,16 @@
   function tweetLikesOf(tweet) {
     const legacy = tweet && tweet.legacy || {};
     const counts = tweet && tweet.counts || {};
-    const value = legacy.favorite_count != null ? legacy.favorite_count
-      : (counts.favorite_count != null ? counts.favorite_count : (tweet && tweet.favorite_count));
+    const value = counts.favorite_count != null ? counts.favorite_count
+      : (legacy.favorite_count != null ? legacy.favorite_count : (tweet && tweet.favorite_count));
     return value != null && value !== "" ? String(value) : "";
   }
 
   function tweetReplyCountOf(tweet) {
     const legacy = tweet && tweet.legacy || {};
     const counts = tweet && tweet.counts || {};
-    const value = legacy.reply_count != null ? legacy.reply_count
-      : (counts.reply_count != null ? counts.reply_count : (tweet && tweet.reply_count));
+    const value = counts.reply_count != null ? counts.reply_count
+      : (legacy.reply_count != null ? legacy.reply_count : (tweet && tweet.reply_count));
     const n = Number(value);
     return Number.isFinite(n) ? n : 0;
   }
@@ -3198,7 +3228,7 @@
     const legacy = tweet && tweet.legacy || {};
     const details = tweet && tweet.details || {};
     return String(
-      legacy.full_text || details.full_text || tweet && tweet.full_text || tweet && tweet.text || ""
+      details.full_text || legacy.full_text || tweet && tweet.full_text || tweet && tweet.text || ""
     );
   }
 
@@ -3771,14 +3801,15 @@
     const id = String(node.rest_id || node.id_str || "").trim();
     const handle = readTweetHandle(node);
     const legacy = node.legacy || {};
-    const likes = legacy.favorite_count != null ? legacy.favorite_count : (node.favorite_count || 0);
-    const replies = legacy.reply_count != null ? legacy.reply_count : (node.reply_count || 0);
+    const counts = node.counts || {};
+    const likes = counts.favorite_count != null ? counts.favorite_count : (legacy.favorite_count != null ? legacy.favorite_count : (node.favorite_count || 0));
+    const replies = counts.reply_count != null ? counts.reply_count : (legacy.reply_count != null ? legacy.reply_count : (node.reply_count || 0));
     return snapshotReadReply({
       id: id,
       handle: handle,
       name: readTweetName(node) || handle,
       avatar: readTweetAvatar(node),
-      timeText: readReplyTimeText(legacy.created_at || node.created_at || ""),
+      timeText: readReplyTimeText(node.details && node.details.created_at_ms ? new Date(Number(node.details.created_at_ms)).toISOString() : (legacy.created_at || node.created_at || "")),
       text: readTweetText(node),
       likes: likes,
       replies: replies
@@ -4072,7 +4103,7 @@
         node = node.tweet;
         continue;
       }
-      if (!(node.rest_id || node.id_str) && node.result && typeof node.result === "object") {
+      if (node.result && typeof node.result === "object" && !(node.counts || node.details || (node.core && node.core.user_results) || (node.legacy && node.legacy.full_text))) {
         node = node.result;
         continue;
       }
@@ -4084,7 +4115,9 @@
   function readRetweetedTweet(tweet) {
     const node = unwrapReadTweet(tweet);
     if (!node) return null;
-    const packed = node.retweeted_status_result || (node.legacy && node.legacy.retweeted_status_result) || null;
+    const legacy = node.legacy || {};
+    const packed = node.retweeted_status_results || node.retweeted_status_result
+      || legacy.retweeted_status_results || legacy.retweeted_status_result || null;
     if (!packed) return null;
     return unwrapReadTweet(packed.result || packed);
   }
@@ -4141,10 +4174,10 @@
     const legacy = source.legacy || {};
     const counts = source.counts || {};
     const views = source.views || {};
-    const replies = legacy.reply_count != null ? legacy.reply_count : counts.reply_count;
-    const reposts = legacy.retweet_count != null ? legacy.retweet_count : counts.retweet_count;
-    const likes = legacy.favorite_count != null ? legacy.favorite_count : counts.favorite_count;
-    const viewCount = views.count != null ? views.count : (legacy.view_count != null ? legacy.view_count : counts.view_count);
+    const replies = counts.reply_count != null ? counts.reply_count : legacy.reply_count;
+    const reposts = counts.retweet_count != null ? counts.retweet_count : legacy.retweet_count;
+    const likes = counts.favorite_count != null ? counts.favorite_count : legacy.favorite_count;
+    const viewCount = views.count != null ? views.count : (counts.view_count != null ? counts.view_count : legacy.view_count);
     if (replies == null || reposts == null || likes == null) return null;
     return {
       structured: true,
@@ -4161,12 +4194,17 @@
   function readQuoteFromTweetRecord(tweet) {
     const source = readDisplayedTweet(tweet);
     if (!source) return null;
-    const packed = source.quoted_status_result || (source.legacy && source.legacy.quoted_status_result) || null;
+    const legacySource = source.legacy || {};
+    const packed = source.quoted_tweet_results || source.quoted_status_result
+      || legacySource.quoted_tweet_results || legacySource.quoted_status_result
+      || source.nested_quoted_tweet_results || null;
     const quoted = packed ? unwrapReadTweet(packed.result || packed) : null;
     if (!quoted) return null;
     const author = readTweetUserBits(quoted) || {};
     const legacy = quoted.legacy || {};
-    const media = (legacy.extended_entities && legacy.extended_entities.media) || (legacy.entities && legacy.entities.media) || [];
+    const media = (Array.isArray(quoted.media_entities2) && quoted.media_entities2.length)
+      ? quoted.media_entities2
+      : ((legacy.extended_entities && legacy.extended_entities.media) || (legacy.entities && legacy.entities.media) || []);
     const photos = [];
     let videoPoster = "";
     let hasVideo = false;
@@ -4183,7 +4221,7 @@
       name: author.name || "",
       handle: author.handle || "",
       avatar: author.avatar || "",
-      text: typeof tweetDisplayText === "function" ? tweetDisplayText(quoted) : String(legacy.full_text || ""),
+      text: typeof tweetDisplayText === "function" ? tweetDisplayText(quoted) : String((quoted.details && quoted.details.full_text) || legacy.full_text || ""),
       photos: photos.slice(0, 4),
       hasVideo: hasVideo,
       videoPoster: videoPoster
@@ -5355,6 +5393,7 @@
     const legacy = tweet && tweet.legacy || {};
     if (legacy.extended_entities && Array.isArray(legacy.extended_entities.media)) lists.push(legacy.extended_entities.media);
     if (legacy.entities && Array.isArray(legacy.entities.media)) lists.push(legacy.entities.media);
+    if (tweet && Array.isArray(tweet.media_entities2)) lists.push(tweet.media_entities2);
     const photos = [];
     let videoPoster = "";
     let duration = "";
@@ -5381,7 +5420,8 @@
   }
 
   function libraryBookmarkFromTweet(tweet) {
-    const node = libraryTweetNode(tweet) || tweet;
+    const outer = libraryTweetNode(tweet) || tweet;
+    const node = (typeof tweetDisplayed === "function" ? tweetDisplayed(outer) : outer) || outer;
     if (!node || typeof node !== "object") return null;
     const id = String(node.rest_id || node.id_str || "").trim();
     if (!/^\d{1,30}$/.test(id)) return null;
@@ -8326,6 +8366,11 @@
       const repostControl = $('[data-testid="unretweet"], [data-testid="retweet"], [data-engagement-action="retweet"]', article);
       snap.liked = likeControl ? !!$('[data-testid="unlike"]', article) : null;
       snap.reposted = repostControl ? !!$('[data-testid="unretweet"]', article) : null;
+      const perspective = fiberTweet && (tweetDisplayed(fiberTweet) || fiberTweet).perspective;
+      if (perspective && typeof perspective === "object") {
+        if (perspective.favorited != null) snap.liked = !!perspective.favorited;
+        if (perspective.retweeted != null) snap.reposted = !!perspective.retweeted;
+      }
     }
     return snap;
   }
@@ -10796,6 +10841,20 @@
     const op = String(name || "");
     if (!session || !session.blockedOps || !op) return false;
     return !!session.blockedOps[op];
+  }
+
+  function parseGraphqlRequestUrl(url) {
+    const text = String(url || "");
+    const match = text.match(/^https:\/\/((?:api\.x\.com\/graphql)|(?:x\.com\/i\/api\/graphql)|(?:twitter\.com\/i\/api\/graphql))\/([A-Za-z0-9_-]{8,})\/([A-Za-z0-9_]+)/i);
+    if (!match) return null;
+    let hasFeatures = false;
+    try { hasFeatures = new URL(text).searchParams.has("features"); } catch { hasFeatures = /[?&]features=/.test(text); }
+    return {
+      host: "https://" + match[1] + "/",
+      queryId: match[2],
+      operation: match[3],
+      hasFeatures: hasFeatures
+    };
   }
   /* GRAPHQL_READ_POLICY_END */
 
@@ -14204,6 +14263,8 @@
     bookmarksAddToFolderFoldersQuery: ["dtlRz5MqxjwWNFevJierMw"],
     BookmarkFolderTimeline: ["hNY7X2xE2N7HVF6Qb_mu6w", "g5l-N4fpbp7B-1OAbOdGzw"],
     Bookmarks: ["fjf5b5Lu82lYMSBRhppK2g", "qToeLeMs43Q8cr7tRYXmaQ", "uKP9v_I31k0_VSBmlpq2Xg"],
+    BookmarkTimeline: ["eeBBrB2i_geJHTeK61GYxQ"],
+    HomeLatestTimelineQuery: ["uhqU1LgXtM79WF6kDe3t6g"],
     UserByScreenName: ["AMIBMjtxEEATh4z8V9GtRg", "Gb-d6r0vxPOADdG62OEBpQ", "G3KGOASz96M-Qu0nwmGXNg"],
     UserByRestId: ["mxaYWwt52eAb6OAzYHMVzg", "tD8zKvQzwY3kdx5yz6YmOw", "GazOglcBZj37aC2iLjJ5hg", "xf3jd90KKBCUxdlI_tNHZw"],
     UserMedia: ["QWOimofaocjeRda7Tm5pNA", "VyudDWQnr9vJNw7GasFz2g", "Ma9mPDLfvU0FIg-USZPX2w", "FjGqmSbAmWrp4U33SysuuQ"],
@@ -14211,7 +14272,7 @@
     UserOriginalsTimeline: ["Rf7jALCjMzGchW8lPvEIEw", "F3G579cN5xm0xa_j76q08Q", "xVdXIBtRqlmSdNtJFJv-Ug"],
     SearchTimeline: ["sWZ1gDRWJeyq091NSuyu8A"],
     SearchByRawQuery: ["cYV_uJTpW2nt6m4PSKKRsQ"],
-    TweetDetail: ["4JZY_uKkLE8UD637ceBc-A", "lAupyVZsL-_LtGuRfwzAaQ"],
+    TweetDetail: ["4JZY_uKkLE8UD637ceBc-A", "JSFuBgYJEe9FMyB4P9XwwA", "lAupyVZsL-_LtGuRfwzAaQ"],
     NotificationsTimeline: ["RCtPKym4fKYKfBr2M4ULbg", "XANkUc-HLIcCl8q85rGC2A", "Dq3rS49hDF4W-3cNQyTxUg"],
     DeleteTweet: ["nxpZCY2K-I6QoFHAHeojFQ"],
     createBookmarkFolder: ["6Xxqpq8TM_CREYiuof_h5w"],
@@ -14384,6 +14445,8 @@
   let xBearer = "";
   let xFeatureValues = null;
   let xClassicMainChecked = false;
+  let xGraphqlHost = "";
+  const xLearnedOps = {};
 
   function logXFolderFallback(reason) {
     try { console.info("X Video Tube: bookmark folders unavailable (" + reason + "). Using saved categories."); } catch { /* ignore */ }
@@ -14471,7 +14534,7 @@
   }
 
   function relayProvidersForOperation(name, variables) {
-    const keys = xOpProviders[name] || (name === "CreateTweet" || name === "TweetDetail" || name === "SearchByRawQuery" ? Object.keys(X_RELAY_PROVIDERS) : []);
+    const keys = xOpProviders[name] || (name === "CreateTweet" || name === "TweetDetail" || name === "SearchByRawQuery" || name === "BookmarkTimeline" || name === "Bookmarks" || name === "HomeLatestTimelineQuery" ? Object.keys(X_RELAY_PROVIDERS) : []);
     if (!keys.length) return variables || {};
     const next = Object.assign({}, variables || {});
     const values = readXFeatureValues();
@@ -14659,8 +14722,34 @@
     return match ? decodeURIComponent(match[1]) : "";
   }
 
+  function rememberGraphqlRequest(url) {
+    const parsed = typeof parseGraphqlRequestUrl === "function" ? parseGraphqlRequestUrl(url) : null;
+    if (!parsed) return null;
+    xGraphqlHost = parsed.host;
+    xLearnedOps[parsed.operation] = parsed;
+    const logical = parsed.operation === "BookmarkTimeline" ? "Bookmarks" : parsed.operation;
+    if (!xFolderOps[parsed.operation]) xFolderOps[parsed.operation] = parsed.queryId;
+    if (logical !== parsed.operation && !xFolderOps[logical]) xFolderOps[logical] = parsed.queryId;
+    return parsed;
+  }
+
+  function learnGraphqlFromPerformance() {
+    try {
+      for (const entry of performance.getEntriesByType("resource")) rememberGraphqlRequest(entry && entry.name);
+    } catch { /* ignore */ }
+  }
+
+  function bookmarkReadOperation() {
+    learnGraphqlFromPerformance();
+    if (xLearnedOps.BookmarkTimeline || (X_FOLDER_OPS.BookmarkTimeline && X_FOLDER_OPS.BookmarkTimeline.length)) return "BookmarkTimeline";
+    return "Bookmarks";
+  }
+
   function opIds(name) {
+    learnGraphqlFromPerformance();
     const ids = [];
+    if (xLearnedOps[name] && xLearnedOps[name].queryId) ids.push(xLearnedOps[name].queryId);
+    if (name === "Bookmarks" && xLearnedOps.BookmarkTimeline) ids.push(xLearnedOps.BookmarkTimeline.queryId);
     if (xFolderOps[name]) ids.push(xFolderOps[name]);
     const fallback = (X_FOLDER_OPS[name] || []).slice();
     if (!pageUsesClassicClient()) {
@@ -14689,21 +14778,28 @@
       accept: "application/json"
     };
     const featureSet = features || X_GQL_FEATURES;
+    const learned = xLearnedOps[name];
+    const relayOnly = name === "BookmarkTimeline" || name === "HomeLatestTimelineQuery" || (learned && learned.hasFeatures === false);
     const init = { method: method || "GET", credentials: "include", headers };
     let query = "";
     if ((method || "GET") === "GET") {
       const params = {
-        variables: JSON.stringify(variables || {}),
-        features: JSON.stringify(featureSet)
+        variables: JSON.stringify(variables || {})
       };
-      if (fieldToggles) params.fieldToggles = JSON.stringify(fieldToggles);
+      if (!relayOnly) params.features = JSON.stringify(featureSet);
+      if (fieldToggles && !relayOnly) params.fieldToggles = JSON.stringify(fieldToggles);
       query = "?" + new URLSearchParams(params);
     } else {
       const body = { variables: variables || {}, features: featureSet, queryId: id };
       if (fieldToggles) body.fieldToggles = fieldToggles;
       init.body = JSON.stringify(body);
     }
-    const hosts = ["https://x.com/i/api/graphql/"];
+    const hosts = [];
+    if (learned && learned.host) hosts.push(learned.host);
+    if (xGraphqlHost && hosts.indexOf(xGraphqlHost) === -1) hosts.push(xGraphqlHost);
+    for (const host of ["https://api.x.com/graphql/", "https://x.com/i/api/graphql/"]) {
+      if (hosts.indexOf(host) === -1) hosts.push(host);
+    }
     let last = { httpStatus: 0, body: null };
     for (const host of hosts) {
       try {
@@ -14715,7 +14811,7 @@
         last = { httpStatus: 0, body: null };
       }
       if (last.httpStatus >= 200 && last.httpStatus < 300) return last;
-      if (last.httpStatus && last.httpStatus !== 401 && last.httpStatus !== 403 && last.httpStatus !== 404) return last;
+      if (last.httpStatus && last.httpStatus !== 404 && last.httpStatus !== 0) return last;
     }
     return last;
   }
@@ -14733,7 +14829,7 @@
     for (const id of ids) {
       const wire = write ? wireOperationName(name, id) : name;
       let vars = write ? mutationVariablesForRequest(name, id, variables) : variables;
-      if (name === "TweetDetail" || name === "SearchByRawQuery") {
+      if (name === "TweetDetail" || name === "SearchByRawQuery" || name === "BookmarkTimeline" || name === "Bookmarks" || name === "HomeLatestTimelineQuery") {
         vars = relayProvidersForOperation(name, vars);
       }
       try { last = await gqlOnce(id, wire, vars, method, featureSet, toggles); }
@@ -15194,12 +15290,18 @@
   }
 
   function bookmarkRequest(kind, folderId, cursor) {
+    const op = kind === "folder" ? "BookmarkFolderTimeline" : bookmarkReadOperation();
     const variables = kind === "folder"
       ? { bookmark_collection_id: folderId, count: 20, includePromotedContent: false }
-      : { count: 20, includePromotedContent: false };
+      : (op === "BookmarkTimeline" ? { count: 20 } : { count: 20, includePromotedContent: false });
     if (cursor) variables.cursor = cursor;
-    const op = kind === "folder" ? "BookmarkFolderTimeline" : "Bookmarks";
-    return gql(op, variables, "GET");
+    return gql(op, variables, "GET").then((res) => {
+      if (op !== "BookmarkTimeline" || (res && res.httpStatus >= 200 && res.httpStatus < 300)) return res;
+      if (res && res.httpStatus !== 404 && res.httpStatus !== 400) return res;
+      const legacy = { count: 20, includePromotedContent: false };
+      if (cursor) legacy.cursor = cursor;
+      return gql("Bookmarks", legacy, "GET");
+    });
   }
 
   function setFolderLoadNote(done, total) {
@@ -20336,7 +20438,7 @@
       const packed = node.tweet_results || node.tweetResult;
       const tweet = packed && typeof unwrapTweet === "function" ? unwrapTweet(packed.result) : null;
       if (tweet && String(tweet.rest_id || tweet.id_str || "") === focal) return tweet;
-      if (String(node.rest_id || node.id_str || "") === focal && (node.legacy || node.extended_entities)) return node;
+      if (String(node.rest_id || node.id_str || "") === focal && (node.legacy || node.extended_entities || node.counts || node.details || node.media_entities2)) return node;
       const keys = Object.keys(node);
       for (let i = keys.length - 1; i >= 0; i--) {
         if (keys[i] === "tweet_results" || keys[i] === "tweetResult") continue;

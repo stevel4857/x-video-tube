@@ -266,7 +266,8 @@ test("Creator Studio fetches recent replies to the active handle and dedupes the
   assert.match(content, /statsCommentConversationPlan\(post\.id\)/);
   assert.match(content, /statsCommentsMergeFetched\(statsComments, incoming, handle, ownParents\(\)\)/);
   assert.match(content, /https:\/\/x\.com\/i\/api\/graphql\//);
-  assert.doesNotMatch(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /last\.httpStatus !== 404/);
   assert.match(content, /bindOpenOnXLink\(link, row\.url\)/);
   assert.match(content, /openOnXUrl/);
   assert.match(content, /notifications\/mentions\.json/);

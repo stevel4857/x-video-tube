@@ -122,6 +122,12 @@ test("bookmark timelines keep videos and skip text and image posts", () => {
   assert.equal(videos[0].duration, "1:05");
   assert.equal(videos[0].handle, "@ada");
   assert.equal(videos[0].url, "https://x.com/ada/status/111");
+  const relay = api.bookmarkVideosFromTimeline(JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "home-timeline.json"), "utf8")));
+  const video = relay.find((item) => item.id === "2138728778339905867");
+  assert.equal(video.name, "DHH");
+  assert.equal(video.handle, "@dhh");
+  assert.match(video.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+  assert.match(video.poster, /^https:\/\/pbs\.twimg\.com\//);
 });
 
 function folderVideo(id, user) {
