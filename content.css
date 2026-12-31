@@ -466,6 +466,8 @@ html.xvt-overlay-on body {
   pointer-events: auto;
 }
 .xvt-card-caption[hidden] { display: none !important; pointer-events: none !important; }
+.xvt-card.xvt-caption-open { position: relative; z-index: 5; overflow: hidden; }
+.xvt-card.xvt-caption-open .xvt-card-caption { max-height: 100%; }
 @media (max-width: 599px) {
   .xvt-card-caption { font-size: 15px; padding: 14px; }
 }
@@ -2862,6 +2864,7 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   border-radius: 12px;
   background: #171717;
 }
+.xvt-read-quote-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; }
 .xvt-read-quote-author {
   font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-size: 13px;

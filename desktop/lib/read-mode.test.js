@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl };"
   )();
 }
 
@@ -338,6 +338,21 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.equal(api.parseEngagementCount("401 replies 499 reposts"), null);
   assert.equal(api.readCountLooksConcatenated(401, 401349), true);
   assert.equal(api.readCountLooksConcatenated(401, 402), false);
+  let scanned = null;
+  for (let i = 0; i < 10; i++) {
+    scanned = api.readCountScanPlan(scanned, {
+      id: "111",
+      replies: i === 0 ? 4 : 74600,
+      reposts: 4,
+      likes: i === 0 ? 76 : 91900000
+    });
+  }
+  assert.equal(scanned.replies, 4);
+  assert.equal(scanned.reposts, 4);
+  assert.equal(scanned.likes, 76);
+  assert.equal(scanned.locked, true);
+  assert.equal(api.decodeHtmlEntities("Tom &amp; Jerry"), "Tom & Jerry");
+  assert.equal(api.readMetricLine({ id: "111", countsKnown: false, replies: 4, reposts: 4, likes: 76 }), "");
   assert.equal(api.readAuthorNameOk("Tesla", "@Tesla"), true);
   assert.equal(api.readAuthorNameOk("2h", "@Tesla"), false);
   assert.equal(api.readAuthorNameOk("Dec 31", "@Tesla"), false);

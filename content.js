@@ -3202,8 +3202,17 @@
     );
   }
 
+  function decodeHtmlEntities(text) {
+    return String(text == null ? "" : text)
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, "\"")
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&amp;/g, "&");
+  }
+
   function tweetDisplayText(tweet) {
-    return preservePostText(expandTweetUrls(tweetFullText(tweet), tweetUrlEntities(tweet)));
+    return decodeHtmlEntities(preservePostText(expandTweetUrls(tweetFullText(tweet), tweetUrlEntities(tweet))));
   }
 
   function readNodeHidden(node) {
@@ -3376,6 +3385,7 @@
     const quote = quoteRaw ? {
       name: clipRead(quoteRaw.name, 80),
       handle: clipRead(quoteRaw.handle, 40),
+      avatar: String(quoteRaw.avatar || "").trim().slice(0, 500),
       text: preservePostText(quoteRaw.text).slice(0, 4000),
       photos: (Array.isArray(quoteRaw.photos) ? quoteRaw.photos : []).map((src) => String(src || "").trim().slice(0, 500)).filter((url) => /^https?:\/\//i.test(url)).slice(0, 4),
       hasVideo: !!quoteRaw.hasVideo
@@ -3399,9 +3409,10 @@
       replyToId: /^\d{1,30}$/.test(String(raw.replyToId || "")) ? String(raw.replyToId) : "",
       conversationId: /^\d{1,30}$/.test(String(raw.conversationId || "")) ? String(raw.conversationId) : "",
       replyingTo: clipRead(raw.replyingTo, 40),
-      replies: Math.max(0, Number(raw.replies) || 0),
-      reposts: Math.max(0, Number(raw.reposts) || 0),
-      likes: Math.max(0, Number(raw.likes) || 0),
+      replies: raw.replies == null ? 0 : Math.max(0, Number(raw.replies) || 0),
+      reposts: raw.reposts == null ? 0 : Math.max(0, Number(raw.reposts) || 0),
+      likes: raw.likes == null ? 0 : Math.max(0, Number(raw.likes) || 0),
+      countsKnown: raw.countsKnown !== false && raw.replies != null && raw.reposts != null && raw.likes != null,
       liked: !!raw.liked,
       reposted: !!raw.reposted,
       lang: clipRead(raw.lang, 16)
@@ -3503,24 +3514,51 @@
     return nextDigits.indexOf(prevDigits) === 0 && after > before * 10;
   }
 
+  const readCountById = new Map();
+
   function rememberReadCounts(id, counts) {
     const key = String(id || "");
     if (!/^\d{1,30}$/.test(key) || !counts) return null;
-    const prev = readCountById.get(key) || { replies: 0, reposts: 0, likes: 0, views: 0, locked: false };
+    const prev = readCountById.get(key) || { replies: 0, reposts: 0, likes: 0, views: 0, locked: false, known: false };
+    if (prev.locked && !(counts.structured && counts.restId && counts.restId === key)) return prev;
+    const structuredOk = !!(counts.structured && counts.restId && counts.restId === key);
     const next = {
       replies: prev.replies,
       reposts: prev.reposts,
       likes: prev.likes,
       views: prev.views,
-      locked: !!prev.locked || !!counts.structured
+      locked: !!prev.locked,
+      known: !!prev.known
     };
+    let parsed = 0;
     for (const field of ["replies", "reposts", "likes", "views"]) {
       if (counts[field] == null || counts[field] === "") continue;
       const value = Math.max(0, Number(counts[field]) || 0);
-      if (counts.structured) next[field] = value;
-      else if (!prev.locked && !readCountLooksConcatenated(prev[field], value) && value >= prev[field]) next[field] = value;
+      if (!Number.isFinite(value)) continue;
+      next[field] = value;
+      parsed++;
+    }
+    if (structuredOk && parsed) {
+      next.locked = true;
+      next.known = true;
+    } else if (!prev.locked && parsed >= 3) {
+      next.locked = true;
+      next.known = true;
+    } else if (!parsed) {
+      next.known = !!prev.known;
     }
     readCountById.set(key, next);
+    return next;
+  }
+
+  function readCountScanPlan(prev, sample) {
+    const key = String(sample && sample.id || "1");
+    const had = readCountById.has(key) ? readCountById.get(key) : null;
+    if (prev) readCountById.set(key, prev);
+    else readCountById.delete(key);
+    const next = rememberReadCounts(key, sample);
+    if (had) readCountById.set(key, had);
+    else readCountById.delete(key);
     return next;
   }
 
@@ -3545,7 +3583,9 @@
   }
 
   function readMetricLine(post) {
+    if (post && post.countsKnown === false) return "";
     const snap = snapshotReadPost(post) || { replies: 0, reposts: 0, likes: 0 };
+    if (post && post.countsKnown === false) return "";
     return countNoun(snap.replies, "reply") + " · " + countNoun(snap.reposts, "repost") + " · " + countNoun(snap.likes, "like");
   }
 
@@ -6384,7 +6424,6 @@
   const prefTouched = Object.create(null);
   let viewModeExtensionStored = null;
   let readItems = new Map();
-  const readCountById = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
   const readFullTextPending = new Set();
@@ -7686,6 +7725,83 @@
     return { name, handle, avatar };
   }
 
+  function reactTweetNode(article, statusId) {
+    if (!article) return null;
+    const keys = Object.keys(article);
+    let fiber = null;
+    for (const key of keys) {
+      if (key.indexOf("__reactFiber$") === 0 || key.indexOf("__reactProps$") === 0) {
+        fiber = article[key];
+        break;
+      }
+    }
+    if (!fiber) return null;
+    const wantId = String(statusId || "");
+    const seen = new Set();
+    const stack = [fiber];
+    let steps = 0;
+    while (stack.length && steps < 80) {
+      const node = stack.pop();
+      steps++;
+      if (!node || typeof node !== "object" || seen.has(node)) continue;
+      seen.add(node);
+      const props = node.memoizedProps || node;
+      const tweet = props && (props.tweet || props.tweetResult || (props.tweet_results && props.tweet_results.result));
+      const result = tweet && typeof tweet === "object" ? tweet : null;
+      const tweetId = result && String(result.rest_id || result.id_str || (result.legacy && result.legacy.id_str) || "");
+      if (result && wantId && tweetId === wantId) return result;
+      if (node.child) stack.push(node.child);
+      if (node.sibling) stack.push(node.sibling);
+      if (node.return && steps < 8) stack.push(node.return);
+    }
+    return null;
+  }
+
+  function reactUserBits(user) {
+    const node = user && (user.result || user);
+    if (!node || typeof node !== "object") return null;
+    const legacy = node.legacy || {};
+    const core = node.core || {};
+    const name = String(core.name || legacy.name || node.name || "").trim();
+    const handle = String(core.screen_name || legacy.screen_name || node.screen_name || "").replace(/^@+/, "").trim();
+    const avatar = String(
+      (node.avatar && node.avatar.image_url)
+      || legacy.profile_image_url_https
+      || legacy.profile_image_url
+      || ""
+    ).trim();
+    if (!name && !handle && !avatar) return null;
+    return { name: name, handle: handle ? "@" + handle : "", avatar: avatar };
+  }
+
+  function reactTweetAuthor(article, statusId) {
+    const tweet = reactTweetNode(article, statusId);
+    if (!tweet) return null;
+    const retweet = tweet.retweeted_status_result && tweet.retweeted_status_result.result;
+    const source = retweet && typeof retweet === "object" ? retweet : tweet;
+    const user = source.core && source.core.user_results && source.core.user_results.result;
+    return reactUserBits(user);
+  }
+
+  function reactQuotedAuthor(article, statusId) {
+    const tweet = reactTweetNode(article, statusId);
+    if (!tweet) return null;
+    const quoted = (tweet.quoted_status_result && tweet.quoted_status_result.result)
+      || (tweet.legacy && tweet.legacy.quoted_status_result && tweet.legacy.quoted_status_result.result)
+      || null;
+    if (!quoted) return null;
+    const user = quoted.core && quoted.core.user_results && quoted.core.user_results.result;
+    return reactUserBits(user);
+  }
+
+  function reactTweetFullText(article, statusId) {
+    const tweet = reactTweetNode(article, statusId);
+    if (!tweet || typeof tweetFullText !== "function") return "";
+    const retweet = tweet.retweeted_status_result && tweet.retweeted_status_result.result;
+    const source = retweet && typeof retweet === "object" ? retweet : tweet;
+    return String(tweetFullText(source) || "").replace(/\s*Show more\s*$/i, "").trim();
+  }
+
   function reactTweetCounts(article, statusId) {
     if (!article) return null;
     const keys = Object.keys(article);
@@ -7710,7 +7826,7 @@
       const result = tweet && (tweet.legacy || tweet.counts || tweet.views) ? tweet : null;
       const tweetId = result && String(result.rest_id || result.id_str || (result.legacy && result.legacy.id_str) || "");
       const wantId = String(statusId || "");
-      if (result && (!wantId || !tweetId || tweetId === wantId)) {
+      if (result && wantId && tweetId === wantId) {
         const legacy = result.legacy || {};
         const counts = result.counts || {};
         const views = result.views || {};
@@ -7741,8 +7857,8 @@
       retweet: '[data-testid="retweet"], [data-testid="unretweet"]',
       views: 'a[href*="/analytics"]'
     };
-    const found = $(legacy[kind] || "", article) || $('[data-engagement-action="' + (kind === "views" ? "generic" : kind) + '"]', article);
-    if (found) return found;
+    const found = ownTweetNode(article, legacy[kind] || "none") || ownTweetNode(article, '[data-engagement-action="' + (kind === "views" ? "generic" : kind) + '"]');
+    if (found && !(found.closest && found.closest("#xvt-overlay, #xvt-watch-meta, .xvt-read-article"))) return found;
     if (kind !== "views" || !article) return null;
     const labeled = $$("[aria-label]", article).find((node) => /\bviews?\b/i.test(node.getAttribute("aria-label") || ""));
     if (labeled) return labeled;
@@ -7819,7 +7935,10 @@
     // The handle is not copied into the name; the card shows it once when there
     // is no separate display name.
     const author = tweetUserBits(article, link.handle);
-    let name = author.name, handle = author.handle, avatar = author.avatar;
+    const fiberAuthor = reactTweetAuthor(article, link.id);
+    let name = (fiberAuthor && fiberAuthor.name) || author.name;
+    let handle = (fiberAuthor && fiberAuthor.handle) || author.handle;
+    let avatar = (fiberAuthor && fiberAuthor.avatar) || author.avatar;
 
     // Timestamp
     let timeText = "", datetime = "";
@@ -7835,12 +7954,13 @@
     if (texts.length) {
       postLang = texts.map((t) => t.getAttribute("lang") || "").find(Boolean) || postLang;
     }
-    const captionChunks = uniquePostTextChunks(texts.map((t) => t.innerText || ""));
-    caption = captionChunks.join(" ").replace(/\s+/g, " ").trim();
-    const captionFull = watchCommentsCaptionText(captionChunks.length ? captionChunks.join("\n") : caption);
+    const captionChunks = uniquePostTextChunks(texts.map((t) => readPlainTextFromNode(t) || ""));
+    caption = captionChunks.join(" ").replace(/\s+/g, " ").replace(/\s*Show more\s*$/i, "").trim();
+    const fiberCaption = reactTweetFullText(article, link.id);
+    const captionFull = watchCommentsCaptionText((fiberCaption || (captionChunks.length ? captionChunks.join("\n") : caption)).replace(/\s*Show more\s*$/i, ""));
     if (captionFull) caption = captionFull.replace(/\s+/g, " ").trim() || caption;
     const captionNode = texts.slice().sort((a, b) => String(b.innerText || "").length - String(a.innerText || "").length)[0] || texts[0];
-    const captionParts = captionNode ? partsFromTweetText(captionNode) : linkifyPlain(caption);
+    const captionParts = fiberCaption ? linkifyPlain(fiberCaption) : (captionNode ? partsFromTweetText(captionNode) : linkifyPlain(caption));
 
     // Thumbnail
     let poster = "";
@@ -7941,7 +8061,10 @@
     if (!link) return null;
 
     const author = tweetUserBits(article, link.handle);
-    let name = author.name, handle = author.handle, avatar = author.avatar;
+    const fiberAuthor = reactTweetAuthor(article, link.id);
+    let name = (fiberAuthor && fiberAuthor.name) || author.name;
+    let handle = (fiberAuthor && fiberAuthor.handle) || author.handle;
+    let avatar = (fiberAuthor && fiberAuthor.avatar) || author.avatar;
 
     let timeText = "", datetime = "";
     if (link.timeEl) {
@@ -7995,12 +8118,15 @@
     let quote = null;
     if (quoteRoot) {
       const qBits = tweetUserBits(quoteRoot, "");
-      const qHandle = qBits.handle || "";
-      const qName = qBits.name || "";
+      const qFiber = reactQuotedAuthor(article, link.id);
+      const qHandle = (qFiber && qFiber.handle) || qBits.handle || "";
+      const qName = (qFiber && qFiber.name) || qBits.name || "";
+      const qAvatar = (qFiber && qFiber.avatar) || qBits.avatar || "";
       const qTextEl = tweetTextNodes(quoteRoot, false)[0] || null;
       quote = {
         name: qName,
         handle: qHandle,
+        avatar: qAvatar,
         text: qTextEl ? readPlainTextFromNode(qTextEl) : "",
         photos: photoUrls(quoteRoot, quoteRoot, false),
         hasVideo: !!$(VIDEO_SEL, quoteRoot)
@@ -8009,15 +8135,15 @@
 
     const structured = reactTweetCounts(article, link.id);
     const kept = rememberReadCounts(link.id, structured
-      ? { structured: true, replies: structured.replies, reposts: structured.reposts, likes: structured.likes, views: structured.views }
+      ? { structured: true, restId: link.id, replies: structured.replies, reposts: structured.reposts, likes: structured.likes, views: structured.views }
       : {
         replies: readCount(engagementNode(article, "reply")),
         reposts: readCount(engagementNode(article, "retweet")),
         likes: readCount(engagementNode(article, "like"))
-      }) || { replies: 0, reposts: 0, likes: 0 };
-    const replies = kept.replies;
-    const reposts = kept.reposts;
-    const likes = kept.likes;
+      }) || { replies: 0, reposts: 0, likes: 0, known: false };
+    const replies = kept.known ? kept.replies : null;
+    const reposts = kept.known ? kept.reposts : null;
+    const likes = kept.known ? kept.likes : null;
     const reply = replyMeta(article);
     const postLang = (texts[0] && texts[0].getAttribute("lang")) || article.getAttribute("lang") || "";
 
@@ -8027,9 +8153,11 @@
       photos, hasVideo, videoPoster, duration, quote,
       replyToId: reply.replyToId, conversationId: reply.conversationId, replyingTo: reply.replyingTo,
       replies, reposts, likes,
+      countsKnown: !!kept.known,
       lang: languagePrimary(postLang) || scriptLanguage(text)
     });
     if (snap) {
+      snap.countsKnown = !!kept.known;
       snap.parts = parts;
       snap.truncated = articleReadTruncated(article);
       const likeControl = $('[data-testid="unlike"], [data-testid="like"], [data-engagement-action="like"]', article);
@@ -8118,13 +8246,11 @@
 
   // Reads a count from a button/link's aria-label or text: "1,234", "12.5K", "3M".
   function readCount(node) {
-    if (!node) return 0;
+    if (!node) return null;
+    if (node.closest && node.closest("#xvt-overlay, #xvt-watch-meta, .xvt-read-article, .xvt-read-like, .xvt-read-repost")) return null;
     const label = node.getAttribute("aria-label") || "";
     const fromLabel = parseEngagementCount(label);
-    if (fromLabel != null) return fromLabel;
-    const text = String(node.textContent || "").replace(/\s+/g, " ").trim();
-    const fromText = parseEngagementCount(text);
-    return fromText != null ? fromText : 0;
+    return fromLabel != null ? fromLabel : null;
   }
 
   function scan() {
@@ -8528,7 +8654,14 @@
     if (!quote) return null;
     const card = el("blockquote", { class: "xvt-read-quote" });
     const who = [quote.name, quote.handle].filter(Boolean).join(" ");
-    if (who) card.append(el("div", { class: "xvt-read-quote-author", text: who }));
+    const authorRow = el("div", { class: "xvt-read-quote-author" });
+    if (quote.avatar) {
+      const face = el("img", { class: "xvt-read-quote-avatar", alt: "", referrerpolicy: "no-referrer" });
+      face.src = quote.avatar;
+      authorRow.append(face);
+    }
+    if (who) authorRow.append(el("span", { text: who }));
+    if (who || quote.avatar) card.append(authorRow);
     if (quote.text) {
       const body = el("div", { class: "xvt-read-quote-text" });
       fillReadText(body, { text: quote.text }, null);
@@ -11510,6 +11643,8 @@
     for (const panel of root.querySelectorAll(".xvt-card-caption")) {
       if (except && except.contains(panel)) continue;
       panel.hidden = true;
+      const owner = panel.closest(".xvt-card");
+      if (owner) owner.classList.remove("xvt-caption-open");
     }
   }
 
@@ -11519,6 +11654,7 @@
     const open = panel.hidden;
     collapseCardCaptions(open ? card : null);
     panel.hidden = !open;
+    card.classList.toggle("xvt-caption-open", open);
   }
 
   function userLanguage() {
@@ -13123,6 +13259,8 @@
         return;
       }
       if (node.nodeType !== 1) return;
+      const showMore = String(node.textContent || "").replace(/\s+/g, " ").trim();
+      if (/^(Show more|Show less)$/i.test(showMore) || (node.getAttribute && node.getAttribute("data-testid") === "tweet-text-show-more-link")) return;
       if (node.tagName === "A") {
         const expanded = node.getAttribute("data-expanded-url") || node.getAttribute("title") || "";
         parts.push(linkPlan(node.getAttribute("href") || "", node.innerText || "", expanded));
