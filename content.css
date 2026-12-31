@@ -944,6 +944,18 @@ html.xvt-theater body { padding-top: 0 !important; }
   min-width: 0; font-size: 15px; line-height: 1.35;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   max-height: calc(1.35em * 2); overflow-x: hidden; overflow-y: auto;
+  cursor: pointer;
+}
+.xvt-watch-caption.xvt-watch-caption-open {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 36vh;
+  overflow-y: auto;
+}
+.xvt-watch-caption-wrap:has(.xvt-watch-caption-open),
+#xvt-watch-meta:has(.xvt-watch-caption-open) {
+  max-height: none;
+  overflow: visible;
 }
 .xvt-watch-caption-wrap .xvt-translate { flex: 0 0 auto; }
 .xvt-watch-actions { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; margin-left: auto; min-width: 0; max-width: 100%; }
@@ -3653,4 +3665,14 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   .xvt-library-grid { grid-template-columns: 1fr; }
   .xvt-library-help-btn { width: 44px; height: 44px; min-width: 44px; border-radius: 22px; }
   .xvt-library-folder { min-height: 44px; }
+}
+
+#xvt-watch-meta:has(.xvt-watch-caption-open) {
+  height: auto !important;
+  min-height: var(--xvt-stage-bottom);
+  overflow: visible !important;
+}
+.xvt-watch-caption-wrap:has(.xvt-watch-caption-open) {
+  max-height: none !important;
+  overflow: visible !important;
 }

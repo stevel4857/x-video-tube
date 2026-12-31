@@ -546,6 +546,8 @@ test("Watch card captions expand over the video and Open on X uses the shared in
   assert.match(content, /xvt-card-caption:not\(\[hidden\]\)/);
   assert.match(content, /openTheater\(item\);/);
   assert.match(css, /\.xvt-card-caption\[hidden\] \{ display: none !important; pointer-events: none !important; \}/);
+  assert.match(content, /xvt-watch-caption-open/);
+  assert.match(css, /\.xvt-watch-caption\.xvt-watch-caption-open/);
 });
 
 test("Watch Stage ancestors drop isolation so the picture paints above the backdrop", () => {

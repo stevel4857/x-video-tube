@@ -3481,15 +3481,47 @@
   function parseEngagementCount(src) {
     const text = String(src || "").replace(/,/g, "").trim();
     if (!text) return null;
-    const compact = text.match(/(\d+(?:\.\d+)?)\s*([KMB])\b/i);
+    const groups = text.match(/\d+(?:\.\d+)?\s*[KMB]?/gi) || [];
+    if (groups.length !== 1) return null;
+    const compact = groups[0].match(/(\d+(?:\.\d+)?)\s*([KMB])\b/i);
     if (compact && Number(compact[1]) < 1000) {
       const mult = { k: 1e3, m: 1e6, b: 1e9 }[compact[2].toLowerCase()] || 1;
       return Math.round(Number(compact[1]) * mult);
     }
-    const plain = text.match(/(\d+(?:\.\d+)?)/);
+    const plain = groups[0].match(/(\d+(?:\.\d+)?)/);
     if (!plain) return null;
     const value = Number(plain[1]);
     return Number.isFinite(value) ? Math.round(value) : null;
+  }
+
+  function readCountLooksConcatenated(prev, next) {
+    const before = Math.max(0, Number(prev) || 0);
+    const after = Math.max(0, Number(next) || 0);
+    if (!(before > 0) || !(after > before)) return false;
+    const prevDigits = String(Math.round(before));
+    const nextDigits = String(Math.round(after));
+    return nextDigits.indexOf(prevDigits) === 0 && after > before * 10;
+  }
+
+  function rememberReadCounts(id, counts) {
+    const key = String(id || "");
+    if (!/^\d{1,30}$/.test(key) || !counts) return null;
+    const prev = readCountById.get(key) || { replies: 0, reposts: 0, likes: 0, views: 0, locked: false };
+    const next = {
+      replies: prev.replies,
+      reposts: prev.reposts,
+      likes: prev.likes,
+      views: prev.views,
+      locked: !!prev.locked || !!counts.structured
+    };
+    for (const field of ["replies", "reposts", "likes", "views"]) {
+      if (counts[field] == null || counts[field] === "") continue;
+      const value = Math.max(0, Number(counts[field]) || 0);
+      if (counts.structured) next[field] = value;
+      else if (!prev.locked && !readCountLooksConcatenated(prev[field], value) && value >= prev[field]) next[field] = value;
+    }
+    readCountById.set(key, next);
+    return next;
   }
 
   function readAuthorNameOk(name, handle) {
@@ -4041,6 +4073,19 @@
     return /^https?:\/\//i.test(url) ? url : "";
   }
 
+  function mosaicMediaId(src) {
+    const url = mosaicImageUrl(src);
+    if (!url) return "";
+    try {
+      const parsed = new URL(url);
+      const media = parsed.pathname.match(/\/media\/([^/.]+)/i);
+      if (media) return media[1].toLowerCase();
+      return (parsed.hostname + parsed.pathname).toLowerCase();
+    } catch {
+      return url.split("#")[0].split("?")[0].toLowerCase();
+    }
+  }
+
   function mosaicFullImageUrl(src) {
     const url = mosaicImageUrl(src);
     if (!url) return "";
@@ -4097,8 +4142,9 @@
     const seen = new Set();
     for (const src of post.photos) {
       const image = mosaicImageUrl(src);
-      if (!image || seen.has(image)) continue;
-      seen.add(image);
+      const mediaId = mosaicMediaId(image);
+      if (!image || !mediaId || seen.has(mediaId)) continue;
+      seen.add(mediaId);
       const pin = snapshotMosaicPin({
         postId: post.id,
         image: image,
@@ -6338,6 +6384,7 @@
   const prefTouched = Object.create(null);
   let viewModeExtensionStored = null;
   let readItems = new Map();
+  const readCountById = new Map();
   let readRendered = new Set();
   const readMediaOpen = new Set();
   const readFullTextPending = new Set();
@@ -7315,6 +7362,14 @@
     watchName = el("div", { class: "xvt-watch-name" });
     watchHandle = el("div", { class: "xvt-watch-handle" });
     watchCaption = el("div", { class: "xvt-watch-caption" });
+    watchCaption.addEventListener("click", (e) => {
+      if (e.target && e.target.closest && e.target.closest("a")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const open = !watchCaption.classList.contains("xvt-watch-caption-open");
+      watchCaption.classList.toggle("xvt-watch-caption-open", open);
+      watchCaption.setAttribute("aria-expanded", open ? "true" : "false");
+    });
     watchTranslateBtn = el("button", {
       class: "xvt-translate xvt-watch-translate", type: "button", hidden: "", text: "Translate"
     });
@@ -7617,17 +7672,21 @@
       }
       const at = texts.find((text) => text.startsWith("@"));
       if (at) handle = at.split(/\s/)[0];
-      const plain = texts.find((text) => readAuthorNameOk(text, handle));
+      const plain = texts.find((text) => readAuthorNameOk(text, handle) && !/\breposted\b/i.test(text));
       name = plain || "";
     }
     const avatarImg = ownTweetNode(article, '[data-testid^="UserAvatar-Container"] img')
       || ownTweetNode(article, '[data-post-avatar="true"] img')
       || ownTweetNode(article, 'img[src*="profile_images"]');
     if (avatarImg) avatar = avatarImg.currentSrc || avatarImg.src;
+    if (!name && avatarImg) {
+      const alt = String(avatarImg.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+      if (readAuthorNameOk(alt, handle) && !/\breposted\b/i.test(alt)) name = alt;
+    }
     return { name, handle, avatar };
   }
 
-  function reactTweetCounts(article) {
+  function reactTweetCounts(article, statusId) {
     if (!article) return null;
     const keys = Object.keys(article);
     let fiber = null;
@@ -7649,7 +7708,9 @@
       const props = node.memoizedProps || node;
       const tweet = props && (props.tweet || props.tweetResult || (props.tweet_results && props.tweet_results.result));
       const result = tweet && (tweet.legacy || tweet.counts || tweet.views) ? tweet : null;
-      if (result) {
+      const tweetId = result && String(result.rest_id || result.id_str || (result.legacy && result.legacy.id_str) || "");
+      const wantId = String(statusId || "");
+      if (result && (!wantId || !tweetId || tweetId === wantId)) {
         const legacy = result.legacy || {};
         const counts = result.counts || {};
         const views = result.views || {};
@@ -7946,10 +8007,17 @@
       };
     }
 
-    const structured = reactTweetCounts(article);
-    const replies = structured ? structured.replies : readCount(engagementNode(article, "reply"));
-    const reposts = structured ? structured.reposts : readCount(engagementNode(article, "retweet"));
-    const likes = structured ? structured.likes : readCount(engagementNode(article, "like"));
+    const structured = reactTweetCounts(article, link.id);
+    const kept = rememberReadCounts(link.id, structured
+      ? { structured: true, replies: structured.replies, reposts: structured.reposts, likes: structured.likes, views: structured.views }
+      : {
+        replies: readCount(engagementNode(article, "reply")),
+        reposts: readCount(engagementNode(article, "retweet")),
+        likes: readCount(engagementNode(article, "like"))
+      }) || { replies: 0, reposts: 0, likes: 0 };
+    const replies = kept.replies;
+    const reposts = kept.reposts;
+    const likes = kept.likes;
     const reply = replyMeta(article);
     const postLang = (texts[0] && texts[0].getAttribute("lang")) || article.getAttribute("lang") || "";
 
@@ -8133,9 +8201,14 @@
         }
         if (read.hasVideo && !prevRead.hasVideo) { prevRead.hasVideo = true; changed = true; }
         const actionLock = readActionState.get(read.id);
+        const keptCounts = readCountById.get(read.id);
         for (const k of ["likes", "replies", "reposts"]) {
           if (actionLock && (k === "likes" || k === "reposts") && actionLock[k] != null) continue;
-          if ((read[k] || 0) > (prevRead[k] || 0)) { prevRead[k] = read[k]; changed = true; }
+          const nextCount = keptCounts && keptCounts[k] != null ? keptCounts[k] : read[k];
+          if (nextCount !== prevRead[k] && !readCountLooksConcatenated(prevRead[k], nextCount)) {
+            prevRead[k] = Math.max(0, Number(nextCount) || 0);
+            changed = true;
+          }
         }
         if (!readAuthorNameOk(prevRead.name, prevRead.handle) && readAuthorNameOk(read.name, read.handle)) {
           prevRead.name = read.name;
@@ -8153,7 +8226,10 @@
       let cards = [];
       try { cards = mosaicCardsFromPost(read); } catch { cards = []; }
       for (const card of cards) {
+        const mediaId = mosaicMediaId(card.image);
+        const duplicate = mediaId && Array.from(mosaicItems.values()).some((prev) => mosaicMediaId(prev.image) === mediaId);
         const prevCard = mosaicItems.get(card.id);
+        if (!prevCard && duplicate) continue;
         if (!prevCard) {
           if (mosaicItems.size >= MAX_ITEMS) continue;
           mosaicItems.set(card.id, card);
@@ -8193,6 +8269,7 @@
     items = new Map();
     renderedIds = new Set();
     readItems = new Map();
+    readCountById.clear();
     readRendered = new Set();
     readMediaOpen.clear();
     readFullTextPending.clear();
@@ -9555,12 +9632,13 @@
     paintReadActionButton(article.querySelector(".xvt-read-repost"), readRepostButtonView(repostPlan.reposted, true, repostFlags.count), "repost");
     const metrics = article.querySelector(".xvt-read-metrics");
     const post = readLivePost(id);
+    const kept = readCountById.get(String(id || ""));
     if (metrics && post) {
       metrics.textContent = readMetricLine({
         id: post.id,
-        replies: post.replies,
-        reposts: repostFlags.count,
-        likes: likeFlags.count
+        replies: kept ? kept.replies : post.replies,
+        reposts: kept ? kept.reposts : post.reposts,
+        likes: kept ? kept.likes : post.likes
       });
     }
   }
@@ -11375,6 +11453,10 @@
     title.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
+      const panel = card.querySelector(".xvt-card-caption");
+      if (panel && !String(panel.textContent || "").trim()) {
+        panel.textContent = String(item.captionFull || item.caption || title.textContent || "").trim();
+      }
       toggleCardCaption(card);
     });
     captionPanel.addEventListener("click", (e) => {
@@ -14319,9 +14401,11 @@
       catch { last = { httpStatus: 0, body: null }; }
       last = Object.assign({}, last, { operation: name, wire: wire, queryId: id, variables: vars || {} });
       if (last.httpStatus === 401 || last.httpStatus === 403) {
-        if (!write) noteGraphqlReadResult(graphqlReadSession, { name: name, tweetId: vars && vars.focalTweetId, status: last.httpStatus });
-        if (write) logMutationFailure(name, last);
-        return last;
+        if (write) {
+          logMutationFailure(name, last);
+          return last;
+        }
+        continue;
       }
       if (last.httpStatus !== 404) {
         if (last.httpStatus >= 200 && last.httpStatus < 300) xFolderOps[name] = id;
@@ -14330,6 +14414,9 @@
       }
     }
     if (write) logMutationFailure(name, last);
+    else if (last && (last.httpStatus === 401 || last.httpStatus === 403)) {
+      noteGraphqlReadResult(graphqlReadSession, { name: name, tweetId: variables && variables.focalTweetId, status: last.httpStatus });
+    }
     return last;
   }
 

@@ -581,3 +581,19 @@ html.xvt-theater #xvt-toast {
     border-radius: 22px;
   }
 }
+
+#xvt-watch-meta:has(.xvt-watch-caption-open) {
+  height: auto !important;
+  min-height: var(--xvt-stage-bottom);
+  overflow: visible !important;
+}
+.xvt-watch-caption-wrap:has(.xvt-watch-caption-open) {
+  max-height: none !important;
+  overflow: visible !important;
+}
+.xvt-watch-caption.xvt-watch-caption-open {
+  display: block;
+  -webkit-line-clamp: unset;
+  max-height: 36vh;
+  overflow-y: auto;
+}

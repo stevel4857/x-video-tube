@@ -42,6 +42,12 @@ test("a persistent TweetDetail 401 stops after one request for the session", () 
   assert.ok(requests <= 2);
 });
 
+test("a Bookmarks 401 tries the next query id once, then stops for the session", () => {
+  assert.match(content, /if \(last\.httpStatus === 401 \|\| last\.httpStatus === 403\) \{\s*if \(write\)/);
+  assert.match(content, /continue;/);
+  assert.match(content, /noteGraphqlReadResult\(graphqlReadSession, \{ name: name, tweetId: variables && variables.focalTweetId/);
+});
+
 test("TweetDetail reads back off, cache by tweet, and stay under the minute cap", () => {
   assert.equal(api.graphqlReadAttemptPlan({ status: 503, attempt: 0 }).action, "backoff");
   assert.ok(api.graphqlBackoffMs(1) > api.graphqlBackoffMs(0));
