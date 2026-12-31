@@ -2794,6 +2794,24 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
 }
 .xvt-read-thread .xvt-read-article { padding-top: 20px; }
 .xvt-read-thread .xvt-read-article + .xvt-read-article { border-top: 0; }
+.xvt-read-repost-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--xvt-muted);
+  font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+}
+.xvt-read-repost-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #2a2a2a;
+  flex: 0 0 auto;
+}
 .xvt-read-head {
   display: flex;
   align-items: center;
@@ -2877,6 +2895,15 @@ html.xvt-theater #xvt-folder-picker.xvt-menu-sheet { bottom: 0; }
   color: var(--xvt-muted);
   font-family: "Roboto", "Segoe UI", -apple-system, BlinkMacSystemFont, Arial, sans-serif;
   font-size: 12px;
+}
+.xvt-read-quote-thumb {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  margin-top: 10px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #111;
 }
 .xvt-read-media { margin-top: 16px; }
 .xvt-read-media-toggle {

@@ -13,7 +13,7 @@ function loadGraphqlReadPolicy() {
   assert.ok(start !== -1 && end > start, "graphql read policy block missing");
   const body = content.slice(start + marker.length, end);
   return new Function(
-    body + "\nreturn { GRAPHQL_READ_MAX_ATTEMPTS, TWEET_DETAIL_MAX_CONCURRENT, TWEET_DETAIL_MAX_PER_MINUTE, createGraphqlReadSession, graphqlBackoffMs, tweetDetailCacheKey, graphqlReadAttemptPlan, graphqlReadGatePlan, noteGraphqlReadRequest, noteGraphqlReadResult };"
+    body + "\nreturn { GRAPHQL_READ_MAX_ATTEMPTS, TWEET_DETAIL_MAX_CONCURRENT, TWEET_DETAIL_MAX_PER_MINUTE, createGraphqlReadSession, graphqlBackoffMs, tweetDetailCacheKey, graphqlReadAttemptPlan, graphqlReadGatePlan, noteGraphqlReadRequest, noteGraphqlReadResult, graphqlFolderReadOp, graphqlReadOpBlocked };"
   )();
 }
 
@@ -46,6 +46,18 @@ test("a Bookmarks 401 tries the next query id once, then stops for the session",
   assert.match(content, /if \(last\.httpStatus === 401 \|\| last\.httpStatus === 403\) \{\s*if \(write\)/);
   assert.match(content, /continue;/);
   assert.match(content, /noteGraphqlReadResult\(graphqlReadSession, \{ name: name, tweetId: variables && variables.focalTweetId/);
+});
+
+test("a folder 401 does not block the Bookmarks query", () => {
+  const session = api.createGraphqlReadSession();
+  api.noteGraphqlReadResult(session, { name: "BookmarkFoldersSlice", status: 401 });
+  api.noteGraphqlReadResult(session, { name: "bookmarksAddToFolderFoldersQuery", status: 401 });
+  assert.equal(api.graphqlFolderReadOp("BookmarkFoldersSlice"), true);
+  assert.equal(api.graphqlReadOpBlocked(session, "BookmarkFoldersSlice"), true);
+  assert.equal(api.graphqlReadOpBlocked(session, "bookmarksAddToFolderFoldersQuery"), true);
+  assert.equal(api.graphqlReadOpBlocked(session, "Bookmarks"), false);
+  assert.equal(api.graphqlReadGatePlan(session, { name: "Bookmarks", now: 1000 }).fetch, true);
+  assert.match(content, /graphqlReadOpBlocked\(graphqlReadSession, name\)/);
 });
 
 test("TweetDetail reads back off, cache by tweet, and stay under the minute cap", () => {

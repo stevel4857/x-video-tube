@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord };"
   )();
 }
 
@@ -342,15 +342,28 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   for (let i = 0; i < 10; i++) {
     scanned = api.readCountScanPlan(scanned, {
       id: "111",
-      replies: i === 0 ? 4 : 74600,
-      reposts: 4,
-      likes: i === 0 ? 76 : 91900000
+      replies: i === 0 ? 0 : 74600,
+      reposts: 0,
+      likes: 0
     });
   }
-  assert.equal(scanned.replies, 4);
-  assert.equal(scanned.reposts, 4);
-  assert.equal(scanned.likes, 76);
+  assert.equal(scanned.known, false);
+  assert.equal(scanned.locked, false);
+  assert.equal(scanned.replies, null);
+  scanned = api.readCountScanPlan(scanned, {
+    id: "111",
+    structured: true,
+    matched: true,
+    restId: "111",
+    replies: 21,
+    reposts: 115,
+    likes: 420
+  });
+  assert.equal(scanned.replies, 21);
+  assert.equal(scanned.reposts, 115);
+  assert.equal(scanned.likes, 420);
   assert.equal(scanned.locked, true);
+  assert.equal(scanned.known, true);
   assert.equal(api.decodeHtmlEntities("Tom &amp; Jerry"), "Tom & Jerry");
   assert.equal(api.readMetricLine({ id: "111", countsKnown: false, replies: 4, reposts: 4, likes: 76 }), "");
   assert.equal(api.readAuthorNameOk("Tesla", "@Tesla"), true);
@@ -360,6 +373,132 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.match(content, /views\.count/);
   assert.match(content, /readArticleRenderKey/);
   assert.match(content, /current\.dataset\.xvtReadKey === key/);
+});
+
+function timelineUser(name, screen, avatar) {
+  return {
+    result: {
+      __typename: "User",
+      core: { name: name, screen_name: screen },
+      avatar: { image_url: avatar },
+      legacy: { name: name, screen_name: screen, profile_image_url_https: avatar }
+    }
+  };
+}
+
+function timelineTweet(id, counts, user, extra) {
+  return Object.assign({
+    __typename: "Tweet",
+    rest_id: id,
+    core: { user_results: user },
+    legacy: {
+      id_str: id,
+      full_text: extra && extra.text || "Post " + id,
+      reply_count: counts[0],
+      retweet_count: counts[1],
+      favorite_count: counts[2]
+    },
+    views: { count: "900" }
+  }, extra && extra.fields || {});
+}
+
+test("HomeTimeline counts and authors unwrap reposts and visibility results", () => {
+  const fox = timelineTweet("1001", [21, 115, 420], timelineUser("Fox News", "FoxNews", "https://pbs.twimg.com/profile_images/fox.jpg"));
+  const original = timelineTweet("1002", [60, 157, 1721], timelineUser("Ryan Donnelly", "RyanDonnelly", "https://pbs.twimg.com/profile_images/ryan.jpg"), {
+    text: "Original post",
+    fields: {
+      quoted_status_result: {
+        result: {
+          __typename: "TweetWithVisibilityResults",
+          tweet: timelineTweet("1003", [2, 3, 4], timelineUser("Quote Author", "quoteauthor", "https://pbs.twimg.com/profile_images/quote.jpg"), {
+            text: "Quoted words",
+            fields: {
+              legacy: {
+                id_str: "1003",
+                full_text: "Quoted words",
+                reply_count: 2,
+                retweet_count: 3,
+                favorite_count: 4,
+                extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/quote.jpg" }] }
+              }
+            }
+          })
+        }
+      }
+    }
+  });
+  const repost = {
+    __typename: "Tweet",
+    rest_id: "2002",
+    core: { user_results: timelineUser("Elon Musk", "elonmusk", "https://pbs.twimg.com/profile_images/elon.jpg") },
+    legacy: { id_str: "2002", full_text: "RT @RyanDonnelly: Original post", reply_count: 0, retweet_count: 0, favorite_count: 0 },
+    retweeted_status_result: { result: original }
+  };
+  const visible = {
+    __typename: "TweetWithVisibilityResults",
+    tweet: timelineTweet("1004", [50, 49, 227], {
+      result: {
+        __typename: "User",
+        legacy: { name: "Legacy Name", screen_name: "legacyuser", profile_image_url_https: "https://pbs.twimg.com/profile_images/legacy.jpg" }
+      }
+    })
+  };
+  const body = {
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { content: { itemContent: { tweet_results: { result: fox } } } },
+              { content: { itemContent: { tweet_results: { result: repost } } } },
+              { content: { itemContent: { tweet_results: { result: visible } } } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+
+  const foxBits = api.readPostBitsFromTimeline(body, "1001");
+  assert.equal(foxBits.counts.replies, 21);
+  assert.equal(foxBits.counts.reposts, 115);
+  assert.equal(foxBits.counts.likes, 420);
+  assert.equal(foxBits.name, "Fox News");
+  assert.equal(foxBits.handle, "@FoxNews");
+  assert.equal(foxBits.avatar, "https://pbs.twimg.com/profile_images/fox.jpg");
+
+  const repostBits = api.readPostBitsFromTimeline(body, "1002");
+  assert.equal(repostBits.counts.replies, 60);
+  assert.equal(repostBits.counts.reposts, 157);
+  assert.equal(repostBits.counts.likes, 1721);
+  assert.equal(repostBits.name, "Ryan Donnelly");
+  assert.equal(repostBits.repostedBy.name, "Elon Musk");
+  assert.equal(repostBits.repostedBy.handle, "@elonmusk");
+  assert.equal(repostBits.repostedBy.avatar, "https://pbs.twimg.com/profile_images/elon.jpg");
+  assert.equal(repostBits.quote.text, "Quoted words");
+  assert.equal(repostBits.quote.name, "Quote Author");
+  assert.equal(repostBits.quote.avatar, "https://pbs.twimg.com/profile_images/quote.jpg");
+  assert.deepEqual(repostBits.quote.photos, ["https://pbs.twimg.com/media/quote.jpg"]);
+
+  const visibleBits = api.readPostBitsFromTimeline(body, "1004");
+  assert.equal(visibleBits.counts.likes, 227);
+  assert.equal(visibleBits.name, "Legacy Name");
+  assert.equal(api.readUserBitsFromResult(timelineUser("William Shatner", "WilliamShatner", "https://pbs.twimg.com/profile_images/bill.jpg").result).name, "William Shatner");
+
+  const unmatched = api.rememberReadCounts("1001", { replies: 0, reposts: 0, likes: 0 });
+  assert.equal(unmatched.known, false);
+  assert.equal(unmatched.locked, false);
+  const lockedZero = api.rememberReadCounts("3003", {
+    structured: true,
+    matched: true,
+    restId: "3003",
+    replies: 0,
+    reposts: 0,
+    likes: 0
+  });
+  assert.equal(lockedZero.known, true);
+  assert.equal(lockedZero.likes, 0);
 });
 
 test("Read article clicks open detail unless a child control or selection is involved", () => {
