@@ -491,8 +491,16 @@ test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
   const unliked = api.toggleReadLikeState({ hasUnlike: true, count: 13 });
   assert.equal(unliked.liked, false);
   assert.equal(unliked.label, "Like · 12");
+  const staleUnlike = api.toggleReadLikeState({ liked: true, hasLike: true, graphql: true, count: 1 });
+  assert.equal(staleUnlike.liked, false);
+  assert.equal(staleUnlike.count, 0);
+  assert.equal(staleUnlike.label, "Like");
+  const floor = api.toggleReadLikeState({ liked: true, graphql: true, count: 0 });
+  assert.equal(floor.liked, false);
+  assert.equal(floor.count, 0);
   assert.equal(api.readLikeButtonView(true, true, 0).label, "Liked");
   assert.equal(api.readLikeControlPlan({ graphql: true, liked: false }).action, "graphql");
+  assert.equal(api.readLikeControlPlan({ liked: true, hasLike: true, graphql: true }).liked, true);
 
   const reposted = api.toggleReadRepostState({ hasRetweet: true, count: 1 });
   assert.equal(reposted.reposted, true);

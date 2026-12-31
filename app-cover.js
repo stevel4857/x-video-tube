@@ -57,9 +57,10 @@
     var search = "";
     try { search = location.search || ""; } catch (e) { search = ""; }
     if (/(?:^|[?&])xvt=theater(?:&|$)/.test(search)) return false;
+    try { if (window.name === "xvt-open-on-x") return true; } catch (e0) { /* ignore */ }
+    if (/(?:^|[?&])xvt=native(?:&|$)/.test(search)) return true;
     var id = statusId(location.pathname);
     if (!id) return false;
-    if (/(?:^|[?&])xvt=native(?:&|$)/.test(search)) return true;
     var raw = storageGet(sessionStorage, "xvt:nativePost") || storageGet(localStorage, "xvt:nativePost");
     if (!raw) return false;
     try { return nativePostFresh(JSON.parse(raw), id); } catch (e2) { return false; }

@@ -76,7 +76,7 @@ const mosaicPin = loadMosaicPin();
 const contentSource = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
 const coverSource = fs.readFileSync(path.join(__dirname, "..", "..", "app-cover.js"), "utf8");
 
-test("openOnXUrl marks X status links as native and leaves other URLs alone", () => {
+test("openOnXUrl marks X links as native and leaves other URLs alone", () => {
   assert.equal(nativePost.openOnXUrl("https://x.com/ada/status/111"), "https://x.com/ada/status/111?xvt=native");
   assert.equal(
     nativePost.openOnXUrl("https://x.com/ada/status/111?s=20"),
@@ -89,6 +89,10 @@ test("openOnXUrl marks X status links as native and leaves other URLs alone", ()
   assert.equal(
     nativePost.openOnXUrl("https://x.com/i/status/111#photo"),
     "https://x.com/i/status/111?xvt=native#photo"
+  );
+  assert.equal(
+    nativePost.openOnXUrl("https://x.com/compose/post?in_reply_to=111&text=hi"),
+    "https://x.com/compose/post?in_reply_to=111&text=hi&xvt=native"
   );
   assert.equal(nativePost.openOnXUrl("https://example.com/ada/status/111"), "https://example.com/ada/status/111");
   assert.equal(nativePost.openOnXUrl("https://github.com/stevel4857/x-video-tube"), "https://github.com/stevel4857/x-video-tube");
@@ -150,6 +154,17 @@ test("native post bypass follows xvt=native or a short-lived session record", ()
     statusId: "111",
     now: now
   }), false);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "?xvt=native",
+    statusId: "",
+    now: now
+  }), true);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "",
+    statusId: "",
+    popupWindow: true,
+    now: now
+  }), true);
   assert.equal(nativePost.nativePostRecordFresh({ id: "111", at: now }, "111", now), true);
 });
 
@@ -160,7 +175,9 @@ test("returning from a native post keeps the saved MorphX preference on", () => 
   assert.equal(resume.persistEnabledOff, false);
   assert.equal(nativePost.nativePostResumePlan(false).keepEnabled, false);
   assert.match(contentSource, /if \(nativePostBypass\(\)\) return false;/);
-  assert.match(contentSource, /fab\.classList\.toggle\("xvt-visible", bypass \|\| \(!enabled && allowed\)\)/);
+  assert.match(contentSource, /fab\.classList\.toggle\("xvt-visible", !openOnXPopupWindow\(\) && \(bypass \|\| \(!enabled && allowed\)\)\)/);
+  assert.match(contentSource, /if \(openOnXPopupWindow\(\) \|\| nativePostQuery\(location\.search\)\) return;/);
+  assert.match(contentSource, /const href = openOnXUrl\(url \|\| ""\);/);
   assert.match(contentSource, /if \(nativePostBypass\(\)\) clearNativePostBypass\(\);/);
   assert.match(contentSource, /ssSet\(SS_NATIVE_POST, record\)/);
   assert.doesNotMatch(contentSource, /nativePostBypass[\s\S]{0,200}xvtEnabled:\s*false/);
@@ -171,4 +188,7 @@ test("returning from a native post keeps the saved MorphX preference on", () => 
   assert.match(contentSource, /commentsReplyBtn\.href = href/);
   assert.match(coverSource, /xvt=native/);
   assert.match(coverSource, /xvt:nativePost/);
+  assert.match(coverSource, /window\.name === "xvt-open-on-x"/);
+  assert.match(contentSource, /const hosts = \["https:\/\/x\.com\/i\/api\/graphql\/"\];/);
+  assert.doesNotMatch(contentSource, /https:\/\/api\.x\.com\/graphql\//);
 });

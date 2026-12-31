@@ -3772,10 +3772,13 @@
   }
 
   function readLikeControlPlan(state) {
+    // GraphQL likes leave the hidden X article on its previous Like/Unlike
+    // button. Trust the saved liked flag when Read mode already knows it.
+    if (state && state.liked === true) return { action: "graphql", testid: null, liked: true, available: true };
+    if (state && state.liked === false) return { action: "graphql", testid: null, liked: false, available: true };
     if (state && state.hasUnlike) return { action: "click", testid: "unlike", liked: true, available: true };
     if (state && state.hasLike) return { action: "click", testid: "like", liked: false, available: true };
-    if (state && state.liked === true) return { action: "graphql", testid: null, liked: true, available: true };
-    if (state && (state.liked === false || state.graphql === true)) return { action: "graphql", testid: null, liked: false, available: true };
+    if (state && state.graphql === true) return { action: "graphql", testid: null, liked: false, available: true };
     return { action: "missing", testid: null, liked: false, available: false };
   }
 
@@ -6065,7 +6068,6 @@
       const parsed = new URL(raw, "https://x.com");
       if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return raw;
       if (!isOpenOnXHost(parsed.hostname)) return raw;
-      if (!/\/status(?:es)?\/\d+(?:\/|$)/.test(parsed.pathname || "")) return raw;
       parsed.searchParams.set("xvt", "native");
       return parsed.toString();
     } catch {
@@ -6103,9 +6105,10 @@
   function nativePostBypassPlan(input) {
     const src = input && typeof input === "object" ? input : {};
     if (src.pendingTheater || nativePostTheaterQuery(src.search)) return false;
+    if (src.popupWindow) return true;
+    if (nativePostQuery(src.search)) return true;
     const statusId = String(src.statusId || "");
     if (!/^\d{1,30}$/.test(statusId)) return false;
-    if (nativePostQuery(src.search)) return true;
     return nativePostRecordFresh(src.record, statusId, src.now);
   }
 
@@ -6152,6 +6155,10 @@
     } catch { /* ignore */ }
   }
 
+  function openOnXPopupWindow() {
+    try { return window.name === "xvt-open-on-x"; } catch { return false; }
+  }
+
   function nativePostBypass() {
     const statusId = currentStatusId();
     let pendingTheater = false;
@@ -6164,7 +6171,8 @@
       statusId: statusId,
       record: readNativePostRecord(),
       now: Date.now(),
-      pendingTheater: pendingTheater
+      pendingTheater: pendingTheater,
+      popupWindow: openOnXPopupWindow()
     });
   }
 
@@ -6184,7 +6192,7 @@
   }
 
   function openOnXSurface(url) {
-    const href = String(url || "").trim();
+    const href = openOnXUrl(url || "");
     if (!/^https?:\/\//i.test(href)) return false;
     const desktop = window.xvtDesktop;
     if (desktop && typeof desktop.openOnXWindow === "function") {
@@ -9344,7 +9352,7 @@
       hasLike: !!like && !unlike,
       liked: over && over.liked != null ? !!over.liked : !!(unlike || (post && post.liked)),
       graphql: true,
-      count: over && over.likes != null ? over.likes : (post && post.likes) || 0
+      count: Math.max(0, Number(over && over.likes != null ? over.likes : (post && post.likes) || 0) || 0)
     };
   }
 
@@ -9378,8 +9386,7 @@
   function paintReadSocialActions(article, id, liveArticle) {
     if (!article) return;
     const likeFlags = readLikeFlagsFor(id, liveArticle);
-    const likePlan = readLikeControlPlan(likeFlags);
-    paintReadActionButton(article.querySelector(".xvt-read-like"), readLikeButtonView(likePlan.liked, true, likeFlags.count), "like");
+    paintReadActionButton(article.querySelector(".xvt-read-like"), readLikeButtonView(likeFlags.liked, true, likeFlags.count), "like");
     const repostFlags = readRepostFlagsFor(id, liveArticle);
     const repostPlan = readRepostControlPlan(repostFlags);
     paintReadActionButton(article.querySelector(".xvt-read-repost"), readRepostButtonView(repostPlan.reposted, true, repostFlags.count), "repost");
@@ -11303,7 +11310,7 @@
     const allowed = pageAllowed();
     const showOverlay = enabled && allowed && mode === "grid";
     overlay.classList.toggle("xvt-visible", showOverlay);
-    fab.classList.toggle("xvt-visible", bypass || (!enabled && allowed));
+    fab.classList.toggle("xvt-visible", !openOnXPopupWindow() && (bypass || (!enabled && allowed)));
     theaterBar.classList.toggle("xvt-visible", mode === "theater");
     watchBackdrop.classList.toggle("xvt-visible", mode === "theater");
     watchMeta.classList.toggle("xvt-visible", mode === "theater");
@@ -13950,7 +13957,7 @@
       if (fieldToggles) body.fieldToggles = fieldToggles;
       init.body = JSON.stringify(body);
     }
-    const hosts = ["https://x.com/i/api/graphql/", "https://api.x.com/graphql/"];
+    const hosts = ["https://x.com/i/api/graphql/"];
     let last = { httpStatus: 0, body: null };
     for (const host of hosts) {
       try {
@@ -19787,6 +19794,9 @@
 
   // ---------------------------------------------------------------- init
   function init() {
+    // Open on X popups stay on X's own page. xvt=native covers the first load,
+    // and the window name covers later redirects that drop the query.
+    if (openOnXPopupWindow() || nativePostQuery(location.search)) return;
     let bootedWatch = false;
     try {
       const flag = localStorage.getItem("xvtEnabled");
