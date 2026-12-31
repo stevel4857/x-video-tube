@@ -414,7 +414,7 @@ html.xvt-theater #xvt-theater-bar {
   }
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1400px) {
   :root { --xvt-stage-bottom: 148px; }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
@@ -435,13 +435,39 @@ html.xvt-theater #xvt-theater-bar {
 }
 
 @media (max-width: 599px) {
-  :root { --xvt-stage-bottom: 196px; }
+  :root { --xvt-stage-top: 108px; --xvt-stage-bottom: 196px; }
   #xvt-watch-meta {
     height: var(--xvt-stage-bottom);
     overflow: hidden;
   }
   .xvt-watch-action-label { display: inline; }
   .xvt-watch-actions { flex-wrap: wrap; overflow: visible; }
+  #xvt-theater-bar,
+  html.xvt-theater #xvt-theater-bar {
+    height: var(--xvt-stage-top);
+    flex-wrap: wrap;
+    align-content: center;
+    overflow: visible;
+    padding: 6px 8px;
+  }
+  .xvt-theater-scroll { display: contents; }
+  #xvt-theater-bar .xvt-bar-spacer { display: none; }
+  #xvt-theater-bar .xvt-logo,
+  #xvt-theater-bar .xvt-back-btn,
+  #xvt-theater-bar .xvt-nav-btn { order: 1; }
+  #xvt-theater-bar .xvt-tip-heart { order: 2; margin-left: auto; }
+  #xvt-theater-bar .xvt-menu-btn { order: 3; }
+  #xvt-theater-bar::after {
+    content: "";
+    order: 4;
+    flex: 1 0 100%;
+    width: 100%;
+    height: 0;
+  }
+  #xvt-theater-bar .xvt-autoplay-btn,
+  #xvt-theater-bar .xvt-sleep-btn,
+  #xvt-theater-bar .xvt-full-btn,
+  #xvt-theater-bar .xvt-comments-btn { order: 5; }
 }
 
 /* 1.6.0 controls. content.css hides Watch Stage labels under 720px, which

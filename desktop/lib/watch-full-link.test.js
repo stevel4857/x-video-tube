@@ -166,8 +166,8 @@ test("Watch Stage wires the Full link button, cache, and platform openers", () =
   assert.match(fnBody(content, "paintWatchFullLinkButton"), /hidden = !view\.visible/);
   assert.match(css, /#xvt-watch-full-link/);
   assert.match(css, /\.xvt-watch-full-link-host/);
-  assert.match(css, /@media \(max-width: 960px\) \{[\s\S]*\.xvt-watch-actions \{[\s\S]*flex-wrap:\s*wrap/);
-  assert.match(css, /@media \(max-width: 960px\) \{[\s\S]*#xvt-watch-full-link \{ max-width: 100%; \}/);
+  assert.match(css, /@media \(max-width: 1400px\) \{[\s\S]*\.xvt-watch-actions \{[\s\S]*flex-wrap:\s*wrap/);
+  assert.match(css, /@media \(max-width: 1400px\) \{[\s\S]*#xvt-watch-full-link \{ max-width: 100%; \}/);
   assert.match(preload, /openExternalWindow/);
   assert.match(preload, /xvt-open-external-window/);
   assert.match(main, /xvt-open-external-window/);
