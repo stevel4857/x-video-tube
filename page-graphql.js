@@ -178,14 +178,19 @@
   }
 
   function rememberHomeRequest(url, method, headers, body) {
-    if (!/\/(HomeTimeline|HomeLatestTimelineQuery)(?:\?|$)/.test(String(url || ""))) return;
-    window.__xvtHomeTimelineRequest = {
+    var record = {
       url: String(url),
       method: method || "GET",
       headers: headers || {},
       body: typeof body === "string" ? body : "",
       at: Date.now()
     };
+    if (/\/(HomeTimeline|HomeLatestTimelineQuery)(?:\?|$)/.test(String(url || ""))) {
+      window.__xvtHomeTimelineRequest = record;
+    }
+    if (/\/(BookmarkTimeline|Bookmarks)(?:\?|$)/.test(String(url || ""))) {
+      window.__xvtBookmarkTimelineRequest = record;
+    }
   }
 
   function observeBody(url, requestBody, response) {
