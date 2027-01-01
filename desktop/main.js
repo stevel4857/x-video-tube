@@ -55,6 +55,7 @@ let loggedExtension = false;
 let loggedFallback = false;
 let sessionReady = false;
 let appCoverSource = "";
+let pageGraphqlSource = "";
 const store = { current: null };
 let pluginHost = null;
 
@@ -63,6 +64,15 @@ function readAppCoverSource(root) {
     return fs.readFileSync(path.join(root, "app-cover.js"), "utf8");
   } catch (err) {
     console.error("X Video Tube: could not read app-cover.js:", err && err.message ? err.message : err);
+    return "";
+  }
+}
+
+function readPageGraphqlSource(root) {
+  try {
+    return fs.readFileSync(path.join(root, "page-graphql.js"), "utf8");
+  } catch (err) {
+    console.error("X Video Tube: could not read page-graphql.js:", err && err.message ? err.message : err);
     return "";
   }
 }
@@ -106,7 +116,7 @@ function boot() {
 
 async function start() {
   extensionRoot = getExtensionRoot(app.isPackaged);
-  for (const file of ["manifest.json", "app-cover.js", "content.js", "content.css"]) {
+  for (const file of ["manifest.json", "app-cover.js", "page-graphql.js", "content.js", "content.css"]) {
     if (!fs.existsSync(path.join(extensionRoot, file))) {
       dialog.showErrorBox(APP_TITLE, `Missing extension file ${file} in ${extensionRoot}`);
       app.quit();
@@ -115,6 +125,7 @@ async function start() {
   }
 
   appCoverSource = readAppCoverSource(extensionRoot);
+  pageGraphqlSource = readPageGraphqlSource(extensionRoot);
   try {
     sessionReady = hasXSession(await readSessionCookies(session.defaultSession));
   } catch {
@@ -128,9 +139,12 @@ async function start() {
   // Synchronous: preload asks this before the page paints. The cached session
   // flag is updated from the cookie jar above, not from this handler.
   ipcMain.on("xvt-preload-bootstrap", (event, url) => {
+    const href = String(url || "");
+    const xPage = /^https:\/\/(?:x|twitter)\.com(?:\/|$)/i.test(href);
     event.returnValue = {
-      cover: sessionReady && shouldInjectContent(String(url || "")),
+      cover: sessionReady && shouldInjectContent(href),
       source: appCoverSource,
+      observer: xPage ? pageGraphqlSource : "",
       version: app.getVersion()
     };
   });

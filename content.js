@@ -4515,13 +4515,17 @@
     if (!Array.isArray(queue)) return;
     while (queue.length) {
       const message = queue.shift();
-      if (message && message.source === "xvt-graphql") ingestGraphqlCapture(message.operation, message.body, message.status);
+      if (message && message.source === "xvt-graphql") {
+        ingestGraphqlCapture(message.operation, message.body, message.status);
+        ingestWatchVideosFromCapture(message.body);
+      }
     }
   }
 
   function noteGraphqlMessage(data) {
     if (!data || data.source !== "xvt-graphql") return;
     ingestGraphqlCapture(data.operation, data.body, data.status);
+    ingestWatchVideosFromCapture(data.body);
     try {
       const posts = typeof readPostsFromTimeline === "function" ? readPostsFromTimeline(data.body).length : 0;
       const bookmarks = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(data.body).posts.length : 0;
@@ -7151,6 +7155,15 @@
   let readActionBusy = "";
   let theaterTitleText, watchBackdrop, watchMeta, watchAvatar, watchName, watchHandle, watchCaption, soundPill;
   let soundPillWanted = false;
+  let watchEmptyTimedOut = false;
+  let watchEmptyTimer = null;
+  let watchControls = null;
+  let watchPlayBtn = null;
+  let watchMuteBtn = null;
+  let watchVolume = null;
+  let watchScrub = null;
+  let watchTime = null;
+  let watchControlsVideo = null;
   let watchSoundPref = { muted: false, volume: 1 };
   let watchSoundAutoplayBlocked = false;
   let watchSoundSettleUntil = 0;
@@ -8175,6 +8188,37 @@
       watchCaptionWrap,
       watchActions
     ]);
+    watchPlayBtn = el("button", { class: "xvt-watch-ctrl", type: "button", "aria-label": "Pause", title: "Pause" , text: "Pause" });
+    watchMuteBtn = el("button", { class: "xvt-watch-ctrl", type: "button", "aria-label": "Mute", title: "Mute", text: "Mute" });
+    watchVolume = el("input", { class: "xvt-watch-volume", type: "range", min: "0", max: "1", step: "0.05", value: "1", "aria-label": "Volume" });
+    watchScrub = el("input", { class: "xvt-watch-scrub", type: "range", min: "0", max: "0", step: "0.1", value: "0", "aria-label": "Seek" });
+    watchTime = el("span", { class: "xvt-watch-time", text: "0:00 / 0:00" });
+    const watchFullCtrl = el("button", { class: "xvt-watch-ctrl", type: "button", "aria-label": "Fullscreen", title: "Fullscreen", text: "Fullscreen" });
+    watchPlayBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleWatchPlayback();
+    });
+    watchMuteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleWatchMute();
+    });
+    watchVolume.addEventListener("input", (e) => {
+      e.stopPropagation();
+      setWatchVolume(Number(watchVolume.value));
+    });
+    watchScrub.addEventListener("input", (e) => {
+      e.stopPropagation();
+      seekWatchPlayback(Number(watchScrub.value));
+    });
+    watchFullCtrl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleTheaterFullscreen();
+    });
+    watchControls = el("div", { id: "xvt-watch-controls", hidden: "" }, [
+      watchPlayBtn, watchMuteBtn, watchVolume, watchScrub, watchTime, watchFullCtrl
+    ]);
+    watchControls.addEventListener("pointerdown", (e) => e.stopPropagation());
+    watchControls.addEventListener("click", (e) => e.stopPropagation());
     soundPill = el("button", { id: "xvt-sound-pill", type: "button", text: "🔊 Click for Sound" });
     soundPill.hidden = true;
     soundPill.addEventListener("click", () => {
@@ -8253,7 +8297,7 @@
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
-    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, soundPill, commentsDrawer, studioRoot);
+    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, watchControls, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     document.addEventListener("click", (e) => {
       const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
@@ -8998,6 +9042,17 @@
     for (let i = capturedTweetBodies.length - 1; i >= 0 && !focal; i--) {
       focal = readFocalFromTweetDetail(capturedTweetBodies[i], key);
     }
+    if ((!focal || !focal.text) && typeof requestTweetDetailCapture === "function") {
+      requestTweetDetailCapture(key, "https://x.com/i/status/" + key);
+      for (let attempt = 0; attempt < 16 && (!focal || !focal.text); attempt++) {
+        await waitMs(250);
+        drainGraphqlCaptures();
+        focal = null;
+        for (let i = capturedTweetBodies.length - 1; i >= 0 && !focal; i--) {
+          focal = readFocalFromTweetDetail(capturedTweetBodies[i], key);
+        }
+      }
+    }
     readFullTextPending.delete(key);
     if (!focal || !focal.text) {
       readFullTextFailed.add(key);
@@ -9246,6 +9301,7 @@
       }
     }
     if (mergeCapturedReadPosts()) readAdded++;
+    if (seedWatchFromCaptures()) added++;
     if (viewMode === "mosaic" && seedMosaicFromReadItems()) mosaicAdded++;
     if (added || featuredDirty || readAdded || mosaicAdded || (viewMode === "read" && readRendered.size !== readItems.size) || (viewMode === "mosaic" && mosaicPane === "live" && mosaicRendered.size !== mosaicItems.size)) scheduleRender();
     scheduleStatsCommentsScan();
@@ -9260,6 +9316,50 @@
     }
     syncCardActions();
     syncAppCover(enabled && pageAllowed() && mode === "grid");
+  }
+
+  function watchVideoItemFromCapture(video) {
+    if (!video || !video.id) return null;
+    return {
+      id: video.id,
+      url: video.url,
+      handle: video.handle || "",
+      name: video.name || "",
+      avatar: video.avatar || "",
+      timeText: video.timeText || "",
+      datetime: video.postedAt || video.datetime || "",
+      caption: video.caption || "",
+      captionFull: video.caption || "",
+      poster: video.poster || "",
+      duration: video.duration || "",
+      likes: video.likes || 0,
+      views: video.views || 0,
+      live: false,
+      broadcastBadge: "",
+      lang: video.lang || ""
+    };
+  }
+
+  function ingestWatchVideosFromCapture(body) {
+    if (!body || typeof bookmarkVideosFromTimeline !== "function") return 0;
+    let added = 0;
+    let videos = [];
+    try { videos = bookmarkVideosFromTimeline(body) || []; } catch { videos = []; }
+    for (const video of videos) {
+      const item = watchVideoItemFromCapture(video);
+      if (!item || items.has(item.id) || items.size >= MAX_ITEMS) continue;
+      items.set(item.id, item);
+      added++;
+    }
+    if (added && typeof scheduleRender === "function") scheduleRender();
+    return added;
+  }
+
+  function seedWatchFromCaptures() {
+    if (typeof capturedTweetBodies === "undefined" || !Array.isArray(capturedTweetBodies)) return 0;
+    let added = 0;
+    for (const body of capturedTweetBodies) added += ingestWatchVideosFromCapture(body);
+    return added;
   }
 
   function scheduleScan() {
@@ -9356,6 +9456,7 @@
     if (emptyMsg) emptyMsg.hidden = visible > 0 || !!(channelLead && !channelLead.hidden);
     if (visible === 0 && watchLengthFilterOn()) setEmptyCopy("length");
     else if (visible === 0 && filteredSearchActive()) setEmptyCopy("filters");
+    else if (visible === 0 && watchEmptyTimedOut) setEmptyCopy("none");
     else setEmptyCopy("live");
   }
 
@@ -9421,7 +9522,7 @@
     const visible = visibleWatchItems(loaded);
     setEmptyCopy(visible.length === 0 && watchLengthFilterOn()
       ? "length"
-      : (filteredSearchActive() && loaded.length === 0 ? "filters" : "live"));
+      : (filteredSearchActive() && loaded.length === 0 ? "filters" : (visible.length === 0 && watchEmptyTimedOut ? "none" : "live")));
     const visibleIds = new Set(visible.map((item) => item.id));
     if (liveTimeFilterOn() || watchLengthFilterOn()) {
       for (const card of Array.from(grid.querySelectorAll(".xvt-card"))) {
@@ -12695,6 +12796,8 @@
     const thumbImg = el("img", { class: "xvt-thumb-img", alt: "", loading: "lazy", referrerpolicy: "no-referrer" });
     if (item.poster) thumbImg.src = item.poster;
     else thumbImg.hidden = true;
+    const liveFallback = el("span", { class: "xvt-thumb-live-fallback", text: "Live, open on X" });
+    if (item.poster || !(item.live || item.broadcastBadge === "LIVE")) liveFallback.hidden = true;
     const dur = el("span", { class: "xvt-duration", text: item.duration || "" });
     if (!item.duration) dur.hidden = true;
     const badgeText = item.broadcastBadge || (item.live ? "LIVE" : "");
@@ -12708,6 +12811,7 @@
     });
     const thumb = el("div", { class: "xvt-thumb" }, [
       thumbImg,
+      liveFallback,
       el("span", { class: "xvt-thumb-play" }, [iconPlay()]),
       liveBadge,
       dur,
@@ -12773,9 +12877,10 @@
     });
     thumb.append(el("div", { class: "xvt-card-actions" }, [saveBtn, markBtn, moreBtn]));
 
+    const liveCard = !!(item.live || item.broadcastBadge === "LIVE");
     const card = el("div", {
-      class: "xvt-card" + (badge ? " xvt-card-featured" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
-      title: "Watch in Theater"
+      class: "xvt-card" + (badge ? " xvt-card-featured" : "") + (liveCard ? " xvt-card-live" : ""), role: "button", tabindex: "0", "data-xvt-id": item.id,
+      title: liveCard ? "Live, open on X" : "Watch in Theater"
     }, [thumb, el("div", { class: "xvt-card-body" }, [av, meta])]);
 
     title.addEventListener("click", (e) => {
@@ -12820,6 +12925,8 @@
     if (!card) return;
     const img = $(".xvt-thumb-img", card);
     if (item.poster && img && img.src !== item.poster) { img.src = item.poster; img.hidden = false; }
+    const liveFallback = $(".xvt-thumb-live-fallback", card);
+    if (liveFallback) liveFallback.hidden = !!item.poster || !(item.live || item.broadcastBadge === "LIVE");
     const dur = $(".xvt-duration", card);
     if (item.duration && dur) { dur.textContent = item.duration; dur.hidden = false; }
     const liveBadge = $(".xvt-live-badge", card);
@@ -13060,9 +13167,12 @@
     theaterBar.classList.toggle("xvt-visible", mode === "theater");
     watchBackdrop.classList.toggle("xvt-visible", mode === "theater");
     watchMeta.classList.toggle("xvt-visible", mode === "theater");
+    if (watchControls) watchControls.hidden = mode !== "theater";
     if (mode !== "theater") syncWatchMetaFullscreen();
     if (mode !== "theater") { soundPill.hidden = true; soundPillWanted = false; }
     else soundPill.hidden = !soundPillWanted;
+    if (mode === "theater") syncWatchControls();
+    if (mode === "grid") scheduleWatchEmptyState();
     syncSoundPillFullscreen();
     document.documentElement.classList.toggle("xvt-overlay-on", showOverlay);
     document.documentElement.classList.toggle("xvt-theater", mode === "theater");
@@ -13865,6 +13975,8 @@
     if (!v || v === autoplayWatchVideo) return;
     autoplayWatchVideo = v;
     bindWatchSoundVideo(v);
+    bindWatchControlsVideo(v);
+    syncWatchControls();
     v.addEventListener("ended", () => onVideoFinished(v));
     v.addEventListener("timeupdate", () => {
       maybeStartSleepFade();
@@ -14333,6 +14445,122 @@
     }
     const a = currentTheaterArticle();
     return a ? $("video", a) : null;
+  }
+
+  function formatWatchClock(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const min = Math.floor(total / 60);
+    const sec = total % 60;
+    return min + ":" + String(sec).padStart(2, "0");
+  }
+
+  function scheduleWatchEmptyState() {
+    if (watchEmptyTimer || watchEmptyTimedOut) return;
+    watchEmptyTimer = setTimeout(() => {
+      watchEmptyTimer = null;
+      if (viewMode !== "watch" || items.size > 0) return;
+      watchEmptyTimedOut = true;
+      if (typeof renderGrid === "function") renderGrid();
+    }, 15000);
+  }
+
+  function syncWatchControls() {
+    if (!watchControls) return;
+    watchControls.hidden = mode !== "theater";
+    const video = stageVideo();
+    if (video) bindWatchControlsVideo(video);
+    const paused = !video || video.paused;
+    const muted = !video || video.muted || video.volume <= 0 || watchSoundPref.muted;
+    if (watchPlayBtn) {
+      watchPlayBtn.textContent = paused ? "Play" : "Pause";
+      watchPlayBtn.setAttribute("aria-label", paused ? "Play" : "Pause");
+      watchPlayBtn.title = paused ? "Play" : "Pause";
+    }
+    if (watchMuteBtn) {
+      watchMuteBtn.textContent = muted ? "Unmute" : "Mute";
+      watchMuteBtn.setAttribute("aria-label", muted ? "Unmute" : "Mute");
+      watchMuteBtn.title = muted ? "Unmute" : "Mute";
+    }
+    if (watchVolume && video && document.activeElement !== watchVolume) {
+      watchVolume.value = String(muted ? 0 : (video.volume || watchSoundPref.volume || 1));
+    }
+    const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
+    const current = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
+    if (watchScrub && document.activeElement !== watchScrub) {
+      watchScrub.max = String(duration || 0);
+      watchScrub.value = String(current);
+    }
+    if (watchTime) watchTime.textContent = formatWatchClock(current) + " / " + formatWatchClock(duration);
+  }
+
+  function bindWatchControlsVideo(video) {
+    if (!video || video === watchControlsVideo) return;
+    watchControlsVideo = video;
+    const sync = () => syncWatchControls();
+    video.addEventListener("play", sync);
+    video.addEventListener("pause", sync);
+    video.addEventListener("timeupdate", sync);
+    video.addEventListener("durationchange", sync);
+    video.addEventListener("volumechange", sync);
+  }
+
+  function toggleWatchPlayback() {
+    const video = stageVideo();
+    if (!video) {
+      const article = currentTheaterArticle();
+      if (article) clickPosterPlay(article);
+      return;
+    }
+    if (video.paused) {
+      const play = video.play();
+      if (play && typeof play.catch === "function") play.catch(() => {});
+    } else {
+      video.pause();
+    }
+    syncWatchControls();
+  }
+
+  function toggleWatchMute() {
+    const video = stageVideo();
+    const nextMuted = !(watchSoundPref.muted || (video && (video.muted || video.volume <= 0)));
+    rememberWatchSound({ muted: nextMuted, volume: watchSoundPref.volume || 1 });
+    watchSoundAutoplayBlocked = false;
+    soundPillWanted = false;
+    syncSoundPill();
+    if (video) {
+      applyingWatchSound = true;
+      try {
+        video.muted = nextMuted;
+        if (!nextMuted) video.volume = watchSoundPref.volume > 0 ? watchSoundPref.volume : 1;
+      } catch { /* ignore */ }
+      applyingWatchSound = false;
+    }
+    syncWatchControls();
+  }
+
+  function setWatchVolume(value) {
+    const volume = Math.max(0, Math.min(1, Number(value) || 0));
+    const video = stageVideo();
+    rememberWatchSound({ muted: volume <= 0, volume: volume > 0 ? volume : (watchSoundPref.volume || 1) });
+    watchSoundAutoplayBlocked = false;
+    soundPillWanted = false;
+    syncSoundPill();
+    if (video) {
+      applyingWatchSound = true;
+      try {
+        video.volume = volume > 0 ? volume : 0;
+        video.muted = volume <= 0;
+      } catch { /* ignore */ }
+      applyingWatchSound = false;
+    }
+    syncWatchControls();
+  }
+
+  function seekWatchPlayback(value) {
+    const video = stageVideo();
+    if (!video || !Number.isFinite(video.duration)) return;
+    try { video.currentTime = Math.max(0, Math.min(video.duration, Number(value) || 0)); } catch { /* ignore */ }
+    syncWatchControls();
   }
 
   function savePlaybackForResume() {
@@ -15139,6 +15367,9 @@
       const copy = watchLengthEmptyCopy(watchLengthFilter);
       title.textContent = copy.title;
       sub.textContent = copy.sub;
+    } else if (kind === "none") {
+      title.textContent = "No videos found";
+      sub.textContent = "This feed did not load any videos. Try Load More Videos, or pick another feed above.";
     } else {
       title.textContent = "Looking for videos…";
       sub.textContent = "Videos from this feed will appear here as X loads them. Try “Load More Videos”, or pick a feed above.";
@@ -18630,6 +18861,26 @@
     return replies;
   }
 
+  function collectWatchFullLinkFrameReplies() {
+    const replies = [];
+    const frame = document.getElementById("xvt-status-capture");
+    let doc = null;
+    try { doc = frame && frame.contentDocument; } catch { doc = null; }
+    if (!doc) return replies;
+    for (const article of tweetArticles(doc)) {
+      let reply;
+      try { reply = extractReply(article); } catch { reply = null; }
+      if (!reply) continue;
+      replies.push({
+        id: reply.id,
+        handle: reply.handle,
+        parts: reply.parts,
+        urls: watchFullLinkUrlsFromParts(reply.parts)
+      });
+    }
+    return replies;
+  }
+
   function collectWatchFullLinkDomReplies() {
     const replies = [];
     const focal = currentTheaterArticle();
@@ -18715,6 +18966,21 @@
       return;
     }
     let found = "";
+    if (!detail && typeof requestTweetDetailCapture === "function") {
+      requestTweetDetailCapture(statusId, "https://x.com/i/status/" + statusId);
+      for (let attempt = 0; attempt < 16 && !detail; attempt++) {
+        await waitMs(250);
+        if (token !== watchFullLinkToken || String(theaterId) !== String(statusId) || mode !== "theater") return;
+        drainGraphqlCaptures();
+        for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
+          if (readFocalFromTweetDetail(capturedTweetBodies[i], statusId)) {
+            detail = { httpStatus: 200, body: capturedTweetBodies[i] };
+            break;
+          }
+        }
+        if (!detail && watchFullLinkFromReplies(collectWatchFullLinkFrameReplies(), author, statusId)) break;
+      }
+    }
     if (detail && detail.httpStatus >= 200 && detail.httpStatus < 300 && detail.body) {
       found = watchFullLinkFromReplies(
         watchFullLinkRepliesFromTweetDetail(detail.body, statusId),
@@ -18723,6 +18989,7 @@
       );
     }
     if (!found) found = watchFullLinkFromReplies(collectWatchFullLinkDomReplies(), author, statusId);
+    if (!found) found = watchFullLinkFromReplies(collectWatchFullLinkFrameReplies(), author, statusId);
     rememberWatchFullLink(statusId, found, true);
     paintWatchFullLinkButton();
   }
@@ -19505,7 +19772,7 @@
       const video = stageVideo();
       if (video) bindWatchSoundVideo(video);
       const settling = Date.now() < watchSoundSettleUntil;
-      if (!settling && !watchSoundAutoplayBlocked) {
+      if (!settling && !watchSoundAutoplayBlocked && watchSoundPref.muted) {
         clearInterval(watchSoundKeeper);
         watchSoundKeeper = null;
         return;
@@ -19523,7 +19790,9 @@
 
   function restoreWatchSoundOnGesture(e) {
     if (mode !== "theater" || watchSoundPref.muted) return;
-    if (!watchSoundAutoplayBlocked && !soundPillWanted) return;
+    const video = stageVideo();
+    const silent = !!(video && (video.muted || video.volume <= 0));
+    if (!watchSoundAutoplayBlocked && !soundPillWanted && !silent) return;
     const button = e && e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
     if (button && soundControlKind(button.getAttribute("aria-label") || button.getAttribute("title") || "") === "mute") return;
     watchSoundAutoplayBlocked = false;

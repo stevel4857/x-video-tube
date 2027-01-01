@@ -38,14 +38,19 @@ object Injector {
      * WebView's Chrome Android user agent and Android client hints are set
      * on the WebSettings before the page loads.
      */
-    fun documentStart(shimSource: String, coverSource: String = ""): String {
+    fun documentStart(shimSource: String, coverSource: String = "", observerSource: String = ""): String {
         val guard = NavigationPolicy.loginGuardJs()
         val cover = if (coverSource.isBlank()) "" else "try { $coverSource } catch (e) {}"
+        // The observer only watches fetch. It stays off the login fingerprint
+        // path with the shim, and it still installs when login later becomes
+        // Home in the same document.
+        val observer = if (observerSource.isBlank()) "" else "try { $observerSource } catch (e) {}"
         return """
             (function(){
               try {
                 var path = (location.pathname || "").toLowerCase();
                 if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
+                $observer
                 if ($guard) return;
                 $cover
                 $shimSource

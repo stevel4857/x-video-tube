@@ -217,6 +217,11 @@ test("Watch Stage applies remembered sound on autoplay, next, and fullscreen", (
   assert.match(fnBody(content, "onFullscreenChange"), /bindWatchSoundVideo/);
   assert.match(content, /noteWatchSoundControl/);
   assert.match(content, /restoreWatchSoundOnGesture/);
+  assert.match(content, /id: "xvt-watch-controls"/);
+  assert.match(content, /function toggleWatchMute\(/);
+  assert.match(content, /function toggleWatchPlayback\(/);
+  assert.match(css, /#xvt-watch-controls/);
+  assert.match(fnBody(content, "restoreWatchSoundOnGesture"), /video\.muted/);
   assert.match(content, /xvt:watchSound/);
   assert.match(css, /#xvt-sound-pill\.xvt-in-fullscreen/);
 

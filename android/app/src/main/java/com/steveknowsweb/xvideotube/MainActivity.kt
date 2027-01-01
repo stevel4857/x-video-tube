@@ -794,7 +794,7 @@ class MainActivity : ComponentActivity() {
             }
             WebViewCompat.addDocumentStartJavaScript(
                 target,
-                Injector.documentStart(readAsset("xvt-shim.js"), cover + "\n" + observer),
+                Injector.documentStart(readAsset("xvt-shim.js"), cover, observer),
                 NavigationPolicy.documentStartOrigins()
             )
         } catch (err: Exception) {

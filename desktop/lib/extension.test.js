@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const { manifestsToTry, shellManifest } = require("./extension");
+const { materialize, RUNTIME_FILES } = require("./extension-loader");
 
 test("load attempts keep content scripts and do not mutate the original manifest", () => {
   const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
@@ -10,7 +11,7 @@ test("load attempts keep content scripts and do not mutate the original manifest
   const attempts = manifestsToTry(original);
 
   assert.equal(attempts[0].name, "manifest");
-  assert.equal(attempts[0].manifest.version, "1.8.18");
+  assert.equal(attempts[0].manifest.version, "1.8.19");
   assert.equal(attempts[0].manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(attempts[0].manifest.description, "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.");
   assert.equal(attempts[0].manifest.manifest_version, 3);
@@ -61,6 +62,15 @@ function loadMosaicPin() {
   return new Function(body + "\nreturn { snapshotMosaicPin, mosaicStatusUrl };")();
 }
 
+test("the desktop extension copy includes the GraphQL observer", () => {
+  assert.equal(RUNTIME_FILES.includes("page-graphql.js"), true);
+  const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
+  const dir = materialize(path.join(__dirname, "..", ".."), shellManifest(original));
+  assert.equal(fs.existsSync(path.join(dir, "page-graphql.js")), true);
+  const copied = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  assert.deepEqual(copied.content_scripts[1].js, ["page-graphql.js"]);
+});
+
 test("the shell copy drops content scripts and leaves the repo manifest alone", () => {
   const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   const snapshot = JSON.stringify(original);
@@ -71,7 +81,7 @@ test("the shell copy drops content scripts and leaves the repo manifest alone", 
   assert.equal(shell.content_scripts[1].world, "MAIN");
   assert.equal(shell.content_scripts[0].run_at, "document_start");
   assert.equal(shell.content_scripts[0].css, undefined);
-  assert.equal(shell.version, "1.8.18");
+  assert.equal(shell.version, "1.8.19");
   assert.deepEqual(original.content_scripts[0].js, ["app-cover.js"]);
   assert.deepEqual(original.content_scripts[1].js, ["page-graphql.js"]);
   assert.deepEqual(original.content_scripts[2].js, ["content.js"]);

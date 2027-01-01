@@ -21,6 +21,9 @@ const HOME = `<!DOCTYPE html>
   <div data-testid="videoComponent"><video></video><span>0:09</span></div>
   <div data-testid="like" aria-label="2 Likes"></div>
 </article>
+<script>
+  fetch("https://x.com/i/api/graphql/uhqU1LgXtM79WF6kDe3t6g/HomeLatestTimelineQuery?variables=%7B%7D").catch(function () {});
+</script>
 <article data-testid="tweet">
   <div data-testid="User-Name"><span>Live Desk</span><span>@livedesk</span></div>
   <a href="/livedesk/status/777"><time datetime="2026-12-26T14:00:00.000Z">1h</time></a>
@@ -48,6 +51,13 @@ What just landed (v1.7 → v1.8.9):
   <button data-testid="tweet-text-show-more-link" type="button">Show more</button>
 </article>
 </body></html>`;
+
+const BOOKMARKS_PAGE = HOME.replace("</body>", `<div data-testid="primaryColumn"><a href="/i/bookmarks">Bookmarks</a></div>
+<script>
+  fetch("https://x.com/i/api/graphql/eeBBrB2i_geJHTeK61GYxQ/Bookmarks?variables=%7B%7D").catch(function () {});
+  fetch("https://x.com/i/api/graphql/abcdEFGHijklMNOP/BookmarkFoldersSlice?variables=%7B%7D").catch(function () {});
+</script>
+</body>`);
 
 const STATUS = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Post / X</title></head>
@@ -246,9 +256,14 @@ const TWEET_DETAIL_111 = {
   }
 };
 
+const HOME_TIMELINE_GQL = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "..", "lib", "fixtures", "home-timeline.json"), "utf8"));
+
 function graphqlResponse(url) {
   const path = url.pathname;
-  if (path.includes("/Bookmarks")) {
+  if (path.includes("/HomeLatestTimelineQuery") || path.includes("/HomeTimeline")) {
+    return new Response(JSON.stringify(HOME_TIMELINE_GQL), { headers: { "content-type": "application/json" } });
+  }
+  if (path.includes("/Bookmarks") || path.includes("/BookmarkTimeline")) {
     return new Response(JSON.stringify(BOOKMARKS_GQL), { headers: { "content-type": "application/json" } });
   }
   if (path.includes("/BookmarkFoldersSlice")) {
@@ -316,7 +331,10 @@ function install() {
       const host = url.hostname.toLowerCase();
       if (host === "x.com" || host === "twitter.com" || host === "api.x.com") {
         if (url.pathname.includes("/graphql/")) return graphqlResponse(url);
-        const html = /\/status\/111/.test(url.pathname) || /\/status\/222/.test(url.pathname) ? STATUS : HOME;
+        const statusMatch = url.pathname.match(/\/status\/(\d+)/);
+        const html = statusMatch
+          ? STATUS.replace("</body>", `<script>fetch("https://x.com/i/api/graphql/4JZY_uKkLE8UD637ceBc-A/TweetDetail?variables=" + encodeURIComponent(JSON.stringify({ focalTweetId: "${statusMatch[1]}" }))).catch(function () {});</script></body>`)
+          : (url.pathname.indexOf("/i/bookmarks") === 0 ? BOOKMARKS_PAGE : HOME);
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
       }
       if (host === "example.com") {
@@ -410,8 +428,21 @@ async function runSmoke(win) {
   })()`);
   assert(shell.pinned.includes("Channels:") && shell.pinned.includes("No pinned channels yet"), "pinned channels bar");
   assert(shell.pinAdd.includes("Pin @handle"), "pin handle button");
-  assert(shell.cards >= 1, "video card");
-  assert(shell.liveBadge, "live broadcast card badge");
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const ids = [...document.querySelectorAll(".xvt-card")].map((n) => n.getAttribute("data-xvt-id"));
+    return ids.includes("2138728778339905867") && ids.includes("2138728778339905999");
+  })()`), 8000, "HomeLatestTimelineQuery fixture cards");
+  const fixtureCards = await wc.executeJavaScript(`(() => {
+    const observer = !!window.__xvtGraphqlObserverInstalled;
+    const ids = [...document.querySelectorAll(".xvt-card")].map((n) => n.getAttribute("data-xvt-id"));
+    return { observer, ids, count: ids.length, fixture: ids.includes("2138728778339905867") && ids.includes("2138728778339905999") };
+  })()`);
+  assert(fixtureCards.count > 1, "Watch renders more than one card, got " + fixtureCards.count);
+  assert(fixtureCards.observer, "GraphQL observer installed in the page");
+  assert(fixtureCards.fixture, "Watch cards from HomeLatestTimelineQuery fixture, got " + fixtureCards.ids.join(","));
+  shell.cards = fixtureCards.count;
+  const liveBadge = await wc.executeJavaScript(`[...document.querySelectorAll(".xvt-live-badge")].some((n) => !n.hidden && /live/i.test(n.textContent || ""))`);
+  assert(liveBadge, "live broadcast card badge");
   const lengthBar = await wc.executeJavaScript(`(() => {
     const bar = document.getElementById("xvt-watch-length");
     const buttons = bar ? [...bar.querySelectorAll(".xvt-watch-length-btn")].map((n) => n.textContent) : [];
@@ -566,8 +597,24 @@ async function runSmoke(win) {
   Menu.getApplicationMenu().getMenuItemById("toggle-video-mode").click();
   await waitFor(() => visibleOverlay(wc), 4000, "menu Alt+V shows Video Mode");
 
-  await wc.executeJavaScript(`document.querySelector(".xvt-card").click()`);
+  await wc.executeJavaScript(`(document.querySelector('.xvt-card[data-xvt-id="111"]') || document.querySelector(".xvt-card")).click()`);
   await waitFor(() => wc.executeJavaScript(`document.documentElement.classList.contains("xvt-theater") && document.getElementById("xvt-theater-bar").classList.contains("xvt-visible") && !!document.querySelector("[data-xvt-stage-player]")`), 8000, "watch stage");
+  const controls = await wc.executeJavaScript(`(() => {
+    const bar = document.getElementById("xvt-watch-controls");
+    const labels = bar ? [...bar.querySelectorAll("button")].map((n) => n.getAttribute("aria-label")) : [];
+    const rect = bar ? bar.getBoundingClientRect() : null;
+    return {
+      visible: !!(bar && !bar.hidden && rect && rect.height > 0 && rect.width > 0),
+      labels,
+      volume: !!(bar && bar.querySelector(".xvt-watch-volume")),
+      scrub: !!(bar && bar.querySelector(".xvt-watch-scrub"))
+    };
+  })()`);
+  assert(controls.visible, "Watch Stage controls are visible");
+  assert(controls.labels.includes("Play") || controls.labels.includes("Pause"), "play/pause control");
+  assert(controls.labels.includes("Mute") || controls.labels.includes("Unmute"), "mute control");
+  assert(controls.labels.includes("Fullscreen"), "fullscreen control");
+  assert(controls.volume && controls.scrub, "volume and scrub controls");
   await waitFor(() => wc.executeJavaScript(`!!document.getElementById("xvt-watch-share")`), 4000, "copy link button");
   await waitFor(() => wc.executeJavaScript(`[...document.querySelectorAll(".xvt-watch-actions .xvt-plugin-action")].some((n) => (n.textContent || "").includes("Save Video"))`), 4000, "Save Video plugin button");
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);

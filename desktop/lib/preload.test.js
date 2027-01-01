@@ -150,6 +150,27 @@ test("a throwing passkey block still exposes xvtDesktop", () => {
   assert.equal(typeof window.xvtDesktop.subscribeStorage, "function");
 });
 
+test("the preload installs the GraphQL observer in world 0", () => {
+  const worlds = [];
+  loadPreload({
+    webFrame: {
+      executeJavaScriptInIsolatedWorld(worldId, scripts) {
+        worlds.push({ worldId, codes: scripts.map((script) => script.code) });
+      }
+    },
+    ipcRenderer: {
+      sendSync() {
+        return { cover: false, source: "", observer: "window.__xvtGraphqlObserverInstalled = true;", version: "1.8.19" };
+      },
+      invoke() { return Promise.resolve(null); },
+      on() {}
+    }
+  });
+  assert.equal(worlds.length, 1);
+  assert.equal(worlds[0].worldId, 0);
+  assert.equal(worlds[0].codes.some((code) => code.includes("__xvtGraphqlObserverInstalled")), true);
+});
+
 test("the preload keeps the desktop shell version from the bootstrap", () => {
   const { window, logs } = loadPreload({
     webFrame: { executeJavaScriptInIsolatedWorld() {} },
