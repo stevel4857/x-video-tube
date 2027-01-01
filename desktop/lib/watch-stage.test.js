@@ -220,6 +220,8 @@ test("watch-stage entry does not jump the timeline or force layout while marks a
   assert.match(fnBody(content, "waitForPlayerThenPlay"), /clickPosterPlay\s*\(/);
   assert.match(fnBody(content, "revealTheaterArticle"), /theaterScrollPlan\s*\(/);
   assert.match(fnBody(content, "markTheaterTarget"), /restagePlan\s*\(/);
+  assert.match(fnBody(content, "markTheaterTarget"), /stagePlayer && !article\.contains\(stagePlayer\)/);
+  assert.match(fnBody(content, "refreshTheaterTarget"), /findArticleById\(theaterId\)/);
   assert.equal(content.includes("function tryPlay("), false);
   assert.equal(content.includes("function stageThePlayer("), false);
   assert.equal(content.includes("function expandTheaterPlayer("), false);
@@ -526,6 +528,28 @@ test("Watch Stage hides a leftover picture cover only after frames are rendering
   assert.match(fnBody(content, "playWithSound"), /revealWatchStagePicture\s*\(/);
   assert.match(fnBody(content, "isWatchStageCover"), /Video thumbnail/);
   assert.match(fnBody(content, "clearStage"), /data-xvt-cover-hidden/);
+});
+
+test("Watch card captions expand over the video and Open on X uses the shared in-app opener", () => {
+  assert.match(content, /class: "xvt-card-caption"/);
+  assert.match(content, /toggleCardCaption\(card\)/);
+  assert.match(content, /collapseCardCaptions\(\)/);
+  assert.match(content, /root\.querySelectorAll\("\.xvt-card-caption"\)/);
+  assert.match(css, /repeat\(auto-fit, minmax\(280px, 1fr\)\)/);
+  assert.doesNotMatch(css, /content: "Full"/);
+  assert.match(css, /\.xvt-card-caption \{/);
+  assert.match(content, /function openOnXSurface\(/);
+  assert.match(content, /openOnXWindow\(href\)/);
+  assert.match(content, /window\.open\(href, "xvt-open-on-x"/);
+  assert.match(content, /XvtAndroid/);
+  const captionClick = content.slice(content.indexOf("title.addEventListener(\"click\""), content.indexOf("title.addEventListener(\"click\"") + 220);
+  assert.match(captionClick, /stopPropagation/);
+  assert.doesNotMatch(captionClick, /openTheater/);
+  assert.match(content, /xvt-card-caption:not\(\[hidden\]\)/);
+  assert.match(content, /openTheater\(item\);/);
+  assert.match(css, /\.xvt-card-caption\[hidden\] \{ display: none !important; pointer-events: none !important; \}/);
+  assert.match(content, /xvt-watch-caption-open/);
+  assert.match(css, /\.xvt-watch-caption\.xvt-watch-caption-open/);
 });
 
 test("Watch Stage ancestors drop isolation so the picture paints above the backdrop", () => {

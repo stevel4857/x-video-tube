@@ -69,8 +69,31 @@ function isLoginPath(path) {
   return false;
 }
 
+function isNativeSurfaceUrl(url) {
+  try {
+    return new URL(url).searchParams.get("xvt") === "native";
+  } catch {
+    return false;
+  }
+}
+
+function nativeSurfaceUrl(url) {
+  const raw = String(url || "").trim();
+  if (!raw) return "";
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return raw;
+    if (!isXHost(parsed.hostname)) return raw;
+    parsed.searchParams.set("xvt", "native");
+    return parsed.toString();
+  } catch {
+    return raw;
+  }
+}
+
 function shouldInjectContent(url) {
   if (!isContentScriptUrl(url)) return false;
+  if (isNativeSurfaceUrl(url)) return false;
   try {
     return !isLoginPath(new URL(url).pathname);
   } catch {
@@ -233,6 +256,8 @@ module.exports = {
   isContentScriptUrl,
   isLoginPath,
   shouldInjectContent,
+  isNativeSurfaceUrl,
+  nativeSurfaceUrl,
   cookieValue,
   hasXSession,
   shouldShowGrid,

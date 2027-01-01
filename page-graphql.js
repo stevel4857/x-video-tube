@@ -1,0 +1,206 @@
+// Runs in the page world at document_start. It only watches the GraphQL
+// responses X's own page already requested. It does not add headers, change
+// requests, or send requests of its own.
+(function () {
+  if (window.__xvtGraphqlObserverInstalled) return;
+  window.__xvtGraphqlObserverInstalled = true;
+
+  window.__xvtGraphqlQueue = window.__xvtGraphqlQueue || [];
+
+  function capturePopup() {
+    try { return window.name === "xvt-bookmarks-capture" || window.name === "xvt-timeline-capture"; } catch (e) { return false; }
+  }
+
+  function closeCapturePopup(operation) {
+    if (!capturePopup()) return;
+    var op = String(operation || "");
+    if (window.name === "xvt-timeline-capture" || window.name === "xvt-bookmarks-capture") return;
+    if (!/BookmarkTimeline|Bookmarks/i.test(op)) return;
+    setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 300);
+  }
+
+  function relayWrite(data) {
+    if (!data || data.source !== "xvt-write-request" || !data.id || !data.url) return;
+    var headers = {};
+    var incoming = data.headers && typeof data.headers === "object" ? data.headers : {};
+    Object.keys(incoming).forEach(function (key) {
+      if (String(key).toLowerCase() === ["x-client", "transaction-id"].join("-")) return;
+      headers[key] = incoming[key];
+    });
+    window.fetch(data.url, {
+      method: "POST",
+      credentials: "include",
+      headers: headers,
+      body: data.body || ""
+    }).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (body) {
+        window.postMessage({ source: "xvt-write-response", id: data.id, httpStatus: response.status, body: body }, "*");
+      });
+    }).catch(function () {
+      window.postMessage({ source: "xvt-write-response", id: data.id, httpStatus: 0, body: null }, "*");
+    });
+  }
+
+  window.addEventListener("message", function (event) {
+    if (event.source !== window) return;
+    relayWrite(event.data);
+  });
+
+  function captureProfileFromHome() {
+    if (window.name !== "xvt-timeline-capture") return;
+    var handle = "";
+    try { handle = String(localStorage.getItem("xvtTimelineCaptureHandle") || "").replace(/^@+/, ""); } catch (e) { handle = ""; }
+    if (!handle) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      var path = String(location.pathname || "").toLowerCase();
+      if (path === "/" + handle.toLowerCase() || path.indexOf("/" + handle.toLowerCase() + "/") === 0) {
+        var tabs = document.querySelectorAll('[role="tab"], a, button');
+        for (var i = 0; i < tabs.length; i++) {
+          var label = String(tabs[i].textContent || "").replace(/\s+/g, " ").trim();
+          if (/^reposts$/i.test(label)) { try { tabs[i].click(); } catch (e) { /* ignore */ } break; }
+        }
+        if (tries > 8) clearInterval(timer);
+        return;
+      }
+      var link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+      if (link) {
+        try { link.click(); } catch (e) { /* ignore */ }
+      } else if (tries > 3) {
+        try {
+          history.pushState({}, "", "/" + handle);
+          window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        } catch (e) { /* ignore */ }
+      }
+      if (tries > 20) clearInterval(timer);
+    }, 500);
+  }
+
+  if (capturePopup()) {
+    captureProfileFromHome();
+    try { console.info("MorphX capture observer ready", window.name); } catch (e) { /* ignore */ }
+    try {
+      if (window.opener) window.opener.postMessage({ source: "xvt-graphql", operation: "CaptureObserverReady", body: { ready: true }, status: 200 }, "*");
+    } catch (e) { /* ignore */ }
+    setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 15000);
+  }
+
+  function graphqlUrl(url) {
+    return /\/(?:i\/api\/)?graphql\//.test(String(url || ""));
+  }
+
+  function operationFromUrl(url) {
+    var text = String(url || "");
+    var match = text.match(/\/(?:i\/api\/)?graphql\/[A-Za-z0-9_-]+\/([A-Za-z0-9_]+)/);
+    if (match) return match[1];
+    var named = text.match(/[?&]operationName=([A-Za-z0-9_]+)/);
+    return named ? named[1] : "";
+  }
+
+  function operationFromBody(body) {
+    if (!body) return "";
+    if (typeof body === "string") {
+      var named = body.match(/"operationName"\s*:\s*"([A-Za-z0-9_]+)"/);
+      return named ? named[1] : "";
+    }
+    if (typeof body === "object" && body.operationName) return String(body.operationName);
+    return "";
+  }
+
+  function bodyLooksUseful(node, depth, seen) {
+    if (!node || typeof node !== "object" || depth > 8 || seen.has(node)) return false;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (var i = 0; i < node.length && i < 40; i++) {
+        if (bodyLooksUseful(node[i], depth + 1, seen)) return true;
+      }
+      return false;
+    }
+    if (node.tweet_results || node.tweetResult || node.tweetResults) return true;
+    if (Array.isArray(node.instructions) && node.instructions.length) return true;
+    if (node.bookmark_timeline_v2 || node.bookmark_timeline) return true;
+    if (node.user_result_by_screen_name || node.profile_user_originals_timeline || node.profile_user_reposts_timeline) return true;
+    var keys = Object.keys(node);
+    for (var k = 0; k < keys.length; k++) {
+      if (bodyLooksUseful(node[keys[k]], depth + 1, seen)) return true;
+    }
+    return false;
+  }
+
+  function postTo(target, message) {
+    if (!target || target === window) return;
+    try { target.postMessage(message, "*"); } catch (e) { /* ignore */ }
+  }
+
+  function publish(operation, body, status) {
+    if (!operation || body == null) return;
+    var message = { source: "xvt-graphql", operation: operation, body: body, status: status || 200 };
+    window.__xvtGraphqlQueue.push(message);
+    closeCapturePopup(operation);
+    try { console.info("MorphX captured " + operation); } catch (e) { /* ignore */ }
+    try { window.postMessage(message, "*"); } catch (e) { /* ignore */ }
+    postTo(window.parent, message);
+    postTo(window.top, message);
+    postTo(window.opener, message);
+    try {
+      if (typeof BroadcastChannel === "function") {
+        var channel = new BroadcastChannel("xvt-graphql");
+        channel.postMessage(message);
+        channel.close();
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  function observeBody(url, requestBody, response) {
+    if (!graphqlUrl(url) || !response || typeof response.clone !== "function") return;
+    var operation = operationFromUrl(url) || operationFromBody(requestBody) || "GraphQL";
+    try {
+      if (response.status === 429) {
+        publish(operation, { errors: [{ message: "Rate limit exceeded", code: 88 }] }, 429);
+        return;
+      }
+      response.clone().json().then(function (body) {
+        if (!bodyLooksUseful(body, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
+        publish(operation, body, response.status);
+      }).catch(function () { /* the page still owns the original response */ });
+    } catch (e) { /* ignore */ }
+  }
+
+  var originalFetch = window.fetch;
+  if (typeof originalFetch === "function") {
+    window.fetch = function () {
+      var args = arguments;
+      var input = args[0];
+      var init = args[1] || {};
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      var requestBody = init && init.body;
+      return originalFetch.apply(this, args).then(function (response) {
+        observeBody(url, requestBody, response);
+        return response;
+      });
+    };
+  }
+
+  var xhrOpen = XMLHttpRequest.prototype.open;
+  var xhrSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    this.__xvtGraphqlUrl = url;
+    return xhrOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    var xhr = this;
+    xhr.__xvtGraphqlBody = body;
+    xhr.addEventListener("load", function () {
+      var url = xhr.__xvtGraphqlUrl || "";
+      if (!graphqlUrl(url)) return;
+      var operation = operationFromUrl(url) || operationFromBody(xhr.__xvtGraphqlBody) || "GraphQL";
+      try {
+        var parsed = xhr.responseType === "json" ? xhr.response : JSON.parse(xhr.responseText || "null");
+        if (!bodyLooksUseful(parsed, 0, typeof Set === "function" ? new Set() : { has: function () { return false; }, add: function () {} })) return;
+        publish(operation, parsed, xhr.status);
+      } catch (e) { /* ignore */ }
+    });
+    return xhrSend.apply(this, arguments);
+  };
+})();

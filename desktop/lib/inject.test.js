@@ -296,7 +296,7 @@ test("an in-page x.com redirect does not cancel injection", async () => {
 });
 
 test("login pages and other hosts are not injected", async () => {
-  for (const url of ["https://x.com/i/flow/login", "https://x.com/login", "https://example.com/", "https://accounts.google.com/"]) {
+  for (const url of ["https://x.com/i/flow/login", "https://x.com/login", "https://x.com/ada/status/111?xvt=native", "https://example.com/", "https://accounts.google.com/"]) {
     const wc = fakePage(url);
     assert.equal(await ensureContentScript(wc, EXTENSION_ROOT), "skip", url);
     assert.equal(wc.scripts.length, 0, url);

@@ -159,6 +159,19 @@ test("a signed-in session is auth_token or twid, then the grid can show", () => 
   }
 });
 
+test("Open on X URLs stay on the native page and are not injected", () => {
+  assert.equal(nav.nativeSurfaceUrl("https://x.com/ada/status/111"), "https://x.com/ada/status/111?xvt=native");
+  assert.equal(
+    nav.nativeSurfaceUrl("https://x.com/compose/post?in_reply_to=111"),
+    "https://x.com/compose/post?in_reply_to=111&xvt=native"
+  );
+  assert.equal(nav.nativeSurfaceUrl("https://example.com/watch"), "https://example.com/watch");
+  assert.equal(nav.isNativeSurfaceUrl("https://x.com/ada/status/111?xvt=native"), true);
+  assert.equal(nav.shouldInjectContent("https://x.com/ada/status/111?xvt=native"), false);
+  assert.equal(nav.shouldInjectContent("https://x.com/compose/post?xvt=native"), false);
+  assert.equal(nav.shouldShowGrid("https://x.com/ada/status/111?xvt=native", "auth_token=abc"), false);
+});
+
 test("OAuth popups return to the main window only after they reach X", () => {
   assert.equal(nav.shouldReturnAuthToMain("https://x.com/home"), true);
   assert.equal(nav.shouldReturnAuthToMain("https://twitter.com/"), true);

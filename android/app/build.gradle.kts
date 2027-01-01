@@ -12,6 +12,7 @@ val extensionRoot = rootProject.projectDir.parentFile
 val extensionJs = extensionRoot.resolve("content.js")
 val extensionCss = extensionRoot.resolve("content.css")
 val extensionCover = extensionRoot.resolve("app-cover.js")
+val extensionObserver = extensionRoot.resolve("page-graphql.js")
 val iconPng = extensionRoot.resolve("icons/icon128.png")
 
 val sideloadKeystore = rootProject.file("keystore/x-video-tube-sideload.jks")
@@ -25,8 +26,8 @@ android {
         applicationId = "com.steveknowsweb.xvideotube"
         minSdk = 26
         targetSdk = 35
-        versionCode = 196
-        versionName = "1.8.17"
+        versionCode = 197
+        versionName = "1.8.18"
     }
 
     signingConfigs {
@@ -111,6 +112,7 @@ androidComponents {
             contentJs.set(extensionJs)
             contentCss.set(extensionCss)
             appCover.set(extensionCover)
+            pageGraphql.set(extensionObserver)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(syncAssets, SyncExtensionAssetsTask::getOutputDirectory)
 

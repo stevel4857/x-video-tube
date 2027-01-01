@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, readFocalReplyCount, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline, timelineCapturePlan, sortReadPostsByTime, profileTimelineKinds, readUserBitsFromResult };"
   )();
 }
 
@@ -325,8 +325,332 @@ test("saving a Read post feeds the existing local library snapshot", () => {
   assert.equal(saved.id, "111");
   assert.equal(saved.caption, "First line\nSecond line");
   assert.equal(saved.poster, "https://pbs.twimg.com/media/cover.jpg");
-  assert.equal(api.readMetricLine(textPost), "3 replies · 1 reposts · 12 likes");
+  assert.equal(api.readMetricLine(Object.assign({}, textPost, { countsKnown: true })), "3 replies · 1 repost · 12 likes");
+  assert.equal(api.readMetricLine({ id: "111", countsKnown: true, replies: 1, reposts: 0, likes: 1 }), "1 reply · 0 reposts · 1 like");
+  assert.equal(api.readMetricLine({ id: "111", replies: 0, reposts: 0, likes: 0 }), "");
+  assert.equal(api.countNoun(1, "like"), "1 like");
+  assert.equal(api.countNoun(2, "like"), "2 likes");
   assert.equal(api.formatQuietCount(1500), "1.5K");
+  assert.equal(api.parseEngagementCount("335323789 replies"), 335323789);
+  assert.equal(api.formatQuietCount(api.parseEngagementCount("335323789 replies")), "335.3M");
+  assert.equal(api.parseEngagementCount("335323789M replies"), 335323789);
+  assert.equal(api.countNoun(api.parseEngagementCount("3.4M replies"), "reply"), "3.4M replies");
+  assert.equal(api.parseEngagementCount("1,234 Likes"), 1234);
+  assert.equal(api.parseEngagementCount("401 replies 499 reposts"), null);
+  assert.equal(api.readCountLooksConcatenated(401, 401349), true);
+  assert.equal(api.readCountLooksConcatenated(401, 402), false);
+  let scanned = null;
+  for (let i = 0; i < 10; i++) {
+    scanned = api.readCountScanPlan(scanned, {
+      id: "111",
+      replies: i === 0 ? 0 : 74600,
+      reposts: 0,
+      likes: 0
+    });
+  }
+  assert.equal(scanned.known, false);
+  assert.equal(scanned.locked, false);
+  assert.equal(scanned.replies, null);
+  scanned = api.readCountScanPlan(scanned, {
+    id: "111",
+    structured: true,
+    matched: true,
+    restId: "111",
+    replies: 21,
+    reposts: 115,
+    likes: 420
+  });
+  assert.equal(scanned.replies, 21);
+  assert.equal(scanned.reposts, 115);
+  assert.equal(scanned.likes, 420);
+  assert.equal(scanned.locked, true);
+  assert.equal(scanned.known, true);
+  assert.equal(api.decodeHtmlEntities("Tom &amp; Jerry"), "Tom & Jerry");
+  assert.equal(api.readMetricLine({ id: "111", countsKnown: false, replies: 4, reposts: 4, likes: 76 }), "");
+  assert.equal(api.readAuthorNameOk("Tesla", "@Tesla"), true);
+  assert.equal(api.readAuthorNameOk("LIVE", "@RealAmVoice"), false);
+  assert.equal(api.readAuthorNameOk("Broadcast", "@RealAmVoice"), false);
+  assert.equal(api.readAuthorNameOk("2h", "@Tesla"), false);
+  assert.equal(api.readAuthorNameOk("Dec 31", "@Tesla"), false);
+  assert.match(content, /legacy\.reply_count/);
+  assert.match(content, /views\.count/);
+  assert.match(content, /readArticleRenderKey/);
+  assert.match(content, /current\.dataset\.xvtReadKey === key/);
+});
+
+function timelineUser(name, screen, avatar) {
+  return {
+    result: {
+      __typename: "User",
+      core: { name: name, screen_name: screen },
+      avatar: { image_url: avatar },
+      legacy: { name: name, screen_name: screen, profile_image_url_https: avatar }
+    }
+  };
+}
+
+function timelineTweet(id, counts, user, extra) {
+  return Object.assign({
+    __typename: "Tweet",
+    rest_id: id,
+    core: { user_results: user },
+    legacy: {
+      id_str: id,
+      full_text: extra && extra.text || "Post " + id,
+      reply_count: counts[0],
+      retweet_count: counts[1],
+      favorite_count: counts[2]
+    },
+    views: { count: "900" }
+  }, extra && extra.fields || {});
+}
+
+test("HomeTimeline counts and authors unwrap reposts and visibility results", () => {
+  const fox = timelineTweet("1001", [21, 115, 420], timelineUser("Fox News", "FoxNews", "https://pbs.twimg.com/profile_images/fox.jpg"));
+  const original = timelineTweet("1002", [60, 157, 1721], timelineUser("Ryan Donnelly", "RyanDonnelly", "https://pbs.twimg.com/profile_images/ryan.jpg"), {
+    text: "Original post",
+    fields: {
+      quoted_status_result: {
+        result: {
+          __typename: "TweetWithVisibilityResults",
+          tweet: timelineTweet("1003", [2, 3, 4], timelineUser("Quote Author", "quoteauthor", "https://pbs.twimg.com/profile_images/quote.jpg"), {
+            text: "Quoted words",
+            fields: {
+              legacy: {
+                id_str: "1003",
+                full_text: "Quoted words",
+                reply_count: 2,
+                retweet_count: 3,
+                favorite_count: 4,
+                extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/quote.jpg" }] }
+              }
+            }
+          })
+        }
+      }
+    }
+  });
+  const repost = {
+    __typename: "Tweet",
+    rest_id: "2002",
+    core: { user_results: timelineUser("Elon Musk", "elonmusk", "https://pbs.twimg.com/profile_images/elon.jpg") },
+    legacy: { id_str: "2002", full_text: "RT @RyanDonnelly: Original post", reply_count: 0, retweet_count: 0, favorite_count: 0 },
+    retweeted_status_result: { result: original }
+  };
+  const visible = {
+    __typename: "TweetWithVisibilityResults",
+    tweet: timelineTweet("1004", [50, 49, 227], {
+      result: {
+        __typename: "User",
+        legacy: { name: "Legacy Name", screen_name: "legacyuser", profile_image_url_https: "https://pbs.twimg.com/profile_images/legacy.jpg" }
+      }
+    })
+  };
+  const body = {
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [{
+            type: "TimelineAddEntries",
+            entries: [
+              { content: { itemContent: { tweet_results: { result: fox } } } },
+              { content: { itemContent: { tweet_results: { result: repost } } } },
+              { content: { itemContent: { tweet_results: { result: visible } } } }
+            ]
+          }]
+        }
+      }
+    }
+  };
+
+  const foxBits = api.readPostBitsFromTimeline(body, "1001");
+  assert.equal(foxBits.counts.replies, 21);
+  assert.equal(foxBits.counts.reposts, 115);
+  assert.equal(foxBits.counts.likes, 420);
+  assert.equal(foxBits.name, "Fox News");
+  assert.equal(foxBits.handle, "@FoxNews");
+  assert.equal(foxBits.avatar, "https://pbs.twimg.com/profile_images/fox.jpg");
+
+  const repostBits = api.readPostBitsFromTimeline(body, "1002");
+  assert.equal(repostBits.counts.replies, 60);
+  assert.equal(repostBits.counts.reposts, 157);
+  assert.equal(repostBits.counts.likes, 1721);
+  assert.equal(repostBits.name, "Ryan Donnelly");
+  assert.equal(repostBits.repostedBy.name, "Elon Musk");
+  assert.equal(repostBits.repostedBy.handle, "@elonmusk");
+  assert.equal(repostBits.repostedBy.avatar, "https://pbs.twimg.com/profile_images/elon.jpg");
+  assert.equal(repostBits.quote.text, "Quoted words");
+  assert.equal(repostBits.quote.name, "Quote Author");
+  assert.equal(repostBits.quote.avatar, "https://pbs.twimg.com/profile_images/quote.jpg");
+  assert.deepEqual(repostBits.quote.photos, ["https://pbs.twimg.com/media/quote.jpg"]);
+
+  const visibleBits = api.readPostBitsFromTimeline(body, "1004");
+  assert.equal(visibleBits.counts.likes, 227);
+  assert.equal(visibleBits.name, "Legacy Name");
+  assert.equal(api.readUserBitsFromResult(timelineUser("William Shatner", "WilliamShatner", "https://pbs.twimg.com/profile_images/bill.jpg").result).name, "William Shatner");
+
+  const unmatched = api.rememberReadCounts("1001", { replies: 0, reposts: 0, likes: 0 });
+  assert.equal(unmatched.known, false);
+  assert.equal(unmatched.locked, false);
+  const lockedZero = api.rememberReadCounts("3003", {
+    structured: true,
+    matched: true,
+    restId: "3003",
+    replies: 0,
+    reposts: 0,
+    likes: 0
+  });
+  assert.equal(lockedZero.known, true);
+  assert.equal(lockedZero.likes, 0);
+  const refreshed = api.rememberReadCounts("3003", {
+    structured: true,
+    matched: true,
+    restId: "3003",
+    replies: 4,
+    reposts: 425,
+    likes: 12
+  });
+  assert.equal(refreshed.reposts, 425);
+  assert.equal(refreshed.known, true);
+});
+
+test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote text", () => {
+  const home = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "home-timeline.json"), "utf8"));
+  const quotePost = api.readPostBitsFromTimeline(home, "2138738514720367092");
+  assert.equal(quotePost.counts.replies, 5);
+  assert.equal(quotePost.counts.reposts, 2);
+  const quotedCounts = api.readPostBitsFromTimeline(home, "2138728778339905867");
+  assert.equal(quotedCounts.counts.reposts, 13);
+  assert.equal(quotePost.counts.likes, 104);
+  assert.equal(quotePost.name, "Robin");
+  assert.equal(quotePost.handle, "@xdNiBoR");
+  assert.match(quotePost.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+  assert.match(quotePost.quote.text, /Grok 5 exceeds all other frontier models/);
+  assert.equal(quotePost.quote.name, "SpaceX Super Intelligence");
+  assert.equal(quotePost.quote.handle, "@SpaceXSI");
+  assert.match(quotePost.quote.avatar, /eES3dbLy_normal\.jpg$/);
+  assert.equal(quotePost.quote.photos[0], "https://pbs.twimg.com/media/Ha5PzX0WMAEsgsD.jpg");
+
+  const repost = api.readPostBitsFromTimeline(home, "2138738179364827639");
+  assert.equal(repost.counts.replies, 2);
+  assert.equal(repost.counts.reposts, 7);
+  assert.equal(repost.counts.likes, 29);
+  assert.equal(repost.name, "HealthRanger");
+  assert.match(repost.avatar, /qu4FUDr6_normal\.jpeg$/);
+  assert.equal(repost.repostedBy.name, "☢️ 𝗣𝗢𝗦𝗧-𝗛𝗨𝗠𝗔𝗡 𝗦𝗪𝗔𝗥𝗠");
+  assert.equal(repost.repostedBy.handle, "@PostHuman_Swarm");
+  assert.match(repost.repostedBy.avatar, /JI7fjkjF_normal\.jpg$/);
+  assert.match(repost.quote.text, /THE 2026 AI DEBATE IN 60 SECONDS/);
+  const outerRepost = api.readPostBitsFromTimeline(home, "2138744090074169557");
+  assert.equal(outerRepost.name, "HealthRanger");
+  assert.equal(outerRepost.repostedBy.handle, "@PostHuman_Swarm");
+  assert.equal(outerRepost.counts.likes, 29);
+  const timelinePosts = api.readPostsFromTimeline(home);
+  const listedRepost = timelinePosts.find((post) => post && post.id === "2138738179364827639");
+  assert.ok(listedRepost);
+  assert.equal(listedRepost.name, "HealthRanger");
+  assert.equal(listedRepost.handle, "@HealthRanger");
+  assert.equal(listedRepost.repostedBy.name, "☢️ 𝗣𝗢𝗦𝗧-𝗛𝗨𝗠𝗔𝗡 𝗦𝗪𝗔𝗥𝗠");
+  assert.match(listedRepost.text, /This is accurate, and also hilarious to read/);
+  assert.equal(listedRepost.countsKnown, true);
+  assert.equal(listedRepost.likes, 29);
+  assert.equal(listedRepost.reposts, 7);
+  assert.equal(listedRepost.replies, 2);
+  assert.notEqual(listedRepost.quote && listedRepost.quote.text, listedRepost.text);
+  const userTimeline = {
+    data: {
+      user: {
+        result: {
+          timeline_v2: home.data.home.home_timeline_urt
+        }
+      }
+    }
+  };
+  const channelPosts = api.readPostsFromTimeline(userTimeline);
+  const channelRepost = channelPosts.find((post) => post && post.id === "2138738179364827639");
+  assert.ok(channelRepost);
+  assert.equal(channelRepost.countsKnown, true);
+  assert.equal(channelRepost.likes, 29);
+  assert.equal(channelRepost.repostedBy.handle, "@PostHuman_Swarm");
+  assert.match(channelRepost.text, /This is accurate, and also hilarious to read/);
+  const steve = api.readUserBitsFromResult({
+    core: { name: "Steve Knows", screen_name: "stevenknowsweb" },
+    avatar: { image_url: "https://pbs.twimg.com/profile_images/steve.jpg" }
+  });
+  assert.equal(steve.name, "Steve Knows");
+  assert.equal(steve.handle, "@stevenknowsweb");
+  assert.equal(api.timelineCapturePlan({ pages: 4, maxPages: 4 }).action, "stop");
+  assert.equal(api.timelineCapturePlan({ pages: 1, cursor: "abc", seenCursors: ["abc"], newIds: 2 }).reason, "cursor-repeat");
+  assert.equal(api.timelineCapturePlan({ pages: 2, newIds: 0 }).reason, "no-new-ids");
+  assert.equal(api.timelineCapturePlan({ pages: 1, rateLimited: true }).reason, "rate-limit");
+  let requests = 0;
+  let cursor = "page-1";
+  const seen = [];
+  for (let page = 0; page < 12; page++) {
+    const plan = api.timelineCapturePlan({ pages: page, maxPages: 4, cursor: cursor, seenCursors: seen, newIds: page === 0 ? 20 : 0 });
+    if (plan.action === "stop") break;
+    requests++;
+    seen.push(cursor);
+    cursor = "page-1";
+  }
+  assert.ok(requests <= 4);
+
+  const detail = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "tweet-detail.json"), "utf8"));
+  const focal = api.readFocalFromTweetDetail(detail, "2138759604582383898");
+  assert.match(focal.text, /Massive respect to Elon and xAI/);
+  assert.equal(api.readFocalReplyCount(detail, "2138759604582383898"), 0);
+  const detailBits = api.readPostBitsFromTimeline(detail, "2138759604582383898");
+  assert.equal(detailBits.name, "VraserX e/acc");
+  assert.equal(detailBits.handle, "@VraserX");
+  assert.equal(detailBits.counts.likes, 1);
+  assert.match(detailBits.quote.text, /Grok 5 is NOT nerfed/);
+  assert.match(detailBits.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+});
+
+test("real profile repost timeline keeps original counts, text, avatars, and repost headers", () => {
+  const timeline = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "profile-timeline.json"), "utf8"));
+  const user = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "profile-user.json"), "utf8"));
+  assert.equal(api.profileTimelineKinds([timeline]).reposts, true);
+  const posts = api.sortReadPostsByTime(api.readPostsFromTimeline(timeline));
+  assert.equal(posts.length, 2);
+  const elon = posts.find((post) => post.id === "2138763675439968460");
+  assert.equal(elon.name, "Elon Musk");
+  assert.equal(elon.handle, "@elonmusk");
+  assert.match(elon.avatar, /NSS4RHyZ_normal\.jpg$/);
+  assert.match(elon.text, /Optimus will probably be able to play/);
+  assert.equal(elon.likes, 7617);
+  assert.equal(elon.reposts, 660);
+  assert.equal(elon.replies, 848);
+  assert.equal(elon.repostedBy.name, "Steve Knows");
+  assert.equal(elon.repostedBy.handle, "@stevenknowsweb");
+  assert.match(elon.repostedBy.avatar, /H5o6GL9D_normal\.jpg$/);
+  assert.equal(elon.quote, null);
+  const tim = posts.find((post) => post.id === "2138252300133032381");
+  assert.equal(tim.name, "Tim Sweeney");
+  assert.match(tim.text, /^Competition is a wonderful thing/);
+  assert.equal(tim.likes, 9295);
+  assert.equal(tim.reposts, 497);
+  assert.equal(tim.repostedBy.handle, "@stevenknowsweb");
+  assert.ok(tim.quote && tim.quote.text);
+  assert.notEqual(tim.quote.text, tim.text);
+  const originals = JSON.parse(JSON.stringify(timeline).replace("profile_user_reposts_timeline", "profile_user_originals_timeline"));
+  assert.equal(api.profileTimelineKinds([originals]).originals, true);
+  assert.equal(api.readPostsFromTimeline(originals).length, 2);
+  const bits = api.readUserBitsFromResult(user.data.user_result_by_screen_name.result);
+  assert.equal(bits.name, "Steve Knows");
+  assert.equal(bits.handle, "@stevenknowsweb");
+  assert.match(content, /https:\/\/x\.com\/home/);
+  assert.match(content, /https:\/\/x\.com\/i\/bookmarks/);
+  assert.match(content, /MorphX capture message/);
+  assert.match(content, /resumeChannelCapture/);
+  assert.doesNotMatch(content, /readDetailPost = \{ id: readDetailId, replies: 0/);
+  assert.match(content, /UserRepostsTimeline|profile_user_reposts_timeline/);
+  assert.match(content, /popstate/);
+  assert.match(content, /clickProfileRepostsTab/);
+  assert.match(content, /Couldn't load your posts/);
+  assert.match(content, /MorphX profile capture ops/);
+  assert.match(content, /MorphX bookmark capture requests/);
+  assert.match(content, /libraryBookmarkRefresh/);
 });
 
 test("Read article clicks open detail unless a child control or selection is involved", () => {
@@ -388,8 +712,9 @@ test("Read detail loads TweetDetail replies and can page or fall back", () => {
   assert.equal(parsed.cursor, "CURSOR1");
   assert.equal(api.readRepliesCopy("empty").title, "No replies yet");
   assert.equal(api.readRepliesCopy("error").title, "Replies couldn't be loaded");
-  assert.match(content, /gqlTimeline\("TweetDetail"/);
+  assert.match(content, /readRepliesFromTweetDetail\(capturedTweetBodies/);
   assert.match(content, /readFocalFromTweetDetail/);
+  assert.doesNotMatch(content, /gqlTimeline\("TweetDetail"/);
   assert.match(content, /statsCommentTweetDetailPlan/);
   assert.match(content, /statsCommentConversationPlan/);
   assert.match(content, /text: "Load more"/);
@@ -491,8 +816,16 @@ test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
   const unliked = api.toggleReadLikeState({ hasUnlike: true, count: 13 });
   assert.equal(unliked.liked, false);
   assert.equal(unliked.label, "Like · 12");
+  const staleUnlike = api.toggleReadLikeState({ liked: true, hasLike: true, graphql: true, count: 1 });
+  assert.equal(staleUnlike.liked, false);
+  assert.equal(staleUnlike.count, 0);
+  assert.equal(staleUnlike.label, "Like");
+  const floor = api.toggleReadLikeState({ liked: true, graphql: true, count: 0 });
+  assert.equal(floor.liked, false);
+  assert.equal(floor.count, 0);
   assert.equal(api.readLikeButtonView(true, true, 0).label, "Liked");
   assert.equal(api.readLikeControlPlan({ graphql: true, liked: false }).action, "graphql");
+  assert.equal(api.readLikeControlPlan({ liked: true, hasLike: true, graphql: true }).liked, true);
 
   const reposted = api.toggleReadRepostState({ hasRetweet: true, count: 1 });
   assert.equal(reposted.reposted, true);
@@ -504,16 +837,20 @@ test("Read Like and Repost toggle state, counts, and undo cleanly", () => {
   assert.equal(api.readRepostControlPlan({ hasUnretweet: true }).testid, "unretweet");
 
   assert.deepEqual(api.readLikeMutationPlan("111", false), {
-    operation: "FavoriteTweet", method: "POST", variables: { tweet_id: "111" }, resultFields: ["favorite_tweet"]
+    operation: "FavoriteTweet", method: "POST", variables: { tweetId: "111", engagementRequest: null }, resultFields: ["favorite_tweet"]
   });
   assert.equal(api.readLikeMutationPlan("111", true).operation, "UnfavoriteTweet");
-  assert.equal(api.readRepostMutationPlan("111", false).operation, "CreateRetweet");
-  assert.equal(api.readRepostMutationPlan("111", true).variables.source_tweet_id, "111");
+  assert.equal(api.readLikeMutationPlan("111", true).variables.tweetId, "111");
+  assert.match(content, /function toggleReadRepost\(/);
+  assert.match(content, /Repost or undo the repost on X/);
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { data: { favorite_tweet: "Done" } } }, ["favorite_tweet"]).ok, true);
   assert.equal(api.readActionMutationResult({ httpStatus: 200, body: { errors: [{ message: "no" }] } }, ["favorite_tweet"]).ok, false);
   assert.equal(api.readSignedOutMessage("like"), "Sign in to X to like this post.");
-  assert.match(content, /FavoriteTweet: \["lI07N6Otwv1PhnEgXILM7A"\]/);
-  assert.match(content, /CreateRetweet: \["mbRO74GrOvSfRcJnlMapnQ"\]/);
+  assert.match(content, /FavoriteTweet: \["lI07N6Otwv1PhnEgXILM7A"/);
+  assert.match(content, /likeButtonControlUnfavoriteMutation/);
+  assert.doesNotMatch(content, /runReadGraphqlAction\(readRepostMutationPlan/);
+  assert.match(content, /function toggleWatchLike\(/);
+  assert.match(content, /readLikeMutationPlan\(id, liked\)/);
   assert.match(content, /function toggleReadLike\(/);
   assert.match(content, /function toggleReadRepost\(/);
   assert.match(content, /clickNativeReadLike/);
@@ -528,14 +865,13 @@ test("Read Like and Repost mutations succeed and fail through the session transp
   });
   assert.equal(liked.ok, true);
   assert.equal(calls[0].operation, "FavoriteTweet");
-  const failed = await api.runReadActionMutation(api.readRepostMutationPlan("111", false), async () => {
-    return { httpStatus: 403, body: null };
-  });
-  assert.equal(failed.ok, false);
-  const replyPlan = api.readReplyMutationPlan("111", "Nice post");
-  assert.equal(replyPlan.operation, "CreateTweet");
-  assert.equal(replyPlan.variables.reply.in_reply_to_tweet_id, "111");
-  assert.equal(replyPlan.variables.tweet_text, "Nice post");
+  assert.equal(api.readReplyComposerUrl("111", "Nice post"), "https://x.com/compose/post?in_reply_to=111&text=Nice+post");
+  assert.match(content, /timelineuserbioautotranslationrelayprovider/);
+  assert.match(content, /client-web/);
+  assert.match(content, /watchLikedIds/);
+  assert.match(content, /function watchBookmarkPlan\(/);
+  assert.match(content, /function watchChromeControl\(/);
+  assert.match(content, /#xvt-watch-meta, #xvt-theater-bar, #xvt-overlay/);
 });
 
 test("Read Reply composer validates text, posting, and signed-out state", () => {
@@ -547,7 +883,7 @@ test("Read Reply composer validates text, posting, and signed-out state", () => 
   assert.match(content, /function buildReadReplyComposer\(/);
   assert.match(content, /function submitReadReply\(/);
   assert.match(content, /Write a reply/);
-  assert.match(content, /Reply posted/);
+  assert.match(content, /Finish the reply in the X composer/);
   assert.match(content, /xvt-read-reply-box/);
   assert.match(css, /\.xvt-read-reply-box/);
   assert.match(css, /\.xvt-read-reply-input/);
@@ -565,37 +901,25 @@ test("Read replies on Home or other feeds never use the standalone composer", as
 
   const home = api.readReplySubmitPlan({ text: "Nice post", signedIn: true, postId: "111", pathname: "/home" });
   assert.equal(home.ok, true);
-  assert.equal(home.primary, "graphql");
+  assert.equal(home.primary, "composer");
   assert.equal(home.allowDomFallback, false);
-  assert.equal(home.mutation.operation, "CreateTweet");
-  assert.equal(home.mutation.variables.reply.in_reply_to_tweet_id, "111");
-  assert.equal(home.mutation.variables.tweet_text, "Nice post");
+  assert.equal(home.mutation, null);
+  assert.match(home.url, /compose\/post\?/);
+  assert.match(home.url, /in_reply_to=111/);
+  assert.match(home.url, /text=Nice\+post/);
 
   const search = api.readReplySubmitPlan({ text: "From search", signedIn: true, postId: "111", pathname: "/search" });
-  assert.equal(search.allowDomFallback, false);
-  assert.equal(search.mutation.variables.reply.in_reply_to_tweet_id, "111");
+  assert.equal(search.primary, "composer");
+  assert.match(search.url, /in_reply_to=111/);
 
   const status = api.readReplySubmitPlan({ text: "On status", signedIn: true, postId: "111", pathname: "/ada/status/111" });
-  assert.equal(status.primary, "graphql");
-  assert.equal(status.allowDomFallback, true);
-  assert.equal(status.mutation.variables.reply.in_reply_to_tweet_id, "111");
-
-  const calls = [];
-  const posted = await api.runReadActionMutation(home.mutation, async (request) => {
-    calls.push(request);
-    return { httpStatus: 200, body: { data: { create_tweet: { tweet_results: { result: { rest_id: "999" } } } } } };
-  });
-  assert.equal(posted.ok, true);
-  assert.equal(calls[0].operation, "CreateTweet");
-  assert.equal(calls[0].variables.reply.in_reply_to_tweet_id, "111");
+  assert.equal(status.primary, "composer");
+  assert.equal(status.allowDomFallback, false);
 
   const submitUi = content.slice(content.indexOf("async function submitReadReply"), content.indexOf("function syncReadActions"));
-  const composerUi = content.slice(content.indexOf("async function postReadReplyViaComposer"), content.indexOf("function appendLocalReadReply"));
-  assert.match(submitUi, /runReadGraphqlAction\(submit\.mutation/);
-  assert.match(submitUi, /if \(!ok && submit\.allowDomFallback\)/);
-  assert.ok(submitUi.indexOf("runReadGraphqlAction") < submitUi.indexOf("postReadReplyViaComposer"));
-  assert.match(composerUi, /readStatusPathMatchesPost\(location\.pathname/);
-  assert.doesNotMatch(submitUi, /ok = await postReadReplyViaComposer\(plan\.text\);/);
+  assert.match(submitUi, /openOnXSurface\(submit\.url\)/);
+  assert.doesNotMatch(submitUi, /CreateTweet/);
+  assert.doesNotMatch(submitUi, /runReadGraphqlAction/);
 });
 
 test("Read Like, Repost, and Reply clicks do not open detail by accident", () => {

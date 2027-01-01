@@ -17,7 +17,7 @@ const { buildMenu } = require("./lib/menu");
 const { checkForUpdate, downloadToFile, safeDownloadName } = require("./lib/updater");
 const { videoDownloadUrl, videoSaveName, downloadVideoFile } = require("./lib/video-download");
 const { safeExternalWindowUrl, externalWindowOptions } = require("./lib/external-window");
-const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent, composerWindowPlan } = require("./lib/navigation");
+const { HOME_URL, TIP_URL, GITHUB_URL, isContentScriptUrl, shouldInjectContent, shouldShowGrid, hasXSession, composerIsOpen, composerWasSent, composerWindowPlan, nativeSurfaceUrl } = require("./lib/navigation");
 const { applyWebAuthnBlock } = require("./lib/webauthn");
 const { XvtStore } = require("./lib/storage");
 const { createPluginHost } = require("./lib/plugins");
@@ -142,6 +142,10 @@ async function start() {
 
   ipcMain.handle("xvt-open-external-window", (event, url) => {
     return openExternalWindow(url, BrowserWindow.fromWebContents(event.sender));
+  });
+
+  ipcMain.handle("xvt-open-on-x-window", (event, url) => {
+    return openOnXWindow(url, BrowserWindow.fromWebContents(event.sender));
   });
 
   ipcMain.handle("xvt-save-video", async (event, payload) => {
@@ -417,8 +421,23 @@ function toggleFullscreen() {
 }
 
 const composerContents = new WeakSet();
+const nativeSurfaceContents = new WeakSet();
 let composerWindow = null;
 let externalLinkWindow = null;
+
+function markNativeSurfaceWindow(contents) {
+  if (!contents || contents.isDestroyed()) return;
+  nativeSurfaceContents.add(contents);
+  const apply = () => {
+    if (!contents || contents.isDestroyed()) return;
+    contents.executeJavaScript('window.name = "xvt-open-on-x";', true).catch(() => {});
+  };
+  if (!contents.__xvtNativeSurfaceBound) {
+    contents.__xvtNativeSurfaceBound = true;
+    contents.on("dom-ready", apply);
+  }
+  apply();
+}
 
 function openExternalWindow(url, parent) {
   const href = safeExternalWindowUrl(url);
@@ -455,6 +474,52 @@ function openExternalWindow(url, parent) {
     event.preventDefault();
     const next = String(title || "").trim();
     win.setTitle(next || "Full link");
+  });
+  win.on("closed", () => {
+    if (externalLinkWindow === win) externalLinkWindow = null;
+  });
+  externalLinkWindow = win;
+  win.loadURL(href);
+  return true;
+}
+
+function openOnXWindow(url, parent) {
+  const href = nativeSurfaceUrl(safeExternalWindowUrl(url));
+  if (!href) return false;
+  const owner = parent && !parent.isDestroyed() ? parent : mainWindow;
+  const bounds = owner && !owner.isDestroyed() ? owner.getBounds() : null;
+  const width = Math.max(640, Math.min(1100, ((bounds && bounds.width) || 1100) - 48));
+  const height = Math.max(480, Math.min(860, ((bounds && bounds.height) || 800) - 48));
+  if (externalLinkWindow && !externalLinkWindow.isDestroyed()) {
+    markNativeSurfaceWindow(externalLinkWindow.webContents);
+    externalLinkWindow.setSize(width, height);
+    externalLinkWindow.loadURL(href);
+    if (externalLinkWindow.isMinimized()) externalLinkWindow.restore();
+    externalLinkWindow.show();
+    externalLinkWindow.focus();
+    return true;
+  }
+  const win = new BrowserWindow({
+    ...externalWindowOptions(session.defaultSession),
+    width,
+    height,
+    title: "Open on X",
+    parent: owner && !owner.isDestroyed() ? owner : undefined,
+    modal: false,
+    autoHideMenuBar: true,
+    icon: getWindowIcon(app.isPackaged)
+  });
+  const contents = win.webContents;
+  markNativeSurfaceWindow(contents);
+  const keepHttp = (event, next) => {
+    if (!safeExternalWindowUrl(next) && next !== "about:blank") event.preventDefault();
+  };
+  contents.on("will-navigate", keepHttp);
+  contents.on("will-redirect", keepHttp);
+  win.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    const next = String(title || "").trim();
+    win.setTitle(next || "Open on X");
   });
   win.on("closed", () => {
     if (externalLinkWindow === win) externalLinkWindow = null;
@@ -599,7 +664,7 @@ async function readSessionCookies(ses) {
 
 async function syncGrid(contents, generation) {
   if (!contents || contents.isDestroyed()) return;
-  if (composerContents.has(contents)) return;
+  if (composerContents.has(contents) || nativeSurfaceContents.has(contents)) return;
   if (typeof contents.getType === "function" && contents.getType() !== "window") return;
   const url = contents.getURL() || "";
   if (!url.startsWith("http")) return;

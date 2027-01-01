@@ -179,7 +179,9 @@ test("studio video loading retries timeline features and falls back across opera
   assert.match(loadBlock, /studioTimelineOps\(\)/);
   assert.match(loadBlock, /studioTimelineShouldFallback/);
   assert.match(loadBlock, /studioVideoFromHarvestItem/);
+  assert.match(content, /https:\/\/x\.com\/i\/api\/graphql\//);
   assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /last\.httpStatus !== 404/);
   assert.match(content, /UserOriginalsTimeline:/);
   const harvested = api.studioVideoFromHarvestItem({
     id: "501", handle: "@ada", caption: "clip", poster: "https://pbs.twimg.com/501.jpg", likes: 4, views: 20

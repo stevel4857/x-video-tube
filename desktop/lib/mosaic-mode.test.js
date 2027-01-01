@@ -55,6 +55,13 @@ test("photo posts become one Mosaic card per https image", () => {
   assert.match(cards[0].image, /^https:\/\/pbs\.twimg\.com\/media\/one\.jpg/);
   assert.equal(cards[1].caption, "A photo from the lab");
   assert.equal(api.mosaicCardsFromPost({ id: "222", photos: [] }).length, 0);
+  assert.equal(api.mosaicCardsFromPost({
+    id: "333",
+    photos: [
+      "https://pbs.twimg.com/media/FreezeOne.jpg?name=small",
+      "https://pbs.twimg.com/media/FreezeOne?format=jpg&name=large"
+    ]
+  }).length, 1);
   assert.equal(api.snapshotMosaicPin({ id: "nope", image: "https://pbs.twimg.com/media/x.jpg" }), null);
   assert.equal(api.snapshotMosaicPin({ id: "111", image: "https://pbs.twimg.com/media/one.jpg", handle: "@ada" }).url, "https://x.com/ada/status/111");
 });

@@ -265,7 +265,9 @@ test("Creator Studio fetches recent replies to the active handle and dedupes the
   assert.match(content, /SearchByRawQuery/);
   assert.match(content, /statsCommentConversationPlan\(post\.id\)/);
   assert.match(content, /statsCommentsMergeFetched\(statsComments, incoming, handle, ownParents\(\)\)/);
+  assert.match(content, /https:\/\/x\.com\/i\/api\/graphql\//);
   assert.match(content, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(content, /last\.httpStatus !== 404/);
   assert.match(content, /bindOpenOnXLink\(link, row\.url\)/);
   assert.match(content, /openOnXUrl/);
   assert.match(content, /notifications\/mentions\.json/);
@@ -438,7 +440,7 @@ test("notifications mentions JSON parse and dedupe with search, TweetDetail, and
     errors: [{ message: "must be defined", path: ["variable", "withFocalTweet"] }]
   }), ["withFocalTweet"]);
   assert.equal(api.fillMissingGraphqlVariable("withFocalTweet"), true);
-  assert.equal(api.fillMissingGraphqlVariable("__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider"), false);
+  assert.equal(api.fillMissingGraphqlVariable("__relay_internal__pv__xclientsfeaturesappviewerisloggedinrelayprovider"), true);
 });
 
 test("other authors' browsed posts stay excluded from Creator Studio comments", () => {

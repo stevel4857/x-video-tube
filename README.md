@@ -2,7 +2,13 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.17**
+Current version: **1.8.18**
+
+New in 1.8.18:
+
+- Like, bookmark, repost, and reply use the write operations X's rebuilt web app publishes now, including the renamed bookmark and undo operations.
+- Watch cards keep the full post text. Click or tap the caption to read it over the video, and click again or tap outside to close it.
+- Open on X stays in the desktop app in a session window with a close control. The extension opens a popup window. Android already uses an in-app dialog with Close.
 
 New in 1.8.17:
 

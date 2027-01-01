@@ -11,6 +11,7 @@ const path = require("path");
 const root = path.join(__dirname, "..");
 const sharedFiles = [
   "app-cover.js",
+  "page-graphql.js",
   "background.js",
   "content.js",
   "content.css",

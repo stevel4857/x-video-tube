@@ -95,9 +95,21 @@ jobs:
           {
             echo "X Video Tube ${version}"
             echo
-            echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
+            echo "Read and Home show real like and repost counts again after X changed its post data, and repost cards show the original post once with a repost header."
             echo
-            echo "Library is in the menu. It gathers videos saved in Watch, posts saved in Read, and images pinned in Mosaic, plus live X Bookmarks when signed in. Filter, search, tag, export, and import stay on this device. A ? button in the Library header explains what is stored."
+            echo "Like, unlike, bookmark, and unbookmark work on the first try."
+            echo
+            echo "Library shows X bookmarks again, including photo, text, and video posts."
+            echo
+            echo "My Channel shows your original posts with counts. Unrelated Home posts are left out."
+            echo
+            echo "Mosaic clears a leftover Watch search, Trending loads images, and the loading pill hides when images are on the wall."
+            echo
+            echo "Bookmark and profile capture use one window, stop when nothing new arrives, and back off when X rate-limits the request."
+            echo
+            echo "Known leftovers for 1.8.19: My Channel does not show reposts yet, because the Reposts tab is not captured. Library loads only the first page, about 20 bookmarks, and Refresh reuses that cache. The signed-in author name shows the @handle instead of the display name."
+            echo
+            echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
             echo
             echo "Watch Stage Comments opens a popup over the video. Read Play video is a red button, a Read video post no longer repeats the same thumbnail, and Read detail has Previous / Next plus arrow keys. The Menus / Hide toggle is remembered after reload."
             echo

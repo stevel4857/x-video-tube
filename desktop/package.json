@@ -1,7 +1,7 @@
 {
   "name": "x-video-tube",
   "productName": "X Video Tube",
-  "version": "1.8.17",
+  "version": "1.8.18",
   "description": "Desktop app for MorphX. Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall).",
   "main": "main.js",
   "private": true,
@@ -55,6 +55,10 @@
       {
         "from": "../app-cover.js",
         "to": "extension/app-cover.js"
+      },
+      {
+        "from": "../page-graphql.js",
+        "to": "extension/page-graphql.js"
       },
       {
         "from": "../background.js",

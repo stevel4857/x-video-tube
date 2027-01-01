@@ -10,15 +10,18 @@ test("load attempts keep content scripts and do not mutate the original manifest
   const attempts = manifestsToTry(original);
 
   assert.equal(attempts[0].name, "manifest");
-  assert.equal(attempts[0].manifest.version, "1.8.17");
+  assert.equal(attempts[0].manifest.version, "1.8.18");
   assert.equal(attempts[0].manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(attempts[0].manifest.description, "Give x.com a whole new look with Watch (video grid), Read (clean threads), and Mosaic (photo wall). Free, open source.");
   assert.equal(attempts[0].manifest.manifest_version, 3);
   assert.deepEqual(attempts[0].manifest.content_scripts[0].js, ["app-cover.js"]);
   assert.equal(attempts[0].manifest.content_scripts[0].run_at, "document_start");
-  assert.deepEqual(attempts[0].manifest.content_scripts[1].js, ["content.js"]);
-  assert.deepEqual(attempts[0].manifest.content_scripts[1].css, ["content.css"]);
-  assert.equal(attempts[0].manifest.content_scripts[1].run_at, "document_idle");
+  assert.deepEqual(attempts[0].manifest.content_scripts[1].js, ["page-graphql.js"]);
+  assert.equal(attempts[0].manifest.content_scripts[1].run_at, "document_start");
+  assert.equal(attempts[0].manifest.content_scripts[1].world, "MAIN");
+  assert.deepEqual(attempts[0].manifest.content_scripts[2].js, ["content.js"]);
+  assert.deepEqual(attempts[0].manifest.content_scripts[2].css, ["content.css"]);
+  assert.equal(attempts[0].manifest.content_scripts[2].run_at, "document_idle");
   assert.ok(attempts[0].manifest.commands);
   assert.ok(attempts[0].manifest.action);
 
@@ -29,7 +32,8 @@ test("load attempts keep content scripts and do not mutate the original manifest
 
   assert.equal(attempts[2].manifest.background, undefined);
   assert.deepEqual(attempts[2].manifest.content_scripts[0].js, ["app-cover.js"]);
-  assert.deepEqual(attempts[2].manifest.content_scripts[1].js, ["content.js"]);
+  assert.deepEqual(attempts[2].manifest.content_scripts[1].js, ["page-graphql.js"]);
+  assert.deepEqual(attempts[2].manifest.content_scripts[2].js, ["content.js"]);
 
   assert.equal(JSON.stringify(original), snapshot);
 });
@@ -61,13 +65,16 @@ test("the shell copy drops content scripts and leaves the repo manifest alone", 
   const original = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   const snapshot = JSON.stringify(original);
   const shell = shellManifest(original);
-  assert.equal(shell.content_scripts.length, 1);
+  assert.equal(shell.content_scripts.length, 2);
   assert.deepEqual(shell.content_scripts[0].js, ["app-cover.js"]);
+  assert.deepEqual(shell.content_scripts[1].js, ["page-graphql.js"]);
+  assert.equal(shell.content_scripts[1].world, "MAIN");
   assert.equal(shell.content_scripts[0].run_at, "document_start");
   assert.equal(shell.content_scripts[0].css, undefined);
-  assert.equal(shell.version, "1.8.17");
+  assert.equal(shell.version, "1.8.18");
   assert.deepEqual(original.content_scripts[0].js, ["app-cover.js"]);
-  assert.deepEqual(original.content_scripts[1].js, ["content.js"]);
+  assert.deepEqual(original.content_scripts[1].js, ["page-graphql.js"]);
+  assert.deepEqual(original.content_scripts[2].js, ["content.js"]);
   assert.equal(JSON.stringify(original), snapshot);
 });
 
@@ -76,7 +83,7 @@ const mosaicPin = loadMosaicPin();
 const contentSource = fs.readFileSync(path.join(__dirname, "..", "..", "content.js"), "utf8");
 const coverSource = fs.readFileSync(path.join(__dirname, "..", "..", "app-cover.js"), "utf8");
 
-test("openOnXUrl marks X status links as native and leaves other URLs alone", () => {
+test("openOnXUrl marks X links as native and leaves other URLs alone", () => {
   assert.equal(nativePost.openOnXUrl("https://x.com/ada/status/111"), "https://x.com/ada/status/111?xvt=native");
   assert.equal(
     nativePost.openOnXUrl("https://x.com/ada/status/111?s=20"),
@@ -89,6 +96,10 @@ test("openOnXUrl marks X status links as native and leaves other URLs alone", ()
   assert.equal(
     nativePost.openOnXUrl("https://x.com/i/status/111#photo"),
     "https://x.com/i/status/111?xvt=native#photo"
+  );
+  assert.equal(
+    nativePost.openOnXUrl("https://x.com/compose/post?in_reply_to=111&text=hi"),
+    "https://x.com/compose/post?in_reply_to=111&text=hi&xvt=native"
   );
   assert.equal(nativePost.openOnXUrl("https://example.com/ada/status/111"), "https://example.com/ada/status/111");
   assert.equal(nativePost.openOnXUrl("https://github.com/stevel4857/x-video-tube"), "https://github.com/stevel4857/x-video-tube");
@@ -150,6 +161,17 @@ test("native post bypass follows xvt=native or a short-lived session record", ()
     statusId: "111",
     now: now
   }), false);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "?xvt=native",
+    statusId: "",
+    now: now
+  }), true);
+  assert.equal(nativePost.nativePostBypassPlan({
+    search: "",
+    statusId: "",
+    popupWindow: true,
+    now: now
+  }), true);
   assert.equal(nativePost.nativePostRecordFresh({ id: "111", at: now }, "111", now), true);
 });
 
@@ -160,7 +182,9 @@ test("returning from a native post keeps the saved MorphX preference on", () => 
   assert.equal(resume.persistEnabledOff, false);
   assert.equal(nativePost.nativePostResumePlan(false).keepEnabled, false);
   assert.match(contentSource, /if \(nativePostBypass\(\)\) return false;/);
-  assert.match(contentSource, /fab\.classList\.toggle\("xvt-visible", bypass \|\| \(!enabled && allowed\)\)/);
+  assert.match(contentSource, /fab\.classList\.toggle\("xvt-visible", !openOnXPopupWindow\(\) && \(bypass \|\| \(!enabled && allowed\)\)\)/);
+  assert.match(contentSource, /if \(openOnXPopupWindow\(\) \|\| nativePostQuery\(location\.search\)\) return;/);
+  assert.match(contentSource, /const href = openOnXUrl\(url \|\| ""\);/);
   assert.match(contentSource, /if \(nativePostBypass\(\)\) clearNativePostBypass\(\);/);
   assert.match(contentSource, /ssSet\(SS_NATIVE_POST, record\)/);
   assert.doesNotMatch(contentSource, /nativePostBypass[\s\S]{0,200}xvtEnabled:\s*false/);
@@ -171,4 +195,8 @@ test("returning from a native post keeps the saved MorphX preference on", () => 
   assert.match(contentSource, /commentsReplyBtn\.href = href/);
   assert.match(coverSource, /xvt=native/);
   assert.match(coverSource, /xvt:nativePost/);
+  assert.match(coverSource, /window\.name === "xvt-open-on-x"/);
+  assert.match(contentSource, /https:\/\/api\.x\.com\/graphql\//);
+  assert.match(contentSource, /https:\/\/x\.com\/i\/api\/graphql\//);
+  assert.match(contentSource, /last\.httpStatus !== 404/);
 });

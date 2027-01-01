@@ -85,6 +85,7 @@ try {
     },
     openComposer: (url) => ipcRenderer.invoke("xvt-open-composer", url),
     openExternalWindow: (url) => ipcRenderer.invoke("xvt-open-external-window", url),
+    openOnXWindow: (url) => ipcRenderer.invoke("xvt-open-on-x-window", url),
     saveVideo: (payload) => ipcRenderer.invoke("xvt-save-video", payload),
     onDownloadProgress: (callback) => {
       const listener = (_event, data) => callback(data);

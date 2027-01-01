@@ -78,6 +78,7 @@ test("sandboxed preload exposes xvtDesktop and installs the passkey block in wor
   assert.equal(typeof window.xvtDesktop.storageSet, "function");
   assert.equal(typeof window.xvtDesktop.subscribeStorage, "function");
   assert.equal(typeof window.xvtDesktop.openExternalWindow, "function");
+  assert.equal(typeof window.xvtDesktop.openOnXWindow, "function");
   assert.equal(typeof window.xvtDesktop.listPlugins, "function");
   assert.equal(typeof window.xvtDesktop.installPlugin, "function");
   assert.equal(typeof window.xvtDesktop.setPluginEnabled, "function");
