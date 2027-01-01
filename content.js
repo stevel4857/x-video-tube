@@ -4402,6 +4402,16 @@
   function persistGraphqlBookmarks() {
     try {
       if (typeof chrome === "undefined" || typeof chrome.storage.local.set !== "function") return;
+      if (!capturedBookmarkPosts.length) {
+        chrome.storage.local.get({ [XVT_GRAPHQL_BOOKMARKS]: null }, (stored) => {
+          const prev = stored && stored[XVT_GRAPHQL_BOOKMARKS];
+          if (prev && Array.isArray(prev.posts) && prev.posts.length) return;
+          chrome.storage.local.set({
+            [XVT_GRAPHQL_BOOKMARKS]: { posts: [], folders: capturedFolderBody, cursor: capturedBookmarkCursor, at: Date.now() }
+          });
+        });
+        return;
+      }
       chrome.storage.local.set({
         [XVT_GRAPHQL_BOOKMARKS]: {
           posts: capturedBookmarkPosts.slice(0, 200),
@@ -4512,6 +4522,11 @@
   function noteGraphqlMessage(data) {
     if (!data || data.source !== "xvt-graphql") return;
     ingestGraphqlCapture(data.operation, data.body, data.status);
+    try {
+      const posts = typeof readPostsFromTimeline === "function" ? readPostsFromTimeline(data.body).length : 0;
+      const bookmarks = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(data.body).posts.length : 0;
+      console.info("MorphX capture message", data.operation || "", "posts", posts, "bookmarks", bookmarks);
+    } catch { /* ignore */ }
     if (typeof scan === "function") scan();
     if (typeof renderReadList === "function" && typeof viewMode !== "undefined" && viewMode === "read") renderReadList(false);
     if (typeof libraryOpen !== "undefined" && libraryOpen && typeof renderLibrary === "function") renderLibrary(false);
@@ -9115,8 +9130,14 @@
         }
       }
       let read;
-      try { read = channelCaptureFailed ? null : extractRead(article); } catch { read = null; }
+      try { read = (channelCaptureFailed || (channelReadHandle && !profileTimelineKinds(capturedTweetBodies).originals && !profileTimelineKinds(capturedTweetBodies).reposts)) ? null : extractRead(article); } catch { read = null; }
       if (!read) continue;
+      if (channelReadHandle) {
+        const mine = String(channelReadHandle).replace(/^@+/, "").toLowerCase();
+        const author = String(read.handle || "").replace(/^@+/, "").toLowerCase();
+        const reposter = String(read.repostedBy && read.repostedBy.handle || "").replace(/^@+/, "").toLowerCase();
+        if (author !== mine && reposter !== mine) continue;
+      }
       const prevRead = readItems.get(read.id);
       if (!prevRead) {
         if (readItems.size >= MAX_ITEMS) continue;
@@ -10028,7 +10049,12 @@
 
   function signedInDisplayName(handle) {
     const want = String(handle || "").replace(/^@+/, "").trim().toLowerCase();
-    const mine = String((typeof detectMyHandle === "function" && detectMyHandle()) || (typeof storedMyHandle === "function" && storedMyHandle()) || "").replace(/^@+/, "").trim().toLowerCase();
+    const switcherText = (() => {
+      const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
+      return switcher ? String(switcher.textContent || "").replace(/\s+/g, " ").trim() : "";
+    })();
+    const switcherHandle = (switcherText.match(/@([A-Za-z0-9_]{1,15})/) || [])[1] || "";
+    const mine = String((typeof detectMyHandle === "function" && detectMyHandle()) || switcherHandle || (typeof storedMyHandle === "function" && storedMyHandle()) || "").replace(/^@+/, "").trim().toLowerCase();
     if (!want || !mine || want !== mine) return "";
     const known = capturedUserByHandle(mine);
     if (known && readAuthorNameOk(known.name, known.handle || mine)) return known.name;
@@ -11531,9 +11557,43 @@
       return;
     }
     channelReadHandle = handle;
+    channelCaptureFailed = false;
+    try { sessionStorage.setItem("xvtChannelCapture", JSON.stringify({ handle: handle, at: Date.now() })); } catch { /* ignore */ }
     captureChannelFromX(handle);
     const url = myChannelUrl(handle, viewMode);
     if (url) navigateApp(url);
+  }
+
+  function resumeChannelCapture() {
+    let saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem("xvtChannelCapture") || "null"); } catch { saved = null; }
+    const fromUrl = currentChannelHandle();
+    const handle = saved && saved.handle ? String(saved.handle) : "";
+    if (!handle || !fromUrl || handle.toLowerCase() !== String(fromUrl).toLowerCase()) return;
+    if (saved.at && Date.now() - Number(saved.at) > 60000) return;
+    channelReadHandle = handle;
+    channelCaptureFailed = false;
+    const started = Date.now();
+    const tick = () => {
+      drainGraphqlCaptures();
+      mergeCapturedReadPosts();
+      const kinds = profileTimelineKinds(capturedTweetBodies);
+      if (kinds.originals || kinds.reposts) {
+        channelCaptureFailed = false;
+        try { console.info("MorphX profile capture ops", capturedGraphqlOps.slice(), kinds); } catch { /* ignore */ }
+        if (viewMode === "read") renderReadList(true);
+        return;
+      }
+      if (Date.now() - started < 15000) {
+        setTimeout(tick, 400);
+        return;
+      }
+      channelCaptureFailed = true;
+      readItems = new Map();
+      try { console.info("MorphX profile capture ops", capturedGraphqlOps.slice(), { originals: false, reposts: false, failed: true }); } catch { /* ignore */ }
+      if (viewMode === "read") renderReadList(true);
+    };
+    tick();
   }
 
   function currentChannelHandle() {
@@ -12352,6 +12412,10 @@
     if (!searchFilters.keyword) {
       const rawKeyword = fromUrl.keyword || displaySearchKeyword(searchQueryFromLocation());
       searchFilters.keyword = stripSearchPlaceTerm(rawKeyword, searchFilters.location);
+    }
+    if (typeof viewMode !== "undefined" && viewMode === "mosaic" && !displaySearchKeyword(searchQueryFromLocation())) {
+      searchFilters.keyword = "";
+      if (searchField) searchField.value = "";
     }
   }
 
@@ -16891,7 +16955,7 @@
   }
 
   function bookmarksCaptureUrl() {
-    return "https://x.com/i/history";
+    return "https://x.com/i/bookmarks";
   }
 
   function bookmarksPath(path) {
@@ -16981,7 +17045,7 @@
     const seenCursors = [];
     try {
       if (!bookmarksPath(path)) {
-        try { popup = window.open("https://x.com/home", "xvt-bookmarks-capture", "popup=yes,width=520,height=760"); } catch { popup = null; }
+        try { popup = window.open(bookmarksCaptureUrl(), "xvt-bookmarks-capture", "popup=yes,width=520,height=760"); } catch { popup = null; }
       } else {
         clickBookmarksTab(document);
       }
@@ -21885,6 +21949,16 @@
         }
       }
       restoreViewMode();
+      resumeChannelCapture();
+      if (viewMode === "read" && currentStatusId() && !readDetailId) {
+        const statusPost = readItems.get(currentStatusId());
+        if (statusPost) openReadDetail(statusPost);
+        else {
+          readDetailId = currentStatusId();
+          readDetailPost = { id: readDetailId, replies: 0, countsKnown: false };
+          loadReadReplies(true);
+        }
+      }
       restoreChromeMenus();
       restoreBookmarksSection();
       applyVisibility();

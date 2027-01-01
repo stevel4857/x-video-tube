@@ -640,6 +640,9 @@ test("real profile repost timeline keeps original counts, text, avatars, and rep
   assert.equal(bits.name, "Steve Knows");
   assert.equal(bits.handle, "@stevenknowsweb");
   assert.match(content, /https:\/\/x\.com\/home/);
+  assert.match(content, /https:\/\/x\.com\/i\/bookmarks/);
+  assert.match(content, /MorphX capture message/);
+  assert.match(content, /resumeChannelCapture/);
   assert.match(content, /UserRepostsTimeline|profile_user_reposts_timeline/);
   assert.match(content, /popstate/);
   assert.match(content, /clickProfileRepostsTab/);

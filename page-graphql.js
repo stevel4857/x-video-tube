@@ -47,6 +47,10 @@
   });
 
   if (capturePopup()) {
+    try { console.info("MorphX capture observer ready", window.name); } catch (e) { /* ignore */ }
+    try {
+      if (window.opener) window.opener.postMessage({ source: "xvt-graphql", operation: "CaptureObserverReady", body: { ready: true }, status: 200 }, "*");
+    } catch (e) { /* ignore */ }
     setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 15000);
   }
 
