@@ -1104,6 +1104,12 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
 #xvt-watch-controls .xvt-watch-scrub { flex: 1 1 80px; min-width: 64px; }
 #xvt-watch-controls .xvt-watch-time { flex: 0 0 auto; font-size: 12px; color: #ddd; min-width: 0; white-space: nowrap; }
 @media (max-width: 480px) {
+  html.xvt-theater [data-xvt-stage-player="1"]:fullscreen #xvt-watch-controls,
+  html.xvt-theater-active [data-xvt-stage-player="1"]:fullscreen #xvt-watch-controls,
+  html.xvt-theater [data-xvt-stage-player="1"]:-webkit-full-screen #xvt-watch-controls,
+  html.xvt-theater-active [data-xvt-stage-player="1"]:-webkit-full-screen #xvt-watch-controls {
+    bottom: 108px !important;
+  }
   #xvt-watch-controls { padding: 6px 8px; gap: 6px; }
   #xvt-watch-controls .xvt-watch-volume { display: none; }
   #xvt-watch-controls .xvt-watch-ctrl { padding: 6px 8px; font-size: 12px; }
