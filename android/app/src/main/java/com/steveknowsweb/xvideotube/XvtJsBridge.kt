@@ -12,7 +12,9 @@ class XvtJsBridge(
     private val store: XvtStore,
     private val app: Context,
     private val openComposerUi: (String) -> Unit,
-    private val openExternalWindowUi: (String) -> Unit = {}
+    private val openExternalWindowUi: (String) -> Unit = {},
+    private val exitFullscreenUi: () -> Unit = {},
+    private val fullscreenActiveUi: () -> Boolean = { false }
 ) {
     @JavascriptInterface
     fun appVersion(): String = BuildConfig.VERSION_NAME
@@ -30,6 +32,16 @@ class XvtJsBridge(
         val activity = app as? Activity ?: return
         activity.runOnUiThread { openComposerUi(target) }
     }
+
+    /** Leaves native WebView fullscreen and HTML fullscreen. */
+    @JavascriptInterface
+    fun exitFullscreen() {
+        val activity = app as? Activity ?: return
+        activity.runOnUiThread { exitFullscreenUi() }
+    }
+
+    @JavascriptInterface
+    fun fullscreenActive(): Boolean = fullscreenActiveUi()
 
     /** Opens a Watch Stage full-link page in an in-app overlay. http(s) only. */
     @JavascriptInterface

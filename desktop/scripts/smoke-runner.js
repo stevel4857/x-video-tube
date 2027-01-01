@@ -615,6 +615,14 @@ async function runSmoke(win) {
   assert(controls.labels.includes("Mute") || controls.labels.includes("Unmute"), "mute control");
   assert(controls.labels.includes("Fullscreen"), "fullscreen control");
   assert(controls.volume && controls.scrub, "volume and scrub controls");
+  await wc.executeJavaScript(`document.querySelector(".xvt-full-btn").click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const exit = document.getElementById("xvt-exit-fullscreen");
+    const rect = exit ? exit.getBoundingClientRect() : null;
+    return !!(document.fullscreenElement && exit && !exit.hidden && rect && rect.width >= 48 && rect.height >= 44);
+  })()`), 4000, "exit fullscreen button is visible");
+  await wc.executeJavaScript(`document.getElementById("xvt-exit-fullscreen").click()`);
+  await waitFor(() => wc.executeJavaScript(`!document.fullscreenElement && document.getElementById("xvt-exit-fullscreen").hidden === true`), 4000, "exit fullscreen button leaves fullscreen");
   await wc.executeJavaScript(`document.querySelector('#xvt-watch-controls button[aria-label="Mute"], #xvt-watch-controls button[aria-label="Unmute"]').click()`);
   await waitFor(() => wc.executeJavaScript(`(() => {
     const btn = document.querySelector("#xvt-watch-controls button[aria-label='Unmute'], #xvt-watch-controls button[aria-label='Mute']");

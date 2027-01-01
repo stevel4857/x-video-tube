@@ -85,6 +85,21 @@
         android:background="#FF000000"
         android:clickable="true"
         android:focusable="true"
-        android:visibility="gone" />
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/exit_fullscreen"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="12dp"
+            android:background="#EE0F0F0F"
+            android:minWidth="48dp"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:text="Exit fullscreen"
+            android:textColor="#FFFFFFFF"
+            android:textSize="15sp" />
+    </FrameLayout>
 
 </FrameLayout>

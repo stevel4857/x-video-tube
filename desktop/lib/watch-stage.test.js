@@ -484,6 +484,12 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.equal(policy.exitFullscreenClickPlan({ inFullscreen: false, hitExitControl: true }).exit, false);
   assert.match(content, /leaveFullscreenFromClick\s*\(/);
   assert.match(content, /exitFullscreen\s*\|\|\s*document\.webkitExitFullscreen/);
+  assert.match(content, /id: "xvt-exit-fullscreen"/);
+  assert.match(content, /text: "Exit fullscreen"/);
+  assert.match(fnBody(content, "leaveWatchFullscreen"), /exitStageFullscreen/);
+  assert.match(fnBody(content, "exitStageFullscreen"), /XvtAndroid/);
+  assert.match(fnBody(content, "revealFullscreenChrome"), /xvt-fullscreen-chrome/);
+  assert.match(css, /#xvt-exit-fullscreen/);
 });
 
 test("Watch Stage Copy link uses the canonical X post URL and a Copied label", () => {
