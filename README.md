@@ -2,13 +2,16 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.20**
+Current version: **1.8.21**
+
+New in 1.8.21:
+
+- Returning from Bookmarks to Home or For You restores the saved Watch list and scroll position without reloading the feed.
+- Bundle discovery no longer requests doubled X asset paths, and it stops after a few failed fetches.
 
 New in 1.8.20:
 
-- Bookmarks and Library load every BookmarkTimeline page, keep that list, and Refresh or opening Bookmarks again fetches when the saved list is empty.
-- Watch keeps loading more Home videos when you scroll to the bottom or press Load more videos, and shows Loading more while the next page arrives.
-- In fullscreen, the bottom player control says Exit fullscreen.
+- Home Watch can load the next timeline page, Bookmarks and Library can load the full bookmark list, and the Bookmarks chip opens that same list.
 
 New in 1.8.18:
 

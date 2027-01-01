@@ -8427,9 +8427,23 @@
   }
 
   // Switch between X home tabs. If we're not on /home, go there and finish after load.
+  function restoreHomeViewFromBookmarks(reason) {
+    const saved = typeof homeItemsBeforeBookmarks !== "undefined" && homeItemsBeforeBookmarks;
+    const viewing = typeof xFolderView !== "undefined" && !!xFolderView;
+    if (!saved && !viewing) return false;
+    if (typeof dismissSavedFilter === "function") dismissSavedFilter();
+    homeRestoreHoldUntil = Date.now() + 15000;
+    if (typeof renderGrid === "function") renderGrid();
+    const wrap = typeof overlay !== "undefined" && overlay && overlay.querySelector(".xvt-grid-wrap");
+    if (wrap && typeof homeScrollBeforeBookmarks !== "undefined") {
+      wrap.scrollTop = homeScrollBeforeBookmarks;
+    }
+    mxdbg("home view switch " + reason + " items " + items.size + " path " + location.pathname + " cursor " + (homeTimelineCursor ? "yes" : "no"));
+    return items.size > 0;
+  }
+
   function goHomeTab(name) {
-    const returningFromBookmarks = (typeof homeItemsBeforeBookmarks !== "undefined" && !!homeItemsBeforeBookmarks)
-      || (typeof xFolderView !== "undefined" && !!xFolderView);
+    if (typeof restoreHomeViewFromBookmarks === "function" && restoreHomeViewFromBookmarks("tab " + name)) return;
     dismissSavedFilter();
     if (homeTabClearsSearch(name)) beginHomeSearchClear();
     const tabs = $$('[role="tablist"] [role="tab"]');
@@ -8437,14 +8451,6 @@
     if (location.pathname === "/home" && tab) {
       stopHarvest();
       tab.click();
-      if (returningFromBookmarks && items.size) {
-        homeRestoreHoldUntil = Date.now() + 4000;
-        renderGrid();
-        const wrap = overlay && overlay.querySelector(".xvt-grid-wrap");
-        if (wrap) wrap.scrollTop = homeScrollBeforeBookmarks;
-        mxdbg("for you restored home list " + items.size);
-        return;
-      }
       resetCollection();
       setTimeout(scan, 800);
       scheduleAutoFill(2500);
@@ -15397,7 +15403,10 @@
       leaveTheaterUI();
       theaterFrom = null;
     }
-    if (xFolderView) clearXFolderView();
+    if (xFolderView || homeItemsBeforeBookmarks) {
+      restoreHomeViewFromBookmarks("logo");
+      return;
+    }
     if (savedFilter) setSavedFilter(null);
     else renderSavedBar();
     if (plan.navigateHome) {
@@ -15840,16 +15849,22 @@
     let match;
     while ((match = re.exec(String(text || "")))) {
       try {
-        const url = new URL(match[1], baseUrl).href;
+        let url = new URL(match[1], baseUrl).href;
+        url = url.replace("/x-web/x-web/", "/x-web/");
         if (found.indexOf(url) === -1) found.push(url);
       } catch { /* ignore a bad relative chunk */ }
     }
     return found;
   }
 
+  const xBundleSeen = new Set();
+  let xBundleFailures = 0;
+  let xBundleDiscoveryDone = false;
+
   async function discoverXOpsFromBundles() {
+    if (xBundleDiscoveryDone || xBundleFailures >= 3) return;
     try { discoverXFolderOps(); } catch { /* ignore */ }
-    const urls = xBundleUrls();
+    const urls = xBundleUrls().filter((url) => !xBundleSeen.has(url));
     if (!xClassicMainChecked && !urls.some((url) => /responsive-web\/client-web\/main\./i.test(url))) {
       xClassicMainChecked = true;
       try {
@@ -15859,27 +15874,36 @@
         if (main && urls.indexOf(main[0]) === -1) urls.push(main[0]);
       } catch { /* classic bundle stays optional */ }
     }
-    const seen = new Set(urls);
-    let failures = 0;
     for (let i = 0; i < urls.length && i < 12; i++) {
       const url = urls[i];
+      if (xBundleSeen.has(url)) continue;
+      xBundleSeen.add(url);
       try {
         const res = await fetch(url, { credentials: "omit" });
         if (!res.ok) {
-          failures++;
-          if (failures >= 3) break;
+          xBundleFailures++;
+          if (xBundleFailures >= 3) {
+            xBundleDiscoveryDone = true;
+            break;
+          }
           continue;
         }
         const text = await res.text();
         if (!text || text.length >= 2500000) continue;
         absorbXOps(text);
         for (const next of noteBundleImports(text, url)) {
-          if (seen.has(next) || !/abs\.twimg\.com\/(?:x-web\/.+\.js|responsive-web\/client-web\/main\.[^/?]+\.js)(?:$|\?)/i.test(next)) continue;
-          seen.add(next);
+          if (xBundleSeen.has(next) || !/abs\.twimg\.com\/(?:x-web\/.+\.js|responsive-web\/client-web\/main\.[^/?]+\.js)(?:$|\?)/i.test(next)) continue;
           urls.push(next);
         }
-      } catch { /* next bundle */ }
+      } catch {
+        xBundleFailures++;
+        if (xBundleFailures >= 3) {
+          xBundleDiscoveryDone = true;
+          break;
+        }
+      }
     }
+    xBundleDiscoveryDone = true;
   }
 
   function wireOperationName(name, queryId) {
