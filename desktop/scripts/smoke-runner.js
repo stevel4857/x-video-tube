@@ -615,6 +615,18 @@ async function runSmoke(win) {
   assert(controls.labels.includes("Mute") || controls.labels.includes("Unmute"), "mute control");
   assert(controls.labels.includes("Fullscreen"), "fullscreen control");
   assert(controls.volume && controls.scrub, "volume and scrub controls");
+  await wc.executeJavaScript(`document.querySelector('#xvt-watch-controls button[aria-label="Mute"], #xvt-watch-controls button[aria-label="Unmute"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const btn = document.querySelector("#xvt-watch-controls button[aria-label='Unmute'], #xvt-watch-controls button[aria-label='Mute']");
+    const video = document.querySelector("[data-xvt-stage-player] video");
+    return !!(btn && btn.getAttribute("aria-label") === "Unmute" && video && video.muted === true);
+  })()`), 4000, "mute button mutes the video");
+  await wc.executeJavaScript(`document.querySelector('#xvt-watch-controls button[aria-label="Unmute"]').click()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const btn = document.querySelector("#xvt-watch-controls button[aria-label='Mute']");
+    const video = document.querySelector("[data-xvt-stage-player] video");
+    return !!(btn && video && video.muted === false);
+  })()`), 4000, "unmute button restores sound");
   await waitFor(() => wc.executeJavaScript(`!!document.getElementById("xvt-watch-share")`), 4000, "copy link button");
   await waitFor(() => wc.executeJavaScript(`[...document.querySelectorAll(".xvt-watch-actions .xvt-plugin-action")].some((n) => (n.textContent || "").includes("Save Video"))`), 4000, "Save Video plugin button");
   await wc.executeJavaScript(`document.querySelector(".xvt-menu-btn").click()`);

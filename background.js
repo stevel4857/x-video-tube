@@ -11,14 +11,16 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-chrome.commands.onCommand.addListener((command) => {
-  if (command !== "toggle-video-mode") return;
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    const tab = tabs && tabs[0];
-    if (!tab || !tab.id) return;
-    chrome.tabs.sendMessage(tab.id, { type: "xvt-command-toggle" }, () => {
-      // Ignore "no receiver" errors on non-X tabs.
-      void chrome.runtime.lastError;
+if (chrome.commands && chrome.commands.onCommand && typeof chrome.commands.onCommand.addListener === "function") {
+  chrome.commands.onCommand.addListener((command) => {
+    if (command !== "toggle-video-mode") return;
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs && tabs[0];
+      if (!tab || !tab.id) return;
+      chrome.tabs.sendMessage(tab.id, { type: "xvt-command-toggle" }, () => {
+        // Ignore "no receiver" errors on non-X tabs.
+        void chrome.runtime.lastError;
+      });
     });
   });
-});
+}

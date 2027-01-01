@@ -7164,6 +7164,7 @@
   let watchScrub = null;
   let watchTime = null;
   let watchControlsVideo = null;
+  let watchSoundGestureDone = false;
   let watchSoundPref = { muted: false, volume: 1 };
   let watchSoundAutoplayBlocked = false;
   let watchSoundSettleUntil = 0;
@@ -14522,7 +14523,9 @@
 
   function toggleWatchMute() {
     const video = stageVideo();
-    const nextMuted = !(watchSoundPref.muted || (video && (video.muted || video.volume <= 0)));
+    const currentlyMuted = !!(watchSoundPref.muted || (video && (video.muted || video.volume <= 0)));
+    const nextMuted = !currentlyMuted;
+    watchSoundGestureDone = true;
     rememberWatchSound({ muted: nextMuted, volume: watchSoundPref.volume || 1 });
     watchSoundAutoplayBlocked = false;
     soundPillWanted = false;
@@ -19758,6 +19761,7 @@
   function beginWatchSoundSettle() {
     watchSoundSettleUntil = Date.now() + WATCH_SOUND_SETTLE_MS;
     watchSoundAutoplayBlocked = false;
+    watchSoundGestureDone = false;
     ensureWatchSoundKeeper();
   }
 
@@ -19789,12 +19793,15 @@
   }
 
   function restoreWatchSoundOnGesture(e) {
-    if (mode !== "theater" || watchSoundPref.muted) return;
+    if (mode !== "theater" || watchSoundPref.muted || watchSoundGestureDone) return;
+    const target = e && e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+    if (target && target.closest && target.closest("#xvt-watch-controls")) return;
     const video = stageVideo();
     const silent = !!(video && (video.muted || video.volume <= 0));
     if (!watchSoundAutoplayBlocked && !soundPillWanted && !silent) return;
     const button = e && e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
     if (button && soundControlKind(button.getAttribute("aria-label") || button.getAttribute("title") || "") === "mute") return;
+    watchSoundGestureDone = true;
     watchSoundAutoplayBlocked = false;
     soundPillWanted = false;
     syncSoundPill();
@@ -19804,6 +19811,8 @@
 
   function noteWatchSoundControl(e) {
     if (mode !== "theater") return;
+    const target = e && e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+    if (target && target.closest && target.closest("#xvt-watch-controls")) return;
     const button = e && e.target && e.target.closest ? e.target.closest("button, [role='button']") : null;
     if (!button) return;
     const kind = soundControlKind(button.getAttribute("aria-label") || button.getAttribute("title") || "");
