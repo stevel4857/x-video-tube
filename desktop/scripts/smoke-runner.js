@@ -5,7 +5,7 @@ const { isContentScriptUrl } = require("../lib/navigation");
 
 const HOME = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Home / X</title></head>
-<body>
+<body style="min-height: 2400px">
 <div data-testid="SideNav_AccountSwitcher_Button">Account</div>
 <article data-testid="tweet">
   <div data-testid="User-Name"><span>Ada Lovelace</span><span>@ada</span></div>
@@ -23,6 +23,14 @@ const HOME = `<!DOCTYPE html>
 </article>
 <script>
   fetch("https://x.com/i/api/graphql/uhqU1LgXtM79WF6kDe3t6g/HomeLatestTimelineQuery?variables=%7B%7D").catch(function () {});
+  window.addEventListener("scroll", function () {
+    if (window.__xvtHomePage2) return;
+    var root = document.scrollingElement || document.documentElement;
+    if (root.scrollTop + window.innerHeight < root.scrollHeight - 80) return;
+    window.__xvtHomePage2 = true;
+    var variables = encodeURIComponent(JSON.stringify({ cursor: "home-page-2" }));
+    fetch("https://x.com/i/api/graphql/uhqU1LgXtM79WF6kDe3t6g/HomeLatestTimelineQuery?variables=" + variables).catch(function () {});
+  });
 </script>
 <article data-testid="tweet">
   <div data-testid="User-Name"><span>Live Desk</span><span>@livedesk</span></div>
@@ -257,11 +265,53 @@ const TWEET_DETAIL_111 = {
 };
 
 const HOME_TIMELINE_GQL = JSON.parse(require("fs").readFileSync(require("path").join(__dirname, "..", "lib", "fixtures", "home-timeline.json"), "utf8"));
+const HOME_TIMELINE_PAGE_1 = JSON.parse(JSON.stringify(HOME_TIMELINE_GQL));
+HOME_TIMELINE_PAGE_1.data.home.home_timeline_urt.instructions[0].entries.push({
+  entryId: "cursor-bottom-home",
+  content: { cursorType: "Bottom", value: "home-page-2" }
+});
+const HOME_TIMELINE_PAGE_2 = {
+  data: {
+    home: {
+      home_timeline_urt: {
+        instructions: [{
+          type: "TimelineAddEntries",
+          entries: [{
+            entryId: "tweet-2138728778339907001",
+            content: {
+              itemContent: {
+                tweet_results: {
+                  result: {
+                    rest_id: "2138728778339907001",
+                    legacy: {
+                      full_text: "Second page video",
+                      extended_entities: {
+                        media: [{
+                          type: "video",
+                          media_url_https: "https://pbs.twimg.com/media/page2.jpg",
+                          video_info: { duration_millis: 12000, variants: [{ content_type: "video/mp4", url: "https://video.twimg.com/page2.mp4" }] }
+                        }]
+                      }
+                    },
+                    core: { user_results: { result: { legacy: { screen_name: "page2", name: "Page Two" } } } }
+                  }
+                }
+              }
+            }
+          }]
+        }]
+      }
+    }
+  }
+};
 
 function graphqlResponse(url) {
   const path = url.pathname;
   if (path.includes("/HomeLatestTimelineQuery") || path.includes("/HomeTimeline")) {
-    return new Response(JSON.stringify(HOME_TIMELINE_GQL), { headers: { "content-type": "application/json" } });
+    let cursor = "";
+    try { cursor = String(JSON.parse(url.searchParams.get("variables") || "{}").cursor || ""); } catch { cursor = ""; }
+    const body = cursor === "home-page-2" ? HOME_TIMELINE_PAGE_2 : HOME_TIMELINE_PAGE_1;
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }
   if (path.includes("/Bookmarks") || path.includes("/BookmarkTimeline")) {
     return new Response(JSON.stringify(BOOKMARKS_GQL), { headers: { "content-type": "application/json" } });
@@ -440,6 +490,18 @@ async function runSmoke(win) {
   assert(fixtureCards.count > 1, "Watch renders more than one card, got " + fixtureCards.count);
   assert(fixtureCards.observer, "GraphQL observer installed in the page");
   assert(fixtureCards.fixture, "Watch cards from HomeLatestTimelineQuery fixture, got " + fixtureCards.ids.join(","));
+  await wc.executeJavaScript(`(() => {
+    const wrap = document.querySelector(".xvt-grid-wrap");
+    if (wrap) {
+      wrap.style.maxHeight = "240px";
+      wrap.scrollTop = wrap.scrollHeight;
+      wrap.dispatchEvent(new Event("scroll"));
+    }
+  })()`);
+  await waitFor(() => wc.executeJavaScript(`(() => {
+    const ids = [...document.querySelectorAll(".xvt-card")].map((n) => n.getAttribute("data-xvt-id"));
+    return ids.includes("2138728778339907001");
+  })()`), 12000, "Watch loads the second Home timeline page after scrolling to the bottom");
   shell.cards = fixtureCards.count;
   const liveBadge = await wc.executeJavaScript(`[...document.querySelectorAll(".xvt-live-badge")].some((n) => !n.hidden && /live/i.test(n.textContent || ""))`);
   assert(liveBadge, "live broadcast card badge");

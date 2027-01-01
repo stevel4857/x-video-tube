@@ -560,7 +560,7 @@ test("bookmarks debug records why a tweet was dropped and why paging stopped", (
   assert.match(request, /gql\(op, variables, "GET"\)/);
   assert.match(request, /variables\.cursor = cursor/);
   assert.match(content, /function fetchAllBookmarkPosts/);
-  assert.match(content, /function loadMoreHomeTimeline/);
+  assert.match(content, /function requestHomeTimelineFromX/);
   assert.match(content, /Loading more\.\.\./);
 });
 
@@ -679,8 +679,14 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.equal(reveal.action, "toggle");
   assert.equal(reveal.showFolders, true);
   const guest = api.bookmarkTapPlan({ path: "/home", view: "", folderMode: false, collapsed: true });
-  assert.equal(guest.navigate, true);
+  assert.equal(guest.navigate, false);
+  assert.equal(guest.loadAll, true);
   assert.equal(guest.showFolders, false);
+  assert.match(css, /\.xvt-bookmarks-toggle \{[^}]*display:\s*inline-flex/);
+  assert.match(content, /Loading bookmarks\.\.\./);
+  assert.match(content, /function requestHomeTimelineFromX/);
+  assert.match(content, /MorphX timeline capture/);
+  assert.doesNotMatch(content, /function loadMoreHomeTimeline/);
   assert.match(css, /xvt-normal-x-short/);
   assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*justify-content:\s*center/);
   assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*width:\s*44px/);
