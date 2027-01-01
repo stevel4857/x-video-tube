@@ -91,6 +91,10 @@ function boot() {
     contents.on("dom-ready", onPage);
     contents.on("did-navigate", onPage);
     contents.on("did-navigate-in-page", onPage);
+    contents.on("console-message", (_event, _level, message) => {
+      const text = String(message || "");
+      if (text.includes("[MXDBG]")) console.log(text.startsWith("[MXDBG]") ? text : "[MXDBG] " + text);
+    });
     contents.on("did-finish-load", () => {
       if (typeof contents.getType === "function" && contents.getType() !== "window") return;
       const url = contents.getURL() || "";

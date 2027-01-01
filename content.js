@@ -4472,6 +4472,27 @@
     return !!String(operation || "").trim();
   }
 
+  function mxdbg(message, detail) {
+    try {
+      let extra = "";
+      if (detail !== undefined) {
+        try { extra = " " + JSON.stringify(detail); } catch { extra = " " + String(detail); }
+      }
+      console.info("[MXDBG] " + message + extra);
+    } catch { /* ignore */ }
+  }
+
+  function timelineCaptureSummary(operation, body) {
+    let entries = 0;
+    let bottom = false;
+    try {
+      const page = readBookmarkPage(body);
+      entries = (page.entryIds || []).length;
+      bottom = !!(page.cursor || nextTimelineCursor(body));
+    } catch { /* ignore */ }
+    mxdbg("capture " + (operation || "GraphQL") + " entries " + entries + " bottom " + (bottom ? "yes" : "no"));
+  }
+
   function ingestGraphqlCapture(operation, body, status) {
     if (Number(status) === 429) {
       graphqlRateLimitedUntil = Date.now() + 60000;
@@ -4482,6 +4503,7 @@
     }
     if (!body || typeof body !== "object") return false;
     capturedTweetBodies.push(body);
+    timelineCaptureSummary(operation, body);
     if (opNameForLog(operation)) capturedGraphqlOps.push(String(operation));
     if (capturedTweetBodies.length > 40) capturedTweetBodies.shift();
     rememberCapturedUsers(body, new Set());
@@ -7300,6 +7322,7 @@
   let bookmarkCache = { timeline: null, folders: new Map() };
   let bookmarkTimelinePending = null;
   let bookmarkListLoading = false;
+  let homeItemsBeforeBookmarks = null;
   let bookmarksLoadNote = null;
   let bookmarksToggleLabel = null;
   let bookmarkToast = null;
@@ -9367,6 +9390,8 @@
 
   function ingestWatchVideosFromCapture(body) {
     if (!body || typeof bookmarkVideosFromTimeline !== "function") return 0;
+    if (typeof captureBodyLooksLikeBookmarks === "function" && captureBodyLooksLikeBookmarks(body)) return 0;
+    if (xFolderView) return 0;
     let added = 0;
     let videos = [];
     try { videos = bookmarkVideosFromTimeline(body) || []; } catch { videos = []; }
@@ -16423,6 +16448,10 @@
     xFolderView = "";
     xFolderId = "";
     xFolderVideos = [];
+    if (homeItemsBeforeBookmarks) {
+      items = homeItemsBeforeBookmarks;
+      homeItemsBeforeBookmarks = null;
+    }
     if (grid) {
       grid.replaceChildren();
       renderedIds = new Set();
@@ -16833,6 +16862,26 @@
     return pending;
   }
 
+  function appendLibraryVideosToBookmarkGrid() {
+    if (xFolderView !== "all") return;
+    const seen = new Set(xFolderVideos.map((video) => video && video.id));
+    for (const post of capturedBookmarkPosts) {
+      if (!post || !libraryBookmarkIsVideo(post) || seen.has(post.id)) continue;
+      const video = {
+        id: post.id,
+        url: post.url || ("https://x.com/" + String(post.handle || "i").replace(/^@/, "") + "/status/" + post.id),
+        handle: post.handle || "",
+        name: post.name || "",
+        caption: post.text || "",
+        poster: post.image || post.poster || "",
+        avatar: post.avatar || "",
+        duration: post.duration || ""
+      };
+      seen.add(post.id);
+      xFolderVideos.push(video);
+    }
+  }
+
   async function loadBookmarkVideos(kind, folderId) {
     const token = ++bookmarkLoadToken;
     bookmarkListLoading = true;
@@ -16848,6 +16897,7 @@
       try { await loadAllBookmarkVideos(token); }
       finally {
         if (token === bookmarkLoadToken) {
+          appendLibraryVideosToBookmarkGrid();
           bookmarkListLoading = false;
           renderXFolderGrid();
         }
@@ -16893,6 +16943,8 @@
       theaterFrom = null;
     }
     savedFilter = null;
+    if (!xFolderView) homeItemsBeforeBookmarks = items;
+    items = new Map();
     if (kind === "all" && (!Array.isArray(bookmarkCache.timeline) || !bookmarkCache.timeline.length)) {
       bookmarkCache.timeline = null;
       bookmarkTimelinePending = null;
@@ -16927,6 +16979,10 @@
     xFolderView = "";
     xFolderId = "";
     xFolderVideos = [];
+    if (homeItemsBeforeBookmarks) {
+      items = homeItemsBeforeBookmarks;
+      homeItemsBeforeBookmarks = null;
+    }
     applyXFolderChrome();
     if (libraryOpen) renderLibrary(true);
     scheduleRender();
@@ -17440,7 +17496,11 @@
         added++;
       }
       const next = parsed.cursor || nextBookmarkCursor(res.body);
-      if (!next || next === cursor || (cursor && added === 0)) break;
+      mxdbg("bookmark page " + (page + 1) + " status " + res.httpStatus + " added " + added + " total " + posts.length + " cursor " + (next ? "yes" : "no"));
+      if (!next || next === cursor || (cursor && added === 0)) {
+        mxdbg("bookmark paging stopped", { page: page + 1, next: !!next, added: added });
+        break;
+      }
       cursor = next;
     }
     return posts;
@@ -17477,9 +17537,16 @@
       const stale = !bookmarkCaptureAt || Date.now() - bookmarkCaptureAt > 60 * 60 * 1000;
       if (libraryBookmarkRefresh || stale || !capturedBookmarkPosts.length) {
         const fetched = await fetchAllBookmarkPosts();
-        if (fetched.length) {
+        mxdbg("library bookmark fetch " + fetched.length + " stored " + capturedBookmarkPosts.length);
+        if (fetched.length && fetched.length >= capturedBookmarkPosts.length) {
           capturedBookmarkPosts.length = 0;
           capturedBookmarkIds.clear();
+          for (const post of fetched) {
+            if (!post || !post.id || capturedBookmarkIds.has(post.id)) continue;
+            capturedBookmarkIds.add(post.id);
+            capturedBookmarkPosts.push(post);
+          }
+        } else if (fetched.length) {
           for (const post of fetched) {
             if (!post || !post.id || capturedBookmarkIds.has(post.id)) continue;
             capturedBookmarkIds.add(post.id);
@@ -21615,33 +21682,67 @@
     }
     hideHarvestPill(msg);
     if (loadMoreStatus) loadMoreStatus.textContent = msg;
+    if (kind === "more" && gained === 0) mxdbg("loadMore concluded no more emptySteps " + empty + " steps " + steps);
+  }
+
+  function timelineVisibility() {
+    const column = document.querySelector('[data-testid="primaryColumn"]');
+    if (!column) return { found: false, visible: false, width: 0, height: 0, display: "", visibility: "" };
+    const style = getComputedStyle(column);
+    const rect = column.getBoundingClientRect();
+    return {
+      found: true,
+      visible: style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0,
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      display: style.display,
+      visibility: style.visibility,
+      scrollHeight: column.scrollHeight,
+      clientHeight: column.clientHeight
+    };
+  }
+
+  function keepTimelineRendered() {
+    const column = document.querySelector('[data-testid="primaryColumn"]');
+    if (!column) return;
+    const style = getComputedStyle(column);
+    if (style.display === "none" || style.visibility === "hidden" || column.getBoundingClientRect().height < 2) {
+      column.style.setProperty("display", "block", "important");
+      column.style.setProperty("visibility", "visible", "important");
+      column.style.setProperty("min-height", Math.max(window.innerHeight, 800) + "px", "important");
+      mxdbg("timeline was not rendered; restored size");
+    }
   }
 
   function scrollHomeTimelineToEnd() {
-    const targets = [];
+    keepTimelineRendered();
+    const beforeY = window.scrollY;
     const column = document.querySelector('[data-testid="primaryColumn"]');
-    let node = column;
-    while (node && node !== document.documentElement) {
-      targets.push(node);
-      node = node.parentElement;
-    }
     const se = document.scrollingElement || document.documentElement;
-    if (se) targets.push(se);
-    for (const target of targets) {
-      try {
-        if (target.scrollHeight > target.clientHeight + 1) target.scrollTop = target.scrollHeight;
-        target.dispatchEvent(new Event("scroll", { bubbles: true }));
-      } catch { /* ignore */ }
-    }
+    const target = se || document.documentElement;
+    mxdbg("loadMore scroll window", {
+      target: target === document.body ? "body" : "scrollingElement",
+      scrollHeight: target.scrollHeight,
+      clientHeight: target.clientHeight,
+      scrollYBefore: beforeY,
+      timeline: timelineVisibility()
+    });
     try {
       const height = Math.max(
         document.body ? document.body.scrollHeight : 0,
         document.documentElement ? document.documentElement.scrollHeight : 0
       );
       window.scrollTo(0, height);
+      if (se) se.scrollTop = se.scrollHeight;
       window.dispatchEvent(new Event("scroll"));
-    } catch { /* ignore */ }
-    return scrollUnderlying(STEP_PX);
+      const wheelTarget = column || window;
+      wheelTarget.dispatchEvent(new WheelEvent("wheel", { deltaY: 2800, bubbles: true, cancelable: true }));
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: 2800, bubbles: true, cancelable: true }));
+    } catch (err) {
+      mxdbg("loadMore scroll failed " + (err && err.message ? err.message : err));
+    }
+    mxdbg("loadMore scroll window after", { scrollYAfter: window.scrollY, moved: window.scrollY !== beforeY });
+    return window.scrollY !== beforeY;
   }
 
   async function requestHomeTimelineFromX() {
@@ -21649,17 +21750,23 @@
     homeTimelineLoading = (async () => {
       const beforeSeq = homeCaptureSeq;
       const beforeCount = items.size;
+      mxdbg("loadMore attempt method scroll-x-timeline items " + beforeCount);
       scrollHomeTimelineToEnd();
       const deadline = Date.now() + 5000;
+      let reason = "timeout";
       while (Date.now() < deadline) {
         drainGraphqlCaptures();
-        seedWatchFromCaptures();
-        if (homeCaptureSeq > beforeSeq || items.size > beforeCount) break;
+        if (!xFolderView) seedWatchFromCaptures();
+        if (homeCaptureSeq > beforeSeq) { reason = "captured-next-page"; break; }
+        if (items.size > beforeCount) { reason = "items-grew"; break; }
         await waitMs(200);
       }
       scan();
-      if (viewMode !== "read" && viewMode !== "mosaic") renderGrid();
-      return Math.max(0, items.size - beforeCount);
+      if (!xFolderView && viewMode !== "read" && viewMode !== "mosaic") renderGrid();
+      const added = Math.max(0, items.size - beforeCount);
+      if (!added) mxdbg("loadMore no more reason " + reason + " captures " + (homeCaptureSeq - beforeSeq));
+      else mxdbg("loadMore added " + added + " reason " + reason);
+      return added;
     })();
     try { return await homeTimelineLoading; }
     finally { homeTimelineLoading = null; }

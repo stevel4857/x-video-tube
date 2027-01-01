@@ -33,6 +33,11 @@ html.xvt-overlay-on body {
   background: #0f0f0f;
   overflow-x: hidden;
 }
+html.xvt-overlay-on [data-testid="primaryColumn"] {
+  display: block !important;
+  visibility: visible !important;
+  min-height: 100vh !important;
+}
 #xvt-overlay.xvt-visible { display: flex; }
 
 /* Note: body scrolling is deliberately NOT locked, so "Load More Videos" can still

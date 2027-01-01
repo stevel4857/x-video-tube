@@ -685,7 +685,11 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(css, /\.xvt-bookmarks-toggle \{[^}]*display:\s*inline-flex/);
   assert.match(content, /Loading bookmarks\.\.\./);
   assert.match(content, /function requestHomeTimelineFromX/);
-  assert.match(content, /MorphX timeline capture/);
+  assert.match(content, /\[MXDBG\]/);
+  assert.match(content, /loadMore no more reason/);
+  const main = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  assert.match(main, /console-message/);
+  assert.match(main, /\[MXDBG\]/);
   assert.doesNotMatch(content, /function loadMoreHomeTimeline/);
   assert.match(css, /xvt-normal-x-short/);
   assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*justify-content:\s*center/);
