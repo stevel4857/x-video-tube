@@ -22,6 +22,12 @@ test("the page observer is a MAIN-world document_start script and only watches X
   assert.match(content, /ingestGraphqlCapture/);
   assert.match(content, /drainGraphqlCaptures/);
   assert.match(content, /xvt-bookmarks-capture/);
+  assert.match(content, /xvt-timeline-capture/);
+  assert.match(observer, /xvt-timeline-capture/);
+  assert.match(observer, /15000/);
+  assert.match(observer, /user_result_by_screen_name/);
+  assert.match(observer, /profile_user_reposts_timeline/);
+  assert.match(content, /15000/);
   assert.match(content, /BroadcastChannel/);
   assert.match(observer, /BroadcastChannel/);
   assert.match(observer, /window\.parent/);

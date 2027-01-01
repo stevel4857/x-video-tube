@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline, timelineCapturePlan, readUserBitsFromResult };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline, timelineCapturePlan, sortReadPostsByTime, profileTimelineKinds, readUserBitsFromResult };"
   )();
 }
 
@@ -519,6 +519,8 @@ test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote
   const quotePost = api.readPostBitsFromTimeline(home, "2138738514720367092");
   assert.equal(quotePost.counts.replies, 5);
   assert.equal(quotePost.counts.reposts, 2);
+  const quotedCounts = api.readPostBitsFromTimeline(home, "2138728778339905867");
+  assert.equal(quotedCounts.counts.reposts, 13);
   assert.equal(quotePost.counts.likes, 104);
   assert.equal(quotePost.name, "Robin");
   assert.equal(quotePost.handle, "@xdNiBoR");
@@ -602,6 +604,44 @@ test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote
   assert.equal(detailBits.counts.likes, 1);
   assert.match(detailBits.quote.text, /Grok 5 is NOT nerfed/);
   assert.match(detailBits.avatar, /^https:\/\/pbs\.twimg\.com\/profile_images\//);
+});
+
+test("real profile repost timeline keeps original counts, text, avatars, and repost headers", () => {
+  const timeline = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "profile-timeline.json"), "utf8"));
+  const user = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "profile-user.json"), "utf8"));
+  assert.equal(api.profileTimelineKinds([timeline]).reposts, true);
+  const posts = api.sortReadPostsByTime(api.readPostsFromTimeline(timeline));
+  assert.equal(posts.length, 2);
+  const elon = posts.find((post) => post.id === "2138763675439968460");
+  assert.equal(elon.name, "Elon Musk");
+  assert.equal(elon.handle, "@elonmusk");
+  assert.match(elon.avatar, /NSS4RHyZ_normal\.jpg$/);
+  assert.match(elon.text, /Optimus will probably be able to play/);
+  assert.equal(elon.likes, 7617);
+  assert.equal(elon.reposts, 660);
+  assert.equal(elon.replies, 848);
+  assert.equal(elon.repostedBy.name, "Steve Knows");
+  assert.equal(elon.repostedBy.handle, "@stevenknowsweb");
+  assert.match(elon.repostedBy.avatar, /H5o6GL9D_normal\.jpg$/);
+  assert.equal(elon.quote, null);
+  const tim = posts.find((post) => post.id === "2138252300133032381");
+  assert.equal(tim.name, "Tim Sweeney");
+  assert.match(tim.text, /^Competition is a wonderful thing/);
+  assert.equal(tim.likes, 9295);
+  assert.equal(tim.reposts, 497);
+  assert.equal(tim.repostedBy.handle, "@stevenknowsweb");
+  assert.ok(tim.quote && tim.quote.text);
+  assert.notEqual(tim.quote.text, tim.text);
+  const originals = JSON.parse(JSON.stringify(timeline).replace("profile_user_reposts_timeline", "profile_user_originals_timeline"));
+  assert.equal(api.profileTimelineKinds([originals]).originals, true);
+  assert.equal(api.readPostsFromTimeline(originals).length, 2);
+  const bits = api.readUserBitsFromResult(user.data.user_result_by_screen_name.result);
+  assert.equal(bits.name, "Steve Knows");
+  assert.equal(bits.handle, "@stevenknowsweb");
+  assert.match(content, /https:\/\/x\.com\/home/);
+  assert.match(content, /UserRepostsTimeline|profile_user_reposts_timeline/);
+  assert.match(content, /popstate/);
+  assert.match(content, /clickProfileRepostsTab/);
 });
 
 test("Read article clicks open detail unless a child control or selection is involved", () => {

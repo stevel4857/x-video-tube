@@ -1,0 +1,16 @@
+{
+  "data": {
+    "user_result_by_screen_name": {
+      "result": {
+        "__typename": "User",
+        "avatar": {
+          "image_url": "https://pbs.twimg.com/profile_images/2135856257865289728/H5o6GL9D_normal.jpg"
+        },
+        "core": {
+          "name": "Steve Knows",
+          "screen_name": "stevenknowsweb"
+        }
+      }
+    }
+  }
+}

@@ -40,6 +40,7 @@
   let theaterFrom = null;      // URL of the feed the theater was opened from
   let lastPath = location.pathname + location.search;
   let harvesting = false;     // a background scroll loop is running
+  let mosaicHarvestTimedOut = false;
   let harvestRun = 0;         // bumped to cancel a running loop
   let harvestPill, harvestText, topicChips = [];
   let autoFillTimer = null;
@@ -4181,10 +4182,15 @@
     const counts = source.counts || {};
     const views = source.views || {};
     const replies = counts.reply_count != null ? counts.reply_count : legacy.reply_count;
-    const reposts = counts.retweet_count != null ? counts.retweet_count : legacy.retweet_count;
+    const retweets = counts.retweet_count != null ? counts.retweet_count : legacy.retweet_count;
+    const quotes = counts.quote_count != null ? counts.quote_count : legacy.quote_count;
+    const reposts = retweets == null ? null : Math.max(0, Number(retweets) || 0) + Math.max(0, Number(quotes) || 0);
     const likes = counts.favorite_count != null ? counts.favorite_count : legacy.favorite_count;
     const viewCount = views.count != null ? views.count : (counts.view_count != null ? counts.view_count : legacy.view_count);
-    if (replies == null || reposts == null || likes == null) return null;
+    if (likes == null && reposts == null && replies == null) return null;
+    if (replies == null) replies = 0;
+    if (reposts == null) reposts = 0;
+    if (likes == null) likes = 0;
     return {
       structured: true,
       matched: true,
@@ -4303,6 +4309,25 @@
     }
     const keys = Object.keys(node);
     for (const key of keys) rememberCapturedUsers(node[key], seen);
+  }
+
+  function rememberViewerName(body) {
+    const data = body && body.data;
+    if (!data || typeof data !== "object") return;
+    const viewer = data.viewer_v2 || data.viewer || null;
+    const user = viewer && viewer.user_results && (viewer.user_results.result || viewer.user_results);
+    const profile = data.user && (data.user.result || data.user);
+    const named = data.user_result_by_screen_name && (data.user_result_by_screen_name.result || data.user_result_by_screen_name);
+    const bits = readUserBitsFromResult(user) || readUserBitsFromResult(profile) || readUserBitsFromResult(named);
+    if (!bits || !bits.handle || !bits.name) return;
+    const key = bits.handle.replace(/^@+/, "").toLowerCase();
+    const prev = capturedUsersByScreenName.get(key) || {};
+    capturedUsersByScreenName.set(key, {
+      name: bits.name || prev.name || "",
+      handle: bits.handle || prev.handle || "",
+      avatar: bits.avatar || prev.avatar || ""
+    });
+    try { localStorage.setItem("xvt:displayName:" + key, bits.name); } catch { /* ignore */ }
   }
 
   function capturedUserByHandle(handle) {
@@ -4427,6 +4452,7 @@
     capturedTweetBodies.push(body);
     if (capturedTweetBodies.length > 40) capturedTweetBodies.shift();
     rememberCapturedUsers(body, new Set());
+    rememberViewerName(body);
     const op = String(operation || "");
     if (/bookmarks?timeline/i.test(op) || op === "BookmarkFolderTimeline" || captureBodyLooksLikeBookmarks(body)) {
       const parsed = typeof libraryBookmarksFromTimeline === "function" ? libraryBookmarksFromTimeline(body) : { posts: [], cursor: "" };
@@ -4530,12 +4556,14 @@
     const media = readMediaBitsFromTweet(displayed);
     const counts = readCountsFromTweetRecord(outer, id);
     const reposter = readRetweetedTweet(outer) ? fillCapturedAuthor(readTweetUserBits(outer) || {}, "") : null;
+    const createdMs = Number(outer.details && outer.details.created_at_ms);
     return snapshotReadPost({
       id: id,
       url: "https://x.com/" + (handleName || "i") + "/status/" + id,
       handle: author.handle || "",
       name: author.name || "",
       avatar: author.avatar || "",
+      datetime: Number.isFinite(createdMs) && createdMs > 0 ? new Date(createdMs).toISOString() : "",
       text: typeof tweetDisplayText === "function" ? tweetDisplayText(displayed) : "",
       photos: media.photos,
       hasVideo: media.hasVideo,
@@ -4580,6 +4608,26 @@
       }
     }
     return posts.reverse();
+  }
+
+  function sortReadPostsByTime(posts) {
+    return (Array.isArray(posts) ? posts.slice() : []).sort((a, b) => {
+      const left = Date.parse(String(a && a.datetime || "")) || 0;
+      const right = Date.parse(String(b && b.datetime || "")) || 0;
+      if (right !== left) return right - left;
+      return String(b && b.id || "").localeCompare(String(a && a.id || ""));
+    });
+  }
+
+  function profileTimelineKinds(bodies) {
+    const found = { originals: false, reposts: false };
+    for (const body of Array.isArray(bodies) ? bodies : []) {
+      const result = body && body.data && body.data.user_result_by_screen_name && body.data.user_result_by_screen_name.result;
+      if (!result || typeof result !== "object") continue;
+      if (result.profile_user_originals_timeline) found.originals = true;
+      if (result.profile_user_reposts_timeline) found.reposts = true;
+    }
+    return found;
   }
 
   function timelineCapturePlan(state) {
@@ -4877,6 +4925,12 @@
         sub: "Open Live Mosaic and use Pin to Mosaic on an image to save it here."
       };
     }
+    if (typeof mosaicHarvestTimedOut !== "undefined" && mosaicHarvestTimedOut) {
+      return {
+        title: "No images found",
+        sub: "This feed did not load photo posts. Try Trending again, or pick another feed."
+      };
+    }
     return {
       title: "Looking for images…",
       sub: "Photo posts from this feed will appear here as X loads them. Try “Load More Images”, or pick a feed above."
@@ -5117,7 +5171,7 @@
         .replace(/\s*filter:media\b/ig, " ")
         .replace(/\s+/g, " ")
         .trim();
-      if (nextMode === "mosaic") next = (next + " filter:images").trim();
+      if (nextMode === "mosaic") next = "filter:images";
       else if (nextMode === "watch") next = (next + " filter:native_video").trim();
       if (next.toLowerCase() === current.toLowerCase()) return "";
       return "https://x.com/search?q=" + encodeURIComponent(next) + "&f=live";
@@ -8184,8 +8238,10 @@
   ];
 
   function topicUrl(t) {
-    const q = (viewMode === "read" || viewMode === "mosaic") ? String(t.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : t.q;
-    return `https://x.com/search?q=${encodeURIComponent(q)}&src=typed_query`;
+    let q = String(t.q || "");
+    if (viewMode === "mosaic") q = q.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() + " filter:images";
+    else if (viewMode === "read") q = q.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
+    return `https://x.com/search?q=${encodeURIComponent(q.trim())}&src=typed_query`;
   }
 
   function normQuery(q) {
@@ -8196,7 +8252,9 @@
     const onSearch = location.pathname === "/search";
     const q = onSearch ? normQuery(new URLSearchParams(location.search).get("q")) : "";
     for (const { def, node } of topicChips) {
-      const topicQ = (viewMode === "read" || viewMode === "mosaic") ? String(def.q || "").replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() : def.q;
+      let topicQ = String(def.q || "");
+      if (viewMode === "mosaic") topicQ = topicQ.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim() + " filter:images";
+      else if (viewMode === "read") topicQ = topicQ.replace(/\s*filter:native_video\b/ig, " ").replace(/\s+/g, " ").trim();
       const active = onSearch && q === normQuery(topicQ);
       node.classList.toggle("xvt-chip-active", active);
       if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
@@ -9335,7 +9393,9 @@
   function currentReadPosts() {
     if (xFolderView) return mosaicReadPosts((xFolderVideos || []).map(videoToReadPost).filter(Boolean), readFocusPost);
     if (savedFilter) return mosaicReadPosts(videosForFilter(library, savedFilter).map(videoToReadPost).filter(Boolean), readFocusPost);
-    return mosaicReadPosts(visibleFeedItems(Array.from(readItems.values())), readFocusPost);
+    const posts = visibleFeedItems(Array.from(readItems.values()));
+    const ordered = channelReadHandle && typeof sortReadPostsByTime === "function" ? sortReadPostsByTime(posts) : posts;
+    return mosaicReadPosts(ordered, readFocusPost);
   }
 
   function fillReadText(container, post, parts) {
@@ -9925,10 +9985,14 @@
 
   function signedInDisplayName(handle) {
     const want = String(handle || "").replace(/^@+/, "").trim().toLowerCase();
-    const mine = String((typeof detectMyHandle === "function" && detectMyHandle()) || "").replace(/^@+/, "").trim().toLowerCase();
+    const mine = String((typeof detectMyHandle === "function" && detectMyHandle()) || (typeof storedMyHandle === "function" && storedMyHandle()) || "").replace(/^@+/, "").trim().toLowerCase();
     if (!want || !mine || want !== mine) return "";
     const known = capturedUserByHandle(mine);
     if (known && readAuthorNameOk(known.name, known.handle || mine)) return known.name;
+    try {
+      const cached = localStorage.getItem("xvt:displayName:" + mine);
+      if (readAuthorNameOk(cached, mine)) return cached;
+    } catch { /* ignore */ }
     const switcher = document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]');
     const text = switcher ? String(switcher.textContent || "").replace(/\s+/g, " ").trim() : "";
     const name = text.replace(/@([A-Za-z0-9_]{1,15}).*$/, "").trim();
@@ -9965,7 +10029,13 @@
     let failed = false;
     drainGraphqlCaptures();
     if (token !== readRepliesToken) return;
-    if (!capturedTweetDetail(id)) await waitForTweetDetail(id, token);
+    const knownReplies = readDetailPost && readDetailPost.countsKnown ? Number(readDetailPost.replies) : null;
+    if (knownReplies === 0) {
+      readRepliesLoading = false;
+      renderReadDetail(true);
+    } else if (!capturedTweetDetail(id)) {
+      await waitForTweetDetail(id, token);
+    }
     if (token !== readRepliesToken) return;
     if (readDetailPost) applyCapturedReadAuthor(readDetailPost);
     for (let i = capturedTweetBodies.length - 1; i >= 0; i--) {
@@ -11253,30 +11323,82 @@
     });
   }
 
+  function profileCaptureHandle() {
+    try { return String(localStorage.getItem("xvtTimelineCaptureHandle") || "").replace(/^@+/, "").trim(); } catch { return ""; }
+  }
+
+  function navigateProfileInApp(handle) {
+    const clean = String(handle || "").replace(/^@+/, "").trim();
+    if (!clean) return false;
+    const want = "/" + clean.toLowerCase();
+    const links = $$('a[href="' + "/" + clean + '"], a[data-testid="AppTabBar_Profile_Link"]');
+    const link = links.find((node) => String(node.getAttribute("href") || "").split("?")[0].toLowerCase() === want) || links[0];
+    if (link) {
+      try { link.click(); return true; } catch { /* fall through to the in-app history change */ }
+    }
+    try {
+      history.pushState({}, "", "/" + clean);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clickProfileRepostsTab() {
+    const nodes = $$('[role="tab"], a, button, [role="link"]');
+    for (const node of nodes) {
+      const label = String(node.textContent || node.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      if (!/^reposts$/i.test(label)) continue;
+      try { node.click(); return true; } catch { return false; }
+    }
+    return false;
+  }
+
+  async function runProfileCaptureWindow(deadline) {
+    const handle = profileCaptureHandle();
+    const until = Number(deadline) || (Date.now() + 15000);
+    while (Date.now() < until && !document.querySelector('a[data-testid="AppTabBar_Profile_Link"], [data-testid="primaryColumn"]')) {
+      await waitMs(200);
+    }
+    if (handle) navigateProfileInApp(handle);
+    let clickedReposts = false;
+    let lastNav = Date.now();
+    while (Date.now() < until) {
+      drainGraphqlCaptures();
+      const kinds = profileTimelineKinds(capturedTweetBodies);
+      const path = String(location.pathname || "").toLowerCase();
+      if (handle && !kinds.originals && path !== "/" + handle.toLowerCase() && Date.now() - lastNav > 1200) {
+        navigateProfileInApp(handle);
+        lastNav = Date.now();
+      }
+      if (kinds.originals && !clickedReposts) clickedReposts = clickProfileRepostsTab();
+      if (kinds.originals && kinds.reposts) return true;
+      if (graphqlRateLimitedUntil > Date.now()) return false;
+      await waitMs(300);
+    }
+    return false;
+  }
+
   async function captureChannelFromX(handle) {
     const clean = String(handle || "").replace(/^@+/, "").trim();
     if (!clean) return false;
     if (captureWindowBusy || graphqlRateLimitedUntil > Date.now()) return false;
     captureWindowBusy = true;
     let popup = null;
+    try { localStorage.setItem("xvtTimelineCaptureHandle", clean); } catch { /* ignore */ }
     try {
-      popup = window.open("https://x.com/" + clean, "xvt-timeline-capture", "popup=yes,width=520,height=760");
+      popup = window.open("https://x.com/home", "xvt-timeline-capture", "popup=yes,width=520,height=760");
     } catch { popup = null; }
+    const started = Date.now();
     try {
-      for (let i = 0; i < 4; i++) {
+      while (Date.now() - started < 15000) {
         drainGraphqlCaptures();
         if (typeof mergeCapturedReadPosts === "function") mergeCapturedReadPosts();
-        const plan = timelineCapturePlan({
-          pages: i,
-          maxPages: 4,
-          newIds: 1,
-          rateLimited: graphqlRateLimitedUntil > Date.now()
-        });
-        if (plan.action === "stop") break;
-        try {
-          if (popup && !popup.closed && i < 2) popup.scrollTo(0, popup.document.documentElement.scrollHeight);
-        } catch { /* the popup stays cross-document until the profile finishes loading */ }
-        await waitMs(500);
+        const kinds = profileTimelineKinds(capturedTweetBodies);
+        if (kinds.originals && kinds.reposts) break;
+        if (graphqlRateLimitedUntil > Date.now()) break;
+        await waitMs(400);
       }
     } finally {
       try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
@@ -16694,6 +16816,22 @@
     return capturedBookmarkPosts.length > 0;
   }
 
+  function refreshLibraryBookmarks() {
+    capturedBookmarkPosts.length = 0;
+    capturedBookmarkIds.clear();
+    capturedBookmarkCursor = "";
+    bookmarkCaptureDone = false;
+    try {
+      if (typeof chrome !== "undefined" && typeof chrome.storage.local.set === "function") {
+        chrome.storage.local.set({ [XVT_GRAPHQL_BOOKMARKS]: { posts: [], folders: null, cursor: "", at: 0 } });
+      }
+    } catch { /* ignore */ }
+    libraryBookmarks = [];
+    libraryBookmarksStatus = "loading";
+    if (libraryOpen) renderLibrary(true);
+    loadLibraryBookmarks();
+  }
+
   async function loadLibraryBookmarks() {
     if (libraryBookmarksLoad) {
       libraryBookmarksReload = true;
@@ -17223,6 +17361,11 @@
     });
     libraryHelpCard.addEventListener("click", (e) => e.stopPropagation());
     renderLibraryHelpCard();
+    const refreshBtn = el("button", {
+      class: "xvt-btn xvt-library-refresh", type: "button", text: "Refresh",
+      title: "Capture bookmarks from X again"
+    });
+    refreshBtn.addEventListener("click", () => refreshLibraryBookmarks());
     const exportBtn = el("button", {
       class: "xvt-btn xvt-library-export", type: "button", text: "Export JSON",
       title: "Download a Library backup"
@@ -17279,7 +17422,7 @@
       el("h2", { class: "xvt-library-title", text: "Library" }),
       el("span", { class: "xvt-library-count", text: "0 items" }),
       libraryHelpBtn,
-      el("div", { class: "xvt-library-head-actions" }, [exportBtn, importBtn, libraryImportInput])
+      el("div", { class: "xvt-library-head-actions" }, [refreshBtn, exportBtn, importBtn, libraryImportInput])
     ]);
     const tools = el("div", { class: "xvt-library-tools" }, [librarySearchField, filters, tagBar, libraryNote]);
     libraryRoot = el("div", {
@@ -20603,6 +20746,8 @@
 
   async function harvestMosaic(kind) {
     harvesting = true;
+    mosaicHarvestTimedOut = false;
+    const started = Date.now();
     const run = ++harvestRun;
     const limits = mosaicHarvestLimits(kind);
     const collected = () => mosaicItems.size;
@@ -20629,6 +20774,11 @@
     }
 
     while (!state.done) {
+      if (Date.now() - started > 12000) {
+        mosaicHarvestTimedOut = collected() === 0;
+        state.done = true;
+        break;
+      }
       if (run !== harvestRun || !gridShowing()) { cancelled = true; break; }
       const moved = scrollUnderlying(limits.stepPx);
       await sleep(mosaicHarvestWaitMs(state.empty, limits));
@@ -21422,6 +21572,13 @@
     // and the window name covers later redirects that drop the query.
     if (embeddedGraphqlFrame()) return;
     if (bookmarkCaptureWindow()) {
+      const deadline = Date.now() + 15000;
+      const finish = () => { try { window.close(); } catch { /* ignore */ } };
+      setTimeout(finish, 15000);
+      if (window.name === "xvt-timeline-capture") {
+        runProfileCaptureWindow(deadline).then(finish, finish);
+        return;
+      }
       let steps = 0;
       const tick = () => {
         drainGraphqlCaptures();
@@ -21431,6 +21588,12 @@
       };
       tick();
       const timer = setInterval(tick, 800);
+      const closeWhenReady = setInterval(() => {
+        drainGraphqlCaptures();
+        if (!capturedBookmarkPosts.length) return;
+        clearInterval(closeWhenReady);
+        finish();
+      }, 400);
       return;
     }
     if (openOnXPopupWindow() || nativePostQuery(location.search)) return;

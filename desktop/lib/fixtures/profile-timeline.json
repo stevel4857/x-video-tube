@@ -1,0 +1,658 @@
+{
+  "data": {
+    "user_result_by_screen_name": {
+      "result": {
+        "__typename": "User",
+        "profile_user_reposts_timeline": {
+          "timeline": {
+            "instructions": [
+              {
+                "__typename": "TimelineClearCache",
+                "type": "TimelineClearCache"
+              },
+              {
+                "type": "TimelineAddEntries",
+                "entries": [
+                  {
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "itemContent": {
+                        "__isTimelineTimelineItemContent": "TimelineTweet",
+                        "__typename": "TimelineTweet",
+                        "display_type": "Tweet",
+                        "tweet_results": {
+                          "id": "VHdlZXRSZXN1bHRzOjIxMzg3Njk1OTMxNzQ5ODMwODI=",
+                          "rest_id": "2138769593174983082",
+                          "result": {
+                            "__isTweetResult": "Tweet",
+                            "__typename": "Tweet",
+                            "core": {
+                              "user_results": {
+                                "id": "VXNlclJlc3VsdHM6Mjc4NTk0NjMy",
+                                "result": {
+                                  "__typename": "User",
+                                  "avatar": {
+                                    "image_url": "https://pbs.twimg.com/profile_images/2135856257865289728/H5o6GL9D_normal.jpg"
+                                  },
+                                  "core": {
+                                    "name": "Steve Knows",
+                                    "screen_name": "stevenknowsweb"
+                                  },
+                                  "follow_request_sent": false,
+                                  "id": "VXNlcjoyNzg1OTQ2MzI=",
+                                  "identity_profile_labels_highlighted_label": {},
+                                  "is_following": false,
+                                  "location": {
+                                    "location": "Denver, Colorado"
+                                  },
+                                  "parody_commentary_fan_label": "None",
+                                  "pinned_items": {
+                                    "tweet_ids_str": [
+                                      "2134762710034509841"
+                                    ]
+                                  },
+                                  "privacy": {
+                                    "protected": false
+                                  },
+                                  "profile_bio": {
+                                    "description": "Web Designer, tech enthusiast, AI and Tesla fanboy. Omarchy and Foundation"
+                                  },
+                                  "profile_image_shape": "Circle",
+                                  "relationship_counts": {
+                                    "followers": 523,
+                                    "following": 967
+                                  },
+                                  "relationship_perspectives": {
+                                    "blocking": false,
+                                    "followed_by": false,
+                                    "following": false,
+                                    "muting": false
+                                  },
+                                  "rest_id": "278594632",
+                                  "super_follow_eligible": false,
+                                  "super_followed_by": false,
+                                  "super_following": false,
+                                  "tweet_counts": {
+                                    "tweets": 15872
+                                  },
+                                  "verification": {
+                                    "is_blue_verified": true
+                                  }
+                                }
+                              }
+                            },
+                            "counts": {
+                              "bookmark_count": 0,
+                              "favorite_count": 0,
+                              "quote_count": 0,
+                              "reply_count": 0,
+                              "retweet_count": 463
+                            },
+                            "details": {
+                              "cashtag_entities": [],
+                              "created_at_ms": 1798757382000,
+                              "display_text_range": [
+                                0,
+                                106
+                              ],
+                              "full_text": "RT @elonmusk: @billlee @grok Optimus will probably be able to play at FIFA elite level within a year or so",
+                              "hashtag_entities": [],
+                              "smarttags": []
+                            },
+                            "id": "VHdlZXQ6MjEzODc2OTU5MzE3NDk4MzA4Mg==",
+                            "legacy": {
+                              "conversation_id_str": "2138769593174983082",
+                              "entities": {},
+                              "lang": "en",
+                              "retweeted_status_results": {
+                                "id": "VHdlZXRSZXN1bHRzOjIxMzg3NjM2NzU0Mzk5Njg0NjA=",
+                                "rest_id": "2138763675439968460",
+                                "result": {
+                                  "__typename": "Tweet",
+                                  "core": {
+                                    "user_results": {
+                                      "id": "VXNlclJlc3VsdHM6NDQxOTYzOTc=",
+                                      "result": {
+                                        "__typename": "User",
+                                        "avatar": {
+                                          "image_url": "https://pbs.twimg.com/profile_images/2122506092437504001/NSS4RHyZ_normal.jpg"
+                                        },
+                                        "core": {
+                                          "name": "Elon Musk",
+                                          "screen_name": "elonmusk"
+                                        },
+                                        "follow_request_sent": false,
+                                        "id": "VXNlcjo0NDE5NjM5Nw==",
+                                        "identity_profile_labels_highlighted_label": {
+                                          "label": {
+                                            "badge": {
+                                              "url": "https://pbs.twimg.com/profile_images/1955359038532653056/OSHY3ewP_bigger.jpg"
+                                            },
+                                            "description": "X",
+                                            "url": {
+                                              "url": "https://twitter.com/X"
+                                            },
+                                            "user_label_display_type": "Badge",
+                                            "user_label_type": "BusinessLabel"
+                                          }
+                                        },
+                                        "is_following": true,
+                                        "location": {
+                                          "location": ""
+                                        },
+                                        "parody_commentary_fan_label": "None",
+                                        "pinned_items": {
+                                          "tweet_ids_str": [
+                                            "2138741044728733747"
+                                          ]
+                                        },
+                                        "privacy": {
+                                          "protected": false
+                                        },
+                                        "professional": {
+                                          "id": "UHJvZmVzc2lvbmFsOjE2Nzk3Mjk0MzU0NDcyNzU1MjI=",
+                                          "rest_id": "1679729435447275522"
+                                        },
+                                        "profile_bio": {
+                                          "description": "https://t.co/ZdBx5WABYx"
+                                        },
+                                        "profile_image_shape": "Circle",
+                                        "relationship_counts": {
+                                          "followers": 239338245,
+                                          "following": 1441
+                                        },
+                                        "relationship_perspectives": {
+                                          "blocking": false,
+                                          "followed_by": false,
+                                          "following": true,
+                                          "muting": false
+                                        },
+                                        "rest_id": "44196397",
+                                        "super_follow_eligible": true,
+                                        "super_followed_by": false,
+                                        "super_following": false,
+                                        "tweet_counts": {
+                                          "tweets": 115328
+                                        },
+                                        "verification": {
+                                          "is_blue_verified": true
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "counts": {
+                                    "bookmark_count": 367,
+                                    "favorite_count": 7617,
+                                    "quote_count": 197,
+                                    "reply_count": 848,
+                                    "retweet_count": 463
+                                  },
+                                  "details": {
+                                    "cashtag_entities": [],
+                                    "created_at_ms": 1798755971000,
+                                    "display_text_range": [
+                                      15,
+                                      92
+                                    ],
+                                    "full_text": "@billlee @grok Optimus will probably be able to play at FIFA elite level within a year or so",
+                                    "hashtag_entities": [],
+                                    "smarttags": []
+                                  },
+                                  "id": "VHdlZXQ6MjEzODc2MzY3NTQzOTk2ODQ2MA==",
+                                  "legacy": {
+                                    "conversation_id_str": "2138703673874403748",
+                                    "entities": {},
+                                    "lang": "en"
+                                  },
+                                  "media_entities2": [],
+                                  "mention_entities": [
+                                    {
+                                      "id_str": "692023",
+                                      "indices": [
+                                        0,
+                                        8
+                                      ],
+                                      "screen_name": "billlee"
+                                    },
+                                    {
+                                      "id_str": "1720665183188922368",
+                                      "indices": [
+                                        9,
+                                        14
+                                      ],
+                                      "screen_name": "grok"
+                                    }
+                                  ],
+                                  "perspective": {
+                                    "favorited": true,
+                                    "retweeted": true
+                                  },
+                                  "reply_to_results": {
+                                    "__typename": "TweetResults",
+                                    "id": "VHdlZXRSZXN1bHRzOjIxMzg3MDM2NzM4NzQ0MDM3NDg=",
+                                    "rest_id": "2138703673874403748"
+                                  },
+                                  "reply_to_user_results": {
+                                    "id": "VXNlclJlc3VsdHM6NjkyMDIz",
+                                    "rest_id": "692023",
+                                    "result": {
+                                      "__typename": "User",
+                                      "core": {
+                                        "screen_name": "billlee"
+                                      },
+                                      "id": "VXNlcjo2OTIwMjM=",
+                                      "rest_id": "692023"
+                                    }
+                                  },
+                                  "rest_id": "2138763675439968460",
+                                  "super_follows_conversation_user_results": {
+                                    "id": "VXNlclJlc3VsdHM6NjkyMDIz",
+                                    "result": {
+                                      "__typename": "User",
+                                      "id": "VXNlcjo2OTIwMjM="
+                                    }
+                                  },
+                                  "url_entities": [],
+                                  "views": {
+                                    "count": "203228"
+                                  }
+                                }
+                              }
+                            },
+                            "media_entities2": [],
+                            "mention_entities": [
+                              {
+                                "id_str": "44196397",
+                                "indices": [
+                                  3,
+                                  12
+                                ],
+                                "screen_name": "elonmusk"
+                              },
+                              {
+                                "id_str": "692023",
+                                "indices": [
+                                  14,
+                                  22
+                                ],
+                                "screen_name": "billlee"
+                              },
+                              {
+                                "id_str": "1720665183188922368",
+                                "indices": [
+                                  23,
+                                  28
+                                ],
+                                "screen_name": "grok"
+                              }
+                            ],
+                            "perspective": {
+                              "favorited": false,
+                              "retweeted": false
+                            },
+                            "rest_id": "2138769593174983082",
+                            "url_entities": [],
+                            "views": {}
+                          }
+                        }
+                      }
+                    },
+                    "entry_id": "tweet-2138769593174983082",
+                    "sort_index": "2138788810287218688"
+                  },
+                  {
+                    "content": {
+                      "__typename": "TimelineTimelineItem",
+                      "itemContent": {
+                        "__isTimelineTimelineItemContent": "TimelineTweet",
+                        "__typename": "TimelineTweet",
+                        "display_type": "Tweet",
+                        "tweet_results": {
+                          "id": "VHdlZXRSZXN1bHRzOjIxMzg0NjU3MzQzMzA0MDExMTg=",
+                          "rest_id": "2138465734330401118",
+                          "result": {
+                            "__isTweetResult": "Tweet",
+                            "__typename": "Tweet",
+                            "core": {
+                              "user_results": {
+                                "id": "VXNlclJlc3VsdHM6Mjc4NTk0NjMy",
+                                "result": {
+                                  "__typename": "User",
+                                  "avatar": {
+                                    "image_url": "https://pbs.twimg.com/profile_images/2135856257865289728/H5o6GL9D_normal.jpg"
+                                  },
+                                  "core": {
+                                    "name": "Steve Knows",
+                                    "screen_name": "stevenknowsweb"
+                                  },
+                                  "follow_request_sent": false,
+                                  "id": "VXNlcjoyNzg1OTQ2MzI=",
+                                  "identity_profile_labels_highlighted_label": {},
+                                  "is_following": false,
+                                  "location": {
+                                    "location": "Denver, Colorado"
+                                  },
+                                  "parody_commentary_fan_label": "None",
+                                  "pinned_items": {
+                                    "tweet_ids_str": [
+                                      "2134762710034509841"
+                                    ]
+                                  },
+                                  "privacy": {
+                                    "protected": false
+                                  },
+                                  "profile_bio": {
+                                    "description": "Web Designer, tech enthusiast, AI and Tesla fanboy. Omarchy and Foundation"
+                                  },
+                                  "profile_image_shape": "Circle",
+                                  "relationship_counts": {
+                                    "followers": 523,
+                                    "following": 967
+                                  },
+                                  "relationship_perspectives": {
+                                    "blocking": false,
+                                    "followed_by": false,
+                                    "following": false,
+                                    "muting": false
+                                  },
+                                  "rest_id": "278594632",
+                                  "super_follow_eligible": false,
+                                  "super_followed_by": false,
+                                  "super_following": false,
+                                  "tweet_counts": {
+                                    "tweets": 15872
+                                  },
+                                  "verification": {
+                                    "is_blue_verified": true
+                                  }
+                                }
+                              }
+                            },
+                            "counts": {
+                              "bookmark_count": 0,
+                              "favorite_count": 0,
+                              "quote_count": 0,
+                              "reply_count": 0,
+                              "retweet_count": 468
+                            },
+                            "details": {
+                              "cashtag_entities": [],
+                              "created_at_ms": 1798684936000,
+                              "display_text_range": [
+                                0,
+                                140
+                              ],
+                              "full_text": "RT @TimSweeneyEpic: Competition is a wonderful thing.\n\nAnthropic makes a $100,000 deal, removes the model capabilities they were to deliver\u2026",
+                              "hashtag_entities": [],
+                              "smarttags": []
+                            },
+                            "id": "VHdlZXQ6MjEzODQ2NTczNDMzMDQwMTExOA==",
+                            "legacy": {
+                              "conversation_id_str": "2138465734330401118",
+                              "entities": {},
+                              "lang": "en",
+                              "quoted_status_permalink": {
+                                "expanded": "https://twitter.com/thsottiaux/status/2138183421675569180"
+                              },
+                              "retweeted_status_results": {
+                                "id": "VHdlZXRSZXN1bHRzOjIxMzgyNTIzMDAxMzMwMzIzODE=",
+                                "rest_id": "2138252300133032381",
+                                "result": {
+                                  "__typename": "Tweet",
+                                  "core": {
+                                    "user_results": {
+                                      "id": "VXNlclJlc3VsdHM6MTY4NjMyMzI4OA==",
+                                      "result": {
+                                        "__typename": "User",
+                                        "avatar": {
+                                          "image_url": "https://pbs.twimg.com/profile_images/795819168629198849/SBY3ARvZ_normal.jpg"
+                                        },
+                                        "core": {
+                                          "name": "Tim Sweeney",
+                                          "screen_name": "TimSweeneyEpic"
+                                        },
+                                        "follow_request_sent": false,
+                                        "id": "VXNlcjoxNjg2MzIzMjg4",
+                                        "identity_profile_labels_highlighted_label": {},
+                                        "is_following": true,
+                                        "location": {
+                                          "location": ""
+                                        },
+                                        "parody_commentary_fan_label": "None",
+                                        "pinned_items": {},
+                                        "privacy": {
+                                          "protected": false
+                                        },
+                                        "profile_bio": {
+                                          "description": "Epic Games founder and CEO."
+                                        },
+                                        "profile_image_shape": "Circle",
+                                        "relationship_counts": {
+                                          "followers": 388054,
+                                          "following": 1285
+                                        },
+                                        "relationship_perspectives": {
+                                          "blocking": false,
+                                          "followed_by": false,
+                                          "following": true,
+                                          "muting": false
+                                        },
+                                        "rest_id": "1686323288",
+                                        "super_follow_eligible": false,
+                                        "super_followed_by": false,
+                                        "super_following": false,
+                                        "tweet_counts": {
+                                          "tweets": 25025
+                                        },
+                                        "verification": {
+                                          "is_blue_verified": true
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "counts": {
+                                    "bookmark_count": 468,
+                                    "favorite_count": 9295,
+                                    "quote_count": 29,
+                                    "reply_count": 217,
+                                    "retweet_count": 468
+                                  },
+                                  "details": {
+                                    "cashtag_entities": [],
+                                    "created_at_ms": 1798634049000,
+                                    "display_text_range": [
+                                      0,
+                                      270
+                                    ],
+                                    "full_text": "Competition is a wonderful thing.\n\nAnthropic makes a $100,000 deal, removes the model capabilities they were to deliver, and keeps the money. OpenAI jumps in with a better deal.\n\nWe MUST NOT let Anthropic payoff Congress to cartelify AI competition and kill open models!",
+                                    "hashtag_entities": [],
+                                    "smarttags": []
+                                  },
+                                  "id": "VHdlZXQ6MjEzODI1MjMwMDEzMzAzMjM4MQ==",
+                                  "legacy": {
+                                    "conversation_id_str": "2138252300133032381",
+                                    "entities": {},
+                                    "lang": "en",
+                                    "quoted_status_permalink": {
+                                      "expanded": "https://twitter.com/thsottiaux/status/2138183421675569180"
+                                    }
+                                  },
+                                  "media_entities2": [],
+                                  "mention_entities": [],
+                                  "perspective": {
+                                    "favorited": true,
+                                    "retweeted": true
+                                  },
+                                  "quoted_tweet_results": {
+                                    "__typename": "TweetResults",
+                                    "id": "VHdlZXRSZXN1bHRzOjIxMzgxODM0MjE2NzU1NjkxODA=",
+                                    "rest_id": "2138183421675569180",
+                                    "result": {
+                                      "__isTweetResult": "Tweet",
+                                      "__typename": "Tweet",
+                                      "core": {
+                                        "user_results": {
+                                          "id": "VXNlclJlc3VsdHM6MTk1MzMzNzAzOTUxMDAwMzcxMg==",
+                                          "result": {
+                                            "__typename": "User",
+                                            "avatar": {
+                                              "image_url": "https://pbs.twimg.com/profile_images/2093807917833281537/2yBgpwVV_normal.jpg"
+                                            },
+                                            "core": {
+                                              "name": "Tibo",
+                                              "screen_name": "thsottiaux"
+                                            },
+                                            "id": "VXNlcjoxOTUzMzM3MDM5NTEwMDAzNzEy",
+                                            "identity_profile_labels_highlighted_label": {},
+                                            "location": {
+                                              "location": ""
+                                            },
+                                            "parody_commentary_fan_label": "None",
+                                            "privacy": {
+                                              "protected": false
+                                            },
+                                            "profile_bio": {
+                                              "description": "Codex & ChatGPT @OpenAI"
+                                            },
+                                            "profile_image_shape": "Circle",
+                                            "relationship_counts": {
+                                              "followers": 1415126,
+                                              "following": 82
+                                            },
+                                            "relationship_perspectives": {
+                                              "followed_by": false,
+                                              "following": false
+                                            },
+                                            "rest_id": "1953337039510003712",
+                                            "super_follow_eligible": false,
+                                            "super_followed_by": false,
+                                            "super_following": false,
+                                            "tweet_counts": {
+                                              "tweets": 3888
+                                            },
+                                            "verification": {
+                                              "is_blue_verified": true
+                                            }
+                                          }
+                                        }
+                                      },
+                                      "counts": {
+                                        "favorite_count": 20511,
+                                        "quote_count": 176,
+                                        "reply_count": 452,
+                                        "retweet_count": 298
+                                      },
+                                      "details": {
+                                        "cashtag_entities": [],
+                                        "created_at_ms": 1798617627000,
+                                        "display_text_range": [
+                                          14,
+                                          54
+                                        ],
+                                        "full_text": "@VictorTaelin Hey Taelin. Let\u2019s get you set up. See DM",
+                                        "hashtag_entities": [],
+                                        "smarttags": []
+                                      },
+                                      "id": "VHdlZXQ6MjEzODE4MzQyMTY3NTU2OTE4MA==",
+                                      "legacy": {
+                                        "entities": {},
+                                        "lang": "en"
+                                      },
+                                      "media_entities2": [],
+                                      "mention_entities": [
+                                        {
+                                          "id_str": "272239060",
+                                          "indices": [
+                                            0,
+                                            13
+                                          ],
+                                          "screen_name": "VictorTaelin"
+                                        }
+                                      ],
+                                      "reply_to_results": {
+                                        "__typename": "TweetResults",
+                                        "id": "VHdlZXRSZXN1bHRzOjIxMzgwNjk0MjY1Nzg4MDUxNzU=",
+                                        "rest_id": "2138069426578805175",
+                                        "result": {
+                                          "__typename": "Tweet",
+                                          "core": {
+                                            "user_results": {
+                                              "id": "VXNlclJlc3VsdHM6MjcyMjM5MDYw",
+                                              "result": {
+                                                "__typename": "User",
+                                                "id": "VXNlcjoyNzIyMzkwNjA=",
+                                                "rest_id": "272239060"
+                                              }
+                                            }
+                                          },
+                                          "details": {
+                                            "display_text_range": [
+                                              0,
+                                              272
+                                            ]
+                                          },
+                                          "id": "VHdlZXQ6MjEzODA2OTQyNjU3ODgwNTE3NQ==",
+                                          "mention_entities": []
+                                        }
+                                      },
+                                      "reply_to_user_results": {
+                                        "id": "VXNlclJlc3VsdHM6MjcyMjM5MDYw",
+                                        "rest_id": "272239060",
+                                        "result": {
+                                          "__typename": "User",
+                                          "core": {
+                                            "screen_name": "VictorTaelin"
+                                          },
+                                          "id": "VXNlcjoyNzIyMzkwNjA=",
+                                          "rest_id": "272239060"
+                                        }
+                                      },
+                                      "rest_id": "2138183421675569180",
+                                      "url_entities": [],
+                                      "views": {
+                                        "count": "2135154"
+                                      }
+                                    }
+                                  },
+                                  "rest_id": "2138252300133032381",
+                                  "url_entities": [],
+                                  "views": {
+                                    "count": "261127"
+                                  }
+                                }
+                              }
+                            },
+                            "media_entities2": [],
+                            "mention_entities": [
+                              {
+                                "id_str": "1686323288",
+                                "indices": [
+                                  3,
+                                  18
+                                ],
+                                "screen_name": "TimSweeneyEpic"
+                              }
+                            ],
+                            "perspective": {
+                              "favorited": false,
+                              "retweeted": false
+                            },
+                            "rest_id": "2138465734330401118",
+                            "url_entities": [],
+                            "views": {}
+                          }
+                        }
+                      }
+                    },
+                    "entry_id": "tweet-2138465734330401118",
+                    "sort_index": "2138788810287218684"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

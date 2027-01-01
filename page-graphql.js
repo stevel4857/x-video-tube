@@ -7,6 +7,22 @@
 
   window.__xvtGraphqlQueue = window.__xvtGraphqlQueue || [];
 
+  function capturePopup() {
+    try { return window.name === "xvt-bookmarks-capture" || window.name === "xvt-timeline-capture"; } catch (e) { return false; }
+  }
+
+  function closeCapturePopup(operation) {
+    if (!capturePopup()) return;
+    var op = String(operation || "");
+    if (window.name === "xvt-timeline-capture") return;
+    if (!/BookmarkTimeline|Bookmarks/i.test(op)) return;
+    setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 300);
+  }
+
+  if (capturePopup()) {
+    setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 15000);
+  }
+
   function graphqlUrl(url) {
     return /\/(?:i\/api\/)?graphql\//.test(String(url || ""));
   }
@@ -41,6 +57,7 @@
     if (node.tweet_results || node.tweetResult || node.tweetResults) return true;
     if (Array.isArray(node.instructions) && node.instructions.length) return true;
     if (node.bookmark_timeline_v2 || node.bookmark_timeline) return true;
+    if (node.user_result_by_screen_name || node.profile_user_originals_timeline || node.profile_user_reposts_timeline) return true;
     var keys = Object.keys(node);
     for (var k = 0; k < keys.length; k++) {
       if (bodyLooksUseful(node[keys[k]], depth + 1, seen)) return true;
@@ -57,6 +74,7 @@
     if (!operation || body == null) return;
     var message = { source: "xvt-graphql", operation: operation, body: body, status: status || 200 };
     window.__xvtGraphqlQueue.push(message);
+    closeCapturePopup(operation);
     try { console.info("MorphX captured " + operation); } catch (e) { /* ignore */ }
     try { window.postMessage(message, "*"); } catch (e) { /* ignore */ }
     postTo(window.parent, message);
