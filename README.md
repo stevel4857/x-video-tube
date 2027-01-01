@@ -2,7 +2,12 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.18**
+Current version: **1.8.19**
+
+New in 1.8.19:
+
+- Desktop Watch loads the GraphQL observer at document start, so Home timeline videos reach the grid. A live card stays a normal thumbnail, and Watch shows a clear empty message if no videos arrive.
+- Watch Stage shows play/pause, mute/unmute, volume, a scrub bar, and fullscreen. The first click or key restores sound when the video started muted.
 
 New in 1.8.18:
 

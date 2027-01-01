@@ -44,6 +44,7 @@ const PAGE_BLOCKER_SOURCE = `(() => {
 
 let desktopCover = false;
 let appCoverSource = "";
+let pageGraphqlSource = "";
 let appVersion = "";
 try {
   const href = typeof location !== "undefined" && location ? location.href : "";
@@ -52,6 +53,7 @@ try {
     if (payload && typeof payload === "object") {
       desktopCover = payload.cover === true;
       appCoverSource = typeof payload.source === "string" ? payload.source : "";
+      pageGraphqlSource = typeof payload.observer === "string" ? payload.observer : "";
       appVersion = typeof payload.version === "string" ? payload.version : "";
     }
   }
@@ -69,6 +71,9 @@ try {
         code: "window.__xvtDesktopCover=" + (desktopCover ? "true" : "false") + ";\n" + appCoverSource
       });
     }
+    // MAIN world, before X's scripts. Electron's unpacked extension can miss
+    // this file, and the fallback content script cannot see page fetch itself.
+    if (pageGraphqlSource) scripts.push({ code: pageGraphqlSource });
     webFrame.executeJavaScriptInIsolatedWorld(0, scripts);
   }
 } catch (err) {

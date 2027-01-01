@@ -5,6 +5,7 @@ const { manifestsToTry, shellManifest } = require("./extension");
 
 const RUNTIME_FILES = [
   "app-cover.js",
+  "page-graphql.js",
   "background.js",
   "content.js",
   "content.css",
@@ -61,4 +62,4 @@ async function loadXvtExtension(ses, extensionRoot) {
   throw lastError || new Error("Could not load the X Video Tube extension");
 }
 
-module.exports = { loadXvtExtension, loadUnpacked };
+module.exports = { loadXvtExtension, loadUnpacked, materialize, RUNTIME_FILES };

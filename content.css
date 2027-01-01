@@ -389,7 +389,7 @@ html.xvt-overlay-on body {
 
 .xvt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 28px 16px;
 }
 
@@ -426,6 +426,12 @@ html.xvt-overlay-on body {
 }
 .xvt-card:hover .xvt-thumb { border-radius: 0; transition: border-radius 0.15s; }
 .xvt-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xvt-thumb-live-fallback {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #f1f1f1; font-size: 15px; font-weight: 600; background: #1a1a1a;
+}
+.xvt-thumb-live-fallback[hidden] { display: none !important; }
+.xvt-card-live .xvt-thumb { max-height: 280px; }
 .xvt-thumb-play {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   opacity: 0; transition: opacity 0.15s; background: rgba(0, 0, 0, 0.25);
@@ -644,7 +650,7 @@ html.xvt-theater article[data-testid="tweet"]:not([data-xvt-theater-target]),
 html.xvt-theater article:not([data-xvt-theater-target]) { opacity: 0.25; }
 
 @media (max-width: 900px) {
-  .xvt-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  .xvt-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 @media (max-width: 599px) {
   .xvt-channel-lead-card { flex-wrap: wrap; }
@@ -913,6 +919,7 @@ html.xvt-theater-active [data-testid="sidebarColumn"] { display: none !important
   position: fixed; inset: 0;
   background: #0f0f0f;
   z-index: 2147483002;
+  pointer-events: none;
 }
 #xvt-watch-backdrop.xvt-visible { display: block; }
 
@@ -1067,6 +1074,38 @@ html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-ful
 }
 .xvt-theater-title-text { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+#xvt-watch-controls {
+  position: fixed;
+  left: 0; right: 0;
+  bottom: var(--xvt-stage-bottom);
+  z-index: 2147483010;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 16px;
+  background: rgba(15, 15, 15, 0.92);
+  color: #f1f1f1;
+  pointer-events: auto;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+#xvt-watch-controls[hidden] { display: none !important; }
+#xvt-watch-controls .xvt-watch-ctrl {
+  appearance: none; border: 0; cursor: pointer;
+  background: #272727; color: #f1f1f1;
+  font: 600 13px "Segoe UI", Roboto, Arial, sans-serif;
+  padding: 8px 12px; border-radius: 16px;
+  flex: 0 0 auto;
+}
+#xvt-watch-controls .xvt-watch-volume { width: 88px; flex: 0 0 auto; }
+#xvt-watch-controls .xvt-watch-scrub { flex: 1 1 80px; min-width: 64px; }
+#xvt-watch-controls .xvt-watch-time { flex: 0 0 auto; font-size: 12px; color: #ddd; min-width: 0; white-space: nowrap; }
+@media (max-width: 480px) {
+  #xvt-watch-controls { padding: 6px 8px; gap: 6px; }
+  #xvt-watch-controls .xvt-watch-volume { display: none; }
+  #xvt-watch-controls .xvt-watch-ctrl { padding: 6px 8px; font-size: 12px; }
+  #xvt-watch-controls .xvt-watch-time { font-size: 11px; }
+  #xvt-watch-controls .xvt-watch-scrub { min-width: 48px; }
+}
+
 #xvt-sound-pill {
   position: fixed; left: 50%; top: calc(var(--xvt-stage-top) + 28px); transform: translateX(-50%);
   z-index: 2147483011;
@@ -1131,11 +1170,11 @@ html.xvt-theater-active [data-xvt-stage-player="1"] {
 }
 
 /* Inner wrappers between the player and the <video> (aspect-ratio boxes) fill the stage.
-   Controls are siblings/overlays and are left alone apart from staying on top. */
-html.xvt-theater [data-xvt-stage-player="1"] > div,
-html.xvt-theater [data-xvt-stage-inner="1"],
-html.xvt-theater-active [data-xvt-stage-player="1"] > div,
-html.xvt-theater-active [data-xvt-stage-inner="1"] {
+   Control bars stay their own size so play, mute, volume, and seek stay visible. */
+html.xvt-theater [data-xvt-stage-player="1"] > div:not(:has(button)):not(:has([role="button"])):not(:has([role="slider"])),
+html.xvt-theater [data-xvt-stage-inner="1"]:not(:has(button)):not(:has([role="button"])):not(:has([role="slider"])),
+html.xvt-theater-active [data-xvt-stage-player="1"] > div:not(:has(button)):not(:has([role="button"])):not(:has([role="slider"])),
+html.xvt-theater-active [data-xvt-stage-inner="1"]:not(:has(button)):not(:has([role="button"])):not(:has([role="slider"])) {
   width: 100% !important;
   height: 100% !important;
   max-width: none !important;
@@ -1145,6 +1184,15 @@ html.xvt-theater-active [data-xvt-stage-inner="1"] {
   margin: 0 !important;
   aspect-ratio: auto !important;
   inset: 0 !important;
+}
+html.xvt-theater [data-xvt-stage-player="1"] button,
+html.xvt-theater [data-xvt-stage-player="1"] [role="button"],
+html.xvt-theater [data-xvt-stage-player="1"] [role="slider"],
+html.xvt-theater-active [data-xvt-stage-player="1"] button,
+html.xvt-theater-active [data-xvt-stage-player="1"] [role="button"],
+html.xvt-theater-active [data-xvt-stage-player="1"] [role="slider"] {
+  z-index: 6 !important;
+  pointer-events: auto !important;
 }
 html.xvt-theater [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen,
 html.xvt-theater-active [data-xvt-stage-player="1"] > #xvt-watch-meta.xvt-in-fullscreen {
@@ -1164,6 +1212,7 @@ html.xvt-theater-active [data-xvt-stage-player="1"] video {
   max-height: calc(100vh - var(--xvt-stage-top) - var(--xvt-stage-bottom)) !important;
   object-fit: contain !important;
   background: #000 !important;
+  z-index: 1 !important;
 }
 
 /* Fullscreen stays on the player that holds the <video> and X's controls.

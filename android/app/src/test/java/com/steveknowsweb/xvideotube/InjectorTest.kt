@@ -52,6 +52,11 @@ class InjectorTest {
         val shimAfter = covered.indexOf(shim, coverAt)
         assertTrue(coverAt > coveredGuard)
         assertTrue(shimAfter > coverAt)
+        val observed = Injector.documentStart(shim, "window.__xvtAppCoverInstalled = true;", "window.__xvtGraphqlObserverInstalled = true;")
+        val observerAt = observed.indexOf("window.__xvtGraphqlObserverInstalled = true;")
+        val guardAtObserved = observed.indexOf("/i/flow/")
+        assertTrue(observerAt >= 0)
+        assertTrue(observerAt < guardAtObserved)
     }
 
     @Test

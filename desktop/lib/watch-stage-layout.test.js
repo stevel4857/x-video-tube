@@ -101,6 +101,14 @@ function fixtureHtml() {
     <button class="xvt-menu-btn" type="button" aria-label="Menu">☰</button>
   </div>
   <div data-xvt-stage-player="1"></div>
+  <div id="xvt-watch-controls">
+    <button class="xvt-watch-ctrl" type="button" aria-label="Pause">Pause</button>
+    <button class="xvt-watch-ctrl" type="button" aria-label="Mute">Mute</button>
+    <input class="xvt-watch-volume" type="range" min="0" max="1" value="1" aria-label="Volume">
+    <input class="xvt-watch-scrub" type="range" min="0" max="10" value="0" aria-label="Seek">
+    <span class="xvt-watch-time">0:00 / 0:00</span>
+    <button class="xvt-watch-ctrl" type="button" aria-label="Fullscreen">Fullscreen</button>
+  </div>
   <div id="xvt-watch-meta" class="xvt-visible">
     <img class="xvt-watch-avatar" alt="">
     <div class="xvt-watch-author"><div class="xvt-watch-name">NASA</div><div class="xvt-watch-handle">@NASA</div></div>
@@ -141,11 +149,19 @@ function fixtureHtml() {
       const menu = bar.querySelector(".xvt-menu-btn");
       const autoplay = bar.querySelector(".xvt-autoplay-btn");
       const fullscreen = bar.querySelector(".xvt-full-btn");
+      const stageBar = document.getElementById("xvt-watch-controls");
+      const stageControls = stageBar ? [...stageBar.querySelectorAll("button, input, .xvt-watch-time")].filter((el) => {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return style.display !== "none" && rect.width > 0 && rect.height > 0;
+      }) : [];
       return {
         vw, vh,
         barHeight: bar.getBoundingClientRect().height,
         metaHeight: meta.getBoundingClientRect().height,
         clippedControls: controls.filter((el) => clipped(el, false)).map((el) => el.className || el.ariaLabel),
+        clippedStageControls: stageControls.filter((el) => clipped(el, false)).map((el) => el.getAttribute("aria-label") || el.className),
+        stageControlCount: stageControls.length,
         clippedActions: actions.filter((el) => clipped(el, true)).map((el) => el.textContent.trim()),
         heartMenuOverlap: overlaps(heart, menu),
         autoplayText: (autoplay.innerText || "").replace(/\\s+/g, " ").trim(),
@@ -254,6 +270,8 @@ test("Watch Stage controls stay on screen at 390, 768, 1024, and 1280", async (t
     assert.equal(layout.vw, viewport.width, viewport.name + " width");
     assert.equal(layout.controlCount >= 8, true, viewport.name + " missing toolbar controls");
     assert.deepEqual(layout.clippedControls, [], viewport.name + " toolbar clipped: " + layout.clippedControls.join(", "));
+    assert.equal(layout.stageControlCount >= 5, true, viewport.name + " missing stage controls");
+    assert.deepEqual(layout.clippedStageControls, [], viewport.name + " stage controls clipped: " + layout.clippedStageControls.join(", "));
     assert.deepEqual(layout.clippedActions, [], viewport.name + " actions clipped: " + layout.clippedActions.join(", "));
     assert.equal(layout.heartMenuOverlap, false, viewport.name + " heart overlaps menu");
     assert.equal(layout.actionCount, 4);
@@ -267,5 +285,10 @@ test("Watch Stage controls stay on screen at 390, 768, 1024, and 1280", async (t
       assert.ok(layout.metaHeight >= 120, viewport.name + " meta should wrap actions");
     }
     if (viewport.width === 768) assert.match(layout.fullscreenText || "", /Fullscreen/);
+  }
+  const shortPhone = await withChrome(async ({ htmlPath, page }) => measureViewport(page, htmlPath, 390, 671));
+  if (shortPhone) {
+    assert.deepEqual(shortPhone.clippedStageControls, [], "390x671 stage controls clipped: " + shortPhone.clippedStageControls.join(", "));
+    assert.equal(shortPhone.stageControlCount >= 5, true, "390x671 missing stage controls");
   }
 });

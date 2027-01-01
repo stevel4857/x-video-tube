@@ -103,6 +103,11 @@ async function injectFallback(webContents, extensionRoot) {
   // every later attempt. Only continue when the shim installed the APIs.
   const ready = await webContents.executeJavaScript(FALLBACK_SHIM);
   if (!ready) throw new Error("desktop storage bridge is not available");
+  const observerPath = path.join(extensionRoot, "page-graphql.js");
+  if (fs.existsSync(observerPath)) {
+    const installed = await webContents.executeJavaScript("!!window.__xvtGraphqlObserverInstalled");
+    if (!installed) await webContents.executeJavaScript(fs.readFileSync(observerPath, "utf8"));
+  }
   await webContents.insertCSS(css);
   await webContents.executeJavaScript(js);
 }
