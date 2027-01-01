@@ -556,6 +556,12 @@ test("bookmarks debug records why a tweet was dropped and why paging stopped", (
   assert.match(content, /function saveBookmarksDebugFile/);
   assert.match(content, /x-video-tube-bookmarks-debug\.json/);
   assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
+  const request = content.slice(content.indexOf("function bookmarkRequest"), content.indexOf("function setFolderLoadNote"));
+  assert.match(request, /gql\(op, variables, "GET"\)/);
+  assert.match(request, /variables\.cursor = cursor/);
+  assert.match(content, /function fetchAllBookmarkPosts/);
+  assert.match(content, /function loadMoreHomeTimeline/);
+  assert.match(content, /Loading more\.\.\./);
 });
 
 function datedTweet(id, handle, created) {
@@ -1114,7 +1120,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.8.19");
+  assert.equal(manifest.version, "1.8.20");
   assert.equal(manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);

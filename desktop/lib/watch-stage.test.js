@@ -486,6 +486,8 @@ test("escape leaves fullscreen without leaving Watch Stage, and playback resumes
   assert.match(content, /exitFullscreen\s*\|\|\s*document\.webkitExitFullscreen/);
   assert.match(content, /id: "xvt-exit-fullscreen"/);
   assert.match(content, /text: "Exit fullscreen"/);
+  assert.match(fnBody(content, "syncWatchChromeFullscreen"), /watchFullCtrl/);
+  assert.match(fnBody(content, "syncWatchChromeFullscreen"), /Exit fullscreen/);
   assert.match(fnBody(content, "leaveWatchFullscreen"), /exitStageFullscreen/);
   assert.match(fnBody(content, "exitStageFullscreen"), /XvtAndroid/);
   assert.match(fnBody(content, "revealFullscreenChrome"), /xvt-fullscreen-chrome/);

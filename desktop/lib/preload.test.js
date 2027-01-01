@@ -160,7 +160,7 @@ test("the preload installs the GraphQL observer in world 0", () => {
     },
     ipcRenderer: {
       sendSync() {
-        return { cover: false, source: "", observer: "window.__xvtGraphqlObserverInstalled = true;", version: "1.8.19" };
+        return { cover: false, source: "", observer: "window.__xvtGraphqlObserverInstalled = true;", version: "1.8.20" };
       },
       invoke() { return Promise.resolve(null); },
       on() {}
