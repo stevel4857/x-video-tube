@@ -52,6 +52,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var miniBar: View
     private lateinit var statusScrim: View
     private lateinit var fullscreen: FrameLayout
+    private lateinit var exitFullscreen: View
+    private val hideFullscreenChrome = Runnable {
+        if (customView != null && ::exitFullscreen.isInitialized) exitFullscreen.visibility = View.GONE
+    }
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private val popups = ArrayDeque<Popup>()
@@ -93,6 +97,9 @@ class MainActivity : ComponentActivity() {
         miniBar = findViewById(R.id.mini_bar)
         statusScrim = findViewById(R.id.status_scrim)
         fullscreen = findViewById(R.id.fullscreen)
+        exitFullscreen = findViewById(R.id.exit_fullscreen)
+        exitFullscreen.setOnClickListener { hideFullscreen() }
+        fullscreen.setOnClickListener { revealFullscreenChrome() }
         webView = findViewById(R.id.webview)
         applyInsets()
         wireMain(webView)
@@ -211,7 +218,14 @@ class MainActivity : ComponentActivity() {
     private fun wireMain(target: WebView) {
         configure(target)
         target.addJavascriptInterface(
-            XvtJsBridge(store, this, { openPostComposer(it) }, { openFullLinkWindow(it) }),
+            XvtJsBridge(
+                store,
+                this,
+                { openPostComposer(it) },
+                { openFullLinkWindow(it) },
+                { hideFullscreen() },
+                { customView != null }
+            ),
             "XvtAndroid"
         )
         installDocumentStart(target)
@@ -368,9 +382,14 @@ class MainActivity : ComponentActivity() {
         }
         customView = view
         customCallback = callback
-        fullscreen.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        fullscreen.addView(view, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        view.setOnTouchListener { _, _ ->
+            revealFullscreenChrome()
+            false
+        }
         fullscreen.visibility = View.VISIBLE
         fullscreen.bringToFront()
+        revealFullscreenChrome()
         miniBar.visibility = View.GONE
         val controller = WindowCompat.getInsetsController(window, fullscreen)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -384,11 +403,21 @@ class MainActivity : ComponentActivity() {
         val callback = customCallback
         customCallback = null
         fullscreen.removeView(view)
+        fullscreen.removeCallbacks(hideFullscreenChrome)
+        if (::exitFullscreen.isInitialized) exitFullscreen.visibility = View.GONE
         fullscreen.visibility = View.GONE
         if (shellReady) miniBar.visibility = View.VISIBLE
         WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         callback?.onCustomViewHidden()
+    }
+
+    private fun revealFullscreenChrome() {
+        if (customView == null || !::exitFullscreen.isInitialized) return
+        exitFullscreen.visibility = View.VISIBLE
+        exitFullscreen.bringToFront()
+        fullscreen.removeCallbacks(hideFullscreenChrome)
+        fullscreen.postDelayed(hideFullscreenChrome, 4000)
     }
 
     fun openFullLinkWindow(url: String) {

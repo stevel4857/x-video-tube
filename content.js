@@ -7164,6 +7164,8 @@
   let watchScrub = null;
   let watchTime = null;
   let watchControlsVideo = null;
+  let exitFullscreenBtn = null;
+  let fullscreenChromeTimer = null;
   let watchSoundGestureDone = false;
   let watchSoundPref = { muted: false, volume: 1 };
   let watchSoundAutoplayBlocked = false;
@@ -8220,6 +8222,15 @@
     ]);
     watchControls.addEventListener("pointerdown", (e) => e.stopPropagation());
     watchControls.addEventListener("click", (e) => e.stopPropagation());
+    exitFullscreenBtn = el("button", {
+      id: "xvt-exit-fullscreen", type: "button", hidden: "",
+      text: "Exit fullscreen", "aria-label": "Exit fullscreen", title: "Exit fullscreen"
+    });
+    exitFullscreenBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      leaveWatchFullscreen();
+    });
     soundPill = el("button", { id: "xvt-sound-pill", type: "button", text: "🔊 Click for Sound" });
     soundPill.hidden = true;
     soundPill.addEventListener("click", () => {
@@ -8298,7 +8309,7 @@
 
     document.documentElement.append(upNextCard);
     buildCreatorStudio();
-    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, watchControls, soundPill, commentsDrawer, studioRoot);
+    document.documentElement.append(overlay, fab, watchBackdrop, theaterBar, watchMeta, watchControls, exitFullscreenBtn, soundPill, commentsDrawer, studioRoot);
     document.addEventListener("click", onDocumentDismiss);
     document.addEventListener("click", (e) => {
       const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
@@ -20246,7 +20257,10 @@
     applyFullscreenGuard();
     ensureFullscreenKeeper();
     syncWatchMetaFullscreen();
+    syncWatchChromeFullscreen();
     syncSoundPillFullscreen();
+    if (documentFullscreenElement()) revealFullscreenChrome();
+    else hideFullscreenChrome(true);
     const article = currentTheaterArticle();
     if (article && video) applyWatchSoundPreference(article, video);
   }
@@ -20318,9 +20332,62 @@
 
   function exitStageFullscreen() {
     const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if (!exit) return;
-    const pending = exit.call(document);
-    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    if (exit && documentFullscreenElement()) {
+      const pending = exit.call(document);
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    }
+    const android = window.XvtAndroid;
+    if (android && typeof android.exitFullscreen === "function") {
+      try { android.exitFullscreen(); } catch { /* ignore */ }
+    }
+  }
+
+  function leaveWatchFullscreen() {
+    holdFullscreenPlayback();
+    exitStageFullscreen();
+    hideFullscreenChrome(true);
+  }
+
+  function fullscreenChromeNodes() {
+    return [theaterBar, watchControls, watchMeta, exitFullscreenBtn].filter(Boolean);
+  }
+
+  function hideFullscreenChrome(force) {
+    if (fullscreenChromeTimer) {
+      clearTimeout(fullscreenChromeTimer);
+      fullscreenChromeTimer = null;
+    }
+    if (!force && !documentFullscreenElement()) return;
+    document.documentElement.classList.remove("xvt-fullscreen-chrome");
+  }
+
+  function revealFullscreenChrome() {
+    if (mode !== "theater") return;
+    if (!documentFullscreenElement() && !(window.XvtAndroid && window.XvtAndroid.fullscreenActive && window.XvtAndroid.fullscreenActive())) return;
+    document.documentElement.classList.add("xvt-fullscreen-chrome");
+    if (fullscreenChromeTimer) clearTimeout(fullscreenChromeTimer);
+    fullscreenChromeTimer = setTimeout(() => hideFullscreenChrome(false), 4000);
+  }
+
+  function syncWatchChromeFullscreen() {
+    const host = mode === "theater" ? (documentFullscreenHost() || (documentFullscreenElement() && documentFullscreenElement().tagName !== "VIDEO" ? documentFullscreenElement() : null)) : null;
+    for (const node of fullscreenChromeNodes()) {
+      if (!node) continue;
+      if (host) {
+        if (node.parentNode !== host) host.appendChild(node);
+        node.classList.add("xvt-in-fullscreen");
+      } else {
+        if (node.parentNode !== document.documentElement) document.documentElement.appendChild(node);
+        node.classList.remove("xvt-in-fullscreen");
+      }
+    }
+    if (exitFullscreenBtn) exitFullscreenBtn.hidden = !(mode === "theater" && (!!documentFullscreenElement() || !!(window.XvtAndroid && window.XvtAndroid.fullscreenActive && window.XvtAndroid.fullscreenActive())));
+    const fullBtn = theaterBar && theaterBar.querySelector(".xvt-full-btn");
+    if (fullBtn) {
+      const on = !!documentFullscreenElement();
+      fullBtn.textContent = on ? "Exit fullscreen" : "Fullscreen";
+      fullBtn.setAttribute("aria-label", on ? "Exit fullscreen" : "Fullscreen");
+    }
   }
 
   function toggleTheaterFullscreen() {
@@ -22358,6 +22425,12 @@
 
     document.addEventListener("fullscreenchange", onFullscreenChange);
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
+    document.addEventListener("pointerup", (e) => {
+      if (mode !== "theater" || !documentFullscreenElement()) return;
+      const target = e.target && e.target.nodeType === 1 ? e.target : (e.target && e.target.parentElement);
+      if (target && target.closest && target.closest("button, a, input, #xvt-watch-controls, #xvt-watch-meta, #xvt-theater-bar, #xvt-exit-fullscreen")) return;
+      revealFullscreenChrome();
+    }, true);
     document.addEventListener("pointerdown", noteFullscreenGesture, true);
     document.addEventListener("pointerdown", restoreWatchSoundOnGesture, true);
     document.addEventListener("keydown", restoreWatchSoundOnGesture, true);
@@ -22509,7 +22582,11 @@
           inFullscreen: !!documentFullscreenElement(),
           commentsOpen
         });
-        if (escapePlan.exitFullscreen) return;
+        if (escapePlan.exitFullscreen) {
+        e.preventDefault();
+        leaveWatchFullscreen();
+        return;
+      }
         if (escapePlan.closeComments) { e.preventDefault(); closeComments(); return; }
         if (escapePlan.leaveWatch) exitTheater();
       }
