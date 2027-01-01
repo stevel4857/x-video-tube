@@ -14,10 +14,37 @@
   function closeCapturePopup(operation) {
     if (!capturePopup()) return;
     var op = String(operation || "");
-    if (window.name === "xvt-timeline-capture") return;
+    if (window.name === "xvt-timeline-capture" || window.name === "xvt-bookmarks-capture") return;
     if (!/BookmarkTimeline|Bookmarks/i.test(op)) return;
     setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 300);
   }
+
+  function relayWrite(data) {
+    if (!data || data.source !== "xvt-write-request" || !data.id || !data.url) return;
+    var headers = {};
+    var incoming = data.headers && typeof data.headers === "object" ? data.headers : {};
+    Object.keys(incoming).forEach(function (key) {
+      if (String(key).toLowerCase() === ["x-client", "transaction-id"].join("-")) return;
+      headers[key] = incoming[key];
+    });
+    window.fetch(data.url, {
+      method: "POST",
+      credentials: "include",
+      headers: headers,
+      body: data.body || ""
+    }).then(function (response) {
+      return response.json().catch(function () { return null; }).then(function (body) {
+        window.postMessage({ source: "xvt-write-response", id: data.id, httpStatus: response.status, body: body }, "*");
+      });
+    }).catch(function () {
+      window.postMessage({ source: "xvt-write-response", id: data.id, httpStatus: 0, body: null }, "*");
+    });
+  }
+
+  window.addEventListener("message", function (event) {
+    if (event.source !== window) return;
+    relayWrite(event.data);
+  });
 
   if (capturePopup()) {
     setTimeout(function () { try { window.close(); } catch (e) { /* ignore */ } }, 15000);

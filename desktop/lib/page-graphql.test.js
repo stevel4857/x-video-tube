@@ -27,6 +27,8 @@ test("the page observer is a MAIN-world document_start script and only watches X
   assert.match(observer, /15000/);
   assert.match(observer, /user_result_by_screen_name/);
   assert.match(observer, /profile_user_reposts_timeline/);
+  assert.match(observer, /xvt-write-request/);
+  assert.doesNotMatch(observer, /headers\["x-client-transaction-id"\]/);
   assert.match(content, /15000/);
   assert.match(content, /BroadcastChannel/);
   assert.match(observer, /BroadcastChannel/);
@@ -42,7 +44,8 @@ test("page fetch responses pass through the observer into the capture queue", as
     window: null,
     console: { info() {} },
     XMLHttpRequest: function XMLHttpRequest() {},
-    URL
+    URL,
+    addEventListener() {}
   };
   sandbox.XMLHttpRequest.prototype = {
     open() {},

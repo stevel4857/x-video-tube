@@ -19,7 +19,7 @@ function loadReadMode() {
   const helpers = content.slice(helpersStart, helpersEnd);
   const body = content.slice(start + marker.length, end);
   return new Function(
-    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline, timelineCapturePlan, sortReadPostsByTime, profileTimelineKinds, readUserBitsFromResult };"
+    helpers + "\n" + body + "\nreturn { normalizeViewMode, viewModeLabel, preservePostText, mediaToggleLabel, mediaCounts, snapshotReadPost, canJoinReadThread, groupReadThreads, readSearchPlan, readSaveSnapshot, formatQuietCount, parseEngagementCount, readCountLooksConcatenated, readCountScanPlan, rememberReadCounts, decodeHtmlEntities, readAuthorNameOk, countNoun, readMetricLine, readArticleClickOpensDetail, readDetailEscapeAction, readDetailBackState, readDetailNavPlan, readDetailNavKeyAction, readRepliesCopy, snapshotReadReply, readRepliesFromTweetDetail, readFocalFromTweetDetail, readFocalReplyCount, tweetFullText, tweetDisplayText, readTweetText, readPartsFromNode, readPlainTextFromNode, articleReadTruncated, readTextLooksTruncated, linkifyPlain, trimLinkedUrl, mediaUrlKey, isVideoThumbUrl, readGalleryPhotos, SS_VIEW_MODE, readLikeControlPlan, readRepostControlPlan, readLikeButtonView, readRepostButtonView, toggleReadLikeState, toggleReadRepostState, readLikeMutationPlan, readRepostMutationPlan, readReplyMutationPlan, readActionMutationResult, runReadActionMutation, readReplyComposerPlan, readCardActionClickPlan, readSignedOutMessage, readStatusPathMatchesPost, readReplySubmitPlan, readReplyComposerUrl, unwrapReadTweet, readUserBitsFromResult, readCountsFromTweetRecord, readPostBitsFromTimeline, readQuoteFromTweetRecord, readPostsFromTimeline, timelineCapturePlan, sortReadPostsByTime, profileTimelineKinds, readUserBitsFromResult };"
   )();
 }
 
@@ -598,6 +598,7 @@ test("real HomeTimeline and TweetDetail fixtures keep counts, authors, and quote
   const detail = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "tweet-detail.json"), "utf8"));
   const focal = api.readFocalFromTweetDetail(detail, "2138759604582383898");
   assert.match(focal.text, /Massive respect to Elon and xAI/);
+  assert.equal(api.readFocalReplyCount(detail, "2138759604582383898"), 0);
   const detailBits = api.readPostBitsFromTimeline(detail, "2138759604582383898");
   assert.equal(detailBits.name, "VraserX e/acc");
   assert.equal(detailBits.handle, "@VraserX");
@@ -642,6 +643,10 @@ test("real profile repost timeline keeps original counts, text, avatars, and rep
   assert.match(content, /UserRepostsTimeline|profile_user_reposts_timeline/);
   assert.match(content, /popstate/);
   assert.match(content, /clickProfileRepostsTab/);
+  assert.match(content, /Couldn't load your posts/);
+  assert.match(content, /MorphX profile capture ops/);
+  assert.match(content, /MorphX bookmark capture requests/);
+  assert.match(content, /libraryBookmarkRefresh/);
 });
 
 test("Read article clicks open detail unless a child control or selection is involved", () => {
