@@ -201,6 +201,7 @@ test("X Bookmarks parse live posts and signed-out Library shows an Open on X pro
   const photo = live.posts.find((post) => post.id === "2134187366151856508");
   const text = live.posts.find((post) => post.id === "2134979769414668523");
   assert.equal(live.posts.length, 2);
+  assert.equal(live.posts.some((post) => post.id === "2134979769414668523"), true);
   assert.equal(photo.name, "Ram Maheshwari");
   assert.equal(photo.handle, "@rammcodes");
   assert.ok(photo.photos.length > 0);

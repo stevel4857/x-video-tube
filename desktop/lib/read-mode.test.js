@@ -643,6 +643,7 @@ test("real profile repost timeline keeps original counts, text, avatars, and rep
   assert.match(content, /https:\/\/x\.com\/i\/bookmarks/);
   assert.match(content, /MorphX capture message/);
   assert.match(content, /resumeChannelCapture/);
+  assert.doesNotMatch(content, /readDetailPost = \{ id: readDetailId, replies: 0/);
   assert.match(content, /UserRepostsTimeline|profile_user_reposts_timeline/);
   assert.match(content, /popstate/);
   assert.match(content, /clickProfileRepostsTab/);

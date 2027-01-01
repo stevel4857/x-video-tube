@@ -46,7 +46,39 @@
     relayWrite(event.data);
   });
 
+  function captureProfileFromHome() {
+    if (window.name !== "xvt-timeline-capture") return;
+    var handle = "";
+    try { handle = String(localStorage.getItem("xvtTimelineCaptureHandle") || "").replace(/^@+/, ""); } catch (e) { handle = ""; }
+    if (!handle) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries++;
+      var path = String(location.pathname || "").toLowerCase();
+      if (path === "/" + handle.toLowerCase() || path.indexOf("/" + handle.toLowerCase() + "/") === 0) {
+        var tabs = document.querySelectorAll('[role="tab"], a, button');
+        for (var i = 0; i < tabs.length; i++) {
+          var label = String(tabs[i].textContent || "").replace(/\s+/g, " ").trim();
+          if (/^reposts$/i.test(label)) { try { tabs[i].click(); } catch (e) { /* ignore */ } break; }
+        }
+        if (tries > 8) clearInterval(timer);
+        return;
+      }
+      var link = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+      if (link) {
+        try { link.click(); } catch (e) { /* ignore */ }
+      } else if (tries > 3) {
+        try {
+          history.pushState({}, "", "/" + handle);
+          window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+        } catch (e) { /* ignore */ }
+      }
+      if (tries > 20) clearInterval(timer);
+    }, 500);
+  }
+
   if (capturePopup()) {
+    captureProfileFromHome();
     try { console.info("MorphX capture observer ready", window.name); } catch (e) { /* ignore */ }
     try {
       if (window.opener) window.opener.postMessage({ source: "xvt-graphql", operation: "CaptureObserverReady", body: { ready: true }, status: 200 }, "*");

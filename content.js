@@ -5951,6 +5951,31 @@
         }
       }
     }
+    if (!posts.length) {
+      const stack = [body];
+      const visited = new Set();
+      while (stack.length) {
+        const node = stack.pop();
+        if (!node || typeof node !== "object" || visited.has(node)) continue;
+        visited.add(node);
+        if (Array.isArray(node)) {
+          for (let i = node.length - 1; i >= 0; i--) stack.push(node[i]);
+          continue;
+        }
+        const packed = node.tweet_results || node.tweetResult || node.tweetResults;
+        const tweet = packed && (packed.result || packed);
+        const parsed = tweet ? libraryBookmarkFromTweet(tweet) : null;
+        if (parsed && !seen.has(parsed.id)) {
+          seen.add(parsed.id);
+          posts.push(parsed);
+        }
+        const keys = Object.keys(node);
+        for (let i = keys.length - 1; i >= 0; i--) stack.push(node[keys[i]]);
+      }
+    }
+    if (!posts.length) {
+      try { console.info("MorphX bookmark parse empty", body && body.data ? Object.keys(body.data) : Object.keys(body || {})); } catch { /* ignore */ }
+    }
     return { posts: posts, cursor: libraryBookmarkCursor(body) };
   }
 
@@ -9321,6 +9346,7 @@
       const n = currentMosaicCards().length;
       if (countBadge) countBadge.textContent = n === 1 ? "1 image" : n + " images";
       if (emptyMsg) emptyMsg.hidden = n > 0;
+      if (n > 0 && harvestPill) harvestPill.hidden = true;
       const mosaicKind = mosaicPane === "pinned" ? (mosaicCollection === "*" ? "mosaic-pinned" : "mosaic-collection") : "mosaic";
       setEmptyCopy(n === 0 && mosaicPane !== "pinned" && filteredSearchActive() ? "filters" : mosaicKind);
       return;
@@ -9725,6 +9751,7 @@
     if (channelLead) channelLead.hidden = true;
     readList.hidden = false;
     if (channelReadHandle && channelCaptureFailed) {
+      if (emptyMsg) emptyMsg.hidden = true;
       readList.replaceChildren(el("div", { class: "xvt-read-empty" }, [
         el("div", { class: "xvt-empty-title", text: "Couldn't load your posts" }),
         el("div", { class: "xvt-empty-sub", text: "Open on X to see this channel." }),
@@ -12413,7 +12440,8 @@
       const rawKeyword = fromUrl.keyword || displaySearchKeyword(searchQueryFromLocation());
       searchFilters.keyword = stripSearchPlaceTerm(rawKeyword, searchFilters.location);
     }
-    if (typeof viewMode !== "undefined" && viewMode === "mosaic" && !displaySearchKeyword(searchQueryFromLocation())) {
+    const mosaicKeyword = displaySearchKeyword(searchQueryFromLocation()).replace(/\bmin_faves:\d+\b/ig, "").replace(/\bmin_retweets:\d+\b/ig, "").trim();
+    if (typeof viewMode !== "undefined" && viewMode === "mosaic" && !mosaicKeyword) {
       searchFilters.keyword = "";
       if (searchField) searchField.value = "";
     }
@@ -16987,6 +17015,8 @@
 
   let captureWindowBusy = false;
   let bookmarkCaptureDone = false;
+  let bookmarkCaptureAt = 0;
+  let bookmarkCaptureFailed = false;
   let libraryBookmarkRefresh = null;
   let bookmarkCaptureRequests = 0;
 
@@ -17064,11 +17094,7 @@
           rateLimited: graphqlRateLimitedUntil > Date.now()
         });
         if (cursor && seenCursors.indexOf(cursor) === -1) seenCursors.push(cursor);
-        if (!capturedBookmarkPosts.length && Date.now() - started < 12000) {
-          pages++;
-          await waitMs(400);
-          continue;
-        }
+        if (!capturedBookmarkPosts.length && pages >= 2) break;
         if (plan.action === "stop" && (capturedBookmarkPosts.length || plan.reason !== "no-new-ids" || i > 2)) break;
         if (plan.action === "stop" && plan.reason === "rate-limit") break;
         before = capturedBookmarkPosts.length;
@@ -17083,6 +17109,8 @@
       try { if (popup && !popup.closed) popup.close(); } catch { /* ignore */ }
       captureWindowBusy = false;
       bookmarkCaptureDone = true;
+      bookmarkCaptureAt = Date.now();
+      bookmarkCaptureFailed = capturedBookmarkPosts.length === 0;
     }
     try { console.info("MorphX bookmark capture requests", bookmarkCaptureRequests, "items", capturedBookmarkPosts.length); } catch { /* ignore */ }
     if (!capturedBookmarkPosts.length && libraryBookmarkRefresh && libraryBookmarkRefresh.length) {
@@ -17103,6 +17131,7 @@
     capturedBookmarkIds.clear();
     capturedBookmarkCursor = "";
     bookmarkCaptureDone = false;
+    bookmarkCaptureFailed = false;
     libraryBookmarksStatus = "loading";
     if (libraryOpen) renderLibrary(true);
     loadLibraryBookmarks();
@@ -17124,7 +17153,8 @@
       if (libraryOpen) renderLibrary(true);
       await restoreStoredBookmarks();
       drainGraphqlCaptures();
-      if (!capturedBookmarkPosts.length) await captureBookmarksFromX();
+      const stale = !bookmarkCaptureAt || Date.now() - bookmarkCaptureAt > 60 * 60 * 1000;
+      if (!capturedBookmarkPosts.length && (libraryBookmarkRefresh || stale) && !bookmarkCaptureFailed) await captureBookmarksFromX();
       await restoreStoredBookmarks();
       drainGraphqlCaptures();
       const posts = capturedBookmarkPosts.slice();
@@ -21950,14 +21980,14 @@
       }
       restoreViewMode();
       resumeChannelCapture();
-      if (viewMode === "read" && currentStatusId() && !readDetailId) {
-        const statusPost = readItems.get(currentStatusId());
-        if (statusPost) openReadDetail(statusPost);
-        else {
-          readDetailId = currentStatusId();
-          readDetailPost = { id: readDetailId, replies: 0, countsKnown: false };
-          loadReadReplies(true);
-        }
+      if (viewMode === "read" && currentStatusId()) {
+        const openStatusPost = () => {
+          const statusPost = readItems.get(currentStatusId());
+          if (statusPost && readDetailId !== statusPost.id) openReadDetail(statusPost);
+        };
+        openStatusPost();
+        setTimeout(openStatusPost, 800);
+        setTimeout(openStatusPost, 2000);
       }
       restoreChromeMenus();
       restoreBookmarksSection();
