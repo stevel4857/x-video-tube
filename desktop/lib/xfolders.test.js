@@ -556,6 +556,12 @@ test("bookmarks debug records why a tweet was dropped and why paging stopped", (
   assert.match(content, /function saveBookmarksDebugFile/);
   assert.match(content, /x-video-tube-bookmarks-debug\.json/);
   assert.doesNotMatch(content.slice(content.indexOf("function saveBookmarksDebugFile"), content.indexOf("function bookmarkRequest")), /x-csrf-token|authorization|auth_token/);
+  const request = content.slice(content.indexOf("function bookmarkRequest"), content.indexOf("function setFolderLoadNote"));
+  assert.match(request, /gql\(op, variables, "GET"\)/);
+  assert.match(request, /variables\.cursor = cursor/);
+  assert.match(content, /function fetchAllBookmarkPosts/);
+  assert.match(content, /function requestHomeTimelineFromX/);
+  assert.match(content, /Loading more\.\.\./);
 });
 
 function datedTweet(id, handle, created) {
@@ -673,8 +679,30 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.equal(reveal.action, "toggle");
   assert.equal(reveal.showFolders, true);
   const guest = api.bookmarkTapPlan({ path: "/home", view: "", folderMode: false, collapsed: true });
-  assert.equal(guest.navigate, true);
+  assert.equal(guest.navigate, false);
+  assert.equal(guest.loadAll, true);
   assert.equal(guest.showFolders, false);
+  assert.match(css, /\.xvt-bookmarks-toggle \{[^}]*display:\s*inline-flex/);
+  assert.match(content, /Loading bookmarks\.\.\./);
+  assert.match(content, /function requestHomeTimelineFromX/);
+  assert.match(content, /\[MXDBG\]/);
+  assert.match(content, /loadMore no more reason/);
+  assert.match(content, /timeline selectors/);
+  assert.match(content, /replayCapturedHomeTimeline/);
+  const observer = fs.readFileSync(path.join(__dirname, "..", "..", "page-graphql.js"), "utf8");
+  assert.match(observer, /__xvtHomeTimelineRequest/);
+  assert.match(observer, /__xvtBookmarkTimelineRequest/);
+  assert.match(observer, /xvt-replay-request/);
+  assert.match(content, /pageWorldReplay/);
+  assert.match(content, /reset skipped during home restore/);
+  assert.match(content, /replayCapturedBookmarkTimeline/);
+  assert.match(content, /seenTweetIds/);
+  assert.match(content, /restored home list/);
+  assert.doesNotMatch(observer, /x-client-transaction-id.*=/);
+  const main = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  assert.match(main, /console-message/);
+  assert.match(main, /\[MXDBG\]/);
+  assert.doesNotMatch(content, /function loadMoreHomeTimeline/);
   assert.match(css, /xvt-normal-x-short/);
   assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*justify-content:\s*center/);
   assert.match(css, /\.xvt-search-row \.xvt-normal-x \{[^}]*width:\s*44px/);
@@ -1114,7 +1142,7 @@ test("manual installs can see a newer version and store installs stay quiet", ()
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "manifest.json"), "utf8"));
   assert.deepEqual(manifest.permissions, ["storage"]);
   assert.deepEqual(manifest.host_permissions, ["https://raw.githubusercontent.com/stevel4857/x-video-tube/*"]);
-  assert.equal(manifest.version, "1.8.19");
+  assert.equal(manifest.version, "1.8.20");
   assert.equal(manifest.name, "MorphX: Watch, Read & Mosaic Views for X");
   assert.equal(api.UPDATE_MANIFEST_URL, "https://raw.githubusercontent.com/stevel4857/x-video-tube/main/manifest.json");
   assert.match(content, /text: "Chrome Web Store"/);

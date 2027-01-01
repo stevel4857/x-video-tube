@@ -44,6 +44,7 @@
   window.addEventListener("message", function (event) {
     if (event.source !== window) return;
     relayWrite(event.data);
+    replayCaptured(event.data);
   });
 
   function captureProfileFromHome() {
@@ -152,6 +153,127 @@
     } catch (e) { /* ignore */ }
   }
 
+  function headerMap(input, init) {
+    var headers = {};
+    function take(source) {
+      if (!source) return;
+      try {
+        if (typeof source.forEach === "function") {
+          source.forEach(function (value, key) { headers[key] = value; });
+          return;
+        }
+      } catch (e) { /* fall through */ }
+      if (Array.isArray(source)) {
+        for (var i = 0; i < source.length; i++) {
+          if (source[i] && source[i].length) headers[source[i][0]] = source[i][1];
+        }
+        return;
+      }
+      if (typeof source === "object") {
+        Object.keys(source).forEach(function (key) { headers[key] = source[key]; });
+      }
+    }
+    if (input && typeof input === "object") take(input.headers);
+    if (init) take(init.headers);
+    return headers;
+  }
+
+  function rememberHomeRequest(url, method, headers, body) {
+    var record = {
+      url: String(url),
+      method: method || "GET",
+      headers: headers || {},
+      body: typeof body === "string" ? body : "",
+      at: Date.now()
+    };
+    var op = operationFromUrl(url);
+    if (!window.__xvtTimelineRequests) window.__xvtTimelineRequests = {};
+    if (op) window.__xvtTimelineRequests[op] = record;
+    if (/^(HomeTimeline|HomeLatestTimeline|HomeLatestTimelineQuery)$/.test(op)) {
+      window.__xvtHomeTimelineRequest = record;
+      window.__xvtLastHomeOp = op;
+    }
+    if (/^(BookmarkTimeline|Bookmarks)$/.test(op)) {
+      window.__xvtBookmarkTimelineRequest = record;
+    }
+  }
+
+  function replayHeaders(captured) {
+    var headers = {};
+    var incoming = captured && captured.headers ? captured.headers : {};
+    Object.keys(incoming).forEach(function (key) { headers[key] = incoming[key]; });
+    if (!headers["x-csrf-token"] && !headers["X-Csrf-Token"]) {
+      var match = String(document.cookie || "").match(/(?:^|;\s*)ct0=([^;]+)/);
+      if (match) headers["x-csrf-token"] = decodeURIComponent(match[1]);
+    }
+    return headers;
+  }
+
+  function withCursor(variables, cursor, seenTweetIds) {
+    var vars = {};
+    var source = variables && typeof variables === "object" ? variables : {};
+    Object.keys(source).forEach(function (key) { vars[key] = source[key]; });
+    if (cursor) vars.cursor = cursor;
+    else delete vars.cursor;
+    if (vars.requestContext === "launch") delete vars.requestContext;
+    if (seenTweetIds && Object.prototype.hasOwnProperty.call(vars, "seenTweetIds")) vars.seenTweetIds = seenTweetIds;
+    return vars;
+  }
+
+  function replayCaptured(data) {
+    if (!data || data.source !== "xvt-replay-request" || !data.id) return;
+    var store = window.__xvtTimelineRequests || {};
+    var captured = (data.op && store[data.op]) || null;
+    if (!captured && data.kind === "bookmark") captured = window.__xvtBookmarkTimelineRequest;
+    if (!captured && data.kind === "home") captured = window.__xvtHomeTimelineRequest;
+    if (!captured || !captured.url) {
+      window.postMessage({ source: "xvt-replay-response", id: data.id, httpStatus: 0, body: null, text: "no captured request" }, "*");
+      return;
+    }
+    var method = String(captured.method || "GET").toUpperCase();
+    var url = captured.url;
+    var body = "";
+    try {
+      if (method === "POST" && captured.body) {
+        var payload = JSON.parse(captured.body);
+        payload.variables = withCursor(payload.variables, data.cursor || "", data.seenTweetIds || null);
+        body = JSON.stringify(payload);
+      } else {
+        var parsed = new URL(captured.url, location.href);
+        var vars = {};
+        try { vars = JSON.parse(parsed.searchParams.get("variables") || "{}"); } catch (e) { vars = {}; }
+        parsed.searchParams.set("variables", JSON.stringify(withCursor(vars, data.cursor || "", data.seenTweetIds || null)));
+        url = parsed.toString();
+        method = "GET";
+      }
+    } catch (e) {
+      window.postMessage({ source: "xvt-replay-response", id: data.id, httpStatus: 0, body: null, text: "bad captured request" }, "*");
+      return;
+    }
+    window.fetch(url, {
+      method: method,
+      credentials: "include",
+      headers: replayHeaders(captured),
+      body: method === "POST" ? body : undefined
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        var parsedBody = null;
+        try { parsedBody = JSON.parse(text); } catch (e) { parsedBody = null; }
+        window.postMessage({
+          source: "xvt-replay-response",
+          id: data.id,
+          httpStatus: response.status,
+          body: parsedBody,
+          text: String(text || "").slice(0, 500),
+          method: method,
+          url: url
+        }, "*");
+      });
+    }).catch(function () {
+      window.postMessage({ source: "xvt-replay-response", id: data.id, httpStatus: 0, body: null, text: "replay failed" }, "*");
+    });
+  }
+
   function observeBody(url, requestBody, response) {
     if (!graphqlUrl(url) || !response || typeof response.clone !== "function") return;
     var operation = operationFromUrl(url) || operationFromBody(requestBody) || "GraphQL";
@@ -175,6 +297,7 @@
       var init = args[1] || {};
       var url = typeof input === "string" ? input : (input && input.url) || "";
       var requestBody = init && init.body;
+      rememberHomeRequest(url, (init && init.method) || (input && input.method) || "GET", headerMap(input, init), requestBody);
       return originalFetch.apply(this, args).then(function (response) {
         observeBody(url, requestBody, response);
         return response;
@@ -184,13 +307,24 @@
 
   var xhrOpen = XMLHttpRequest.prototype.open;
   var xhrSend = XMLHttpRequest.prototype.send;
+  var xhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.open = function (method, url) {
     this.__xvtGraphqlUrl = url;
+    this.__xvtGraphqlMethod = method;
+    this.__xvtGraphqlHeaders = {};
     return xhrOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.setRequestHeader = function (key, value) {
+    try {
+      if (!this.__xvtGraphqlHeaders) this.__xvtGraphqlHeaders = {};
+      this.__xvtGraphqlHeaders[key] = value;
+    } catch (e) { /* ignore */ }
+    return xhrSetHeader.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
     xhr.__xvtGraphqlBody = body;
+    rememberHomeRequest(xhr.__xvtGraphqlUrl || "", xhr.__xvtGraphqlMethod || "GET", xhr.__xvtGraphqlHeaders || {}, body);
     xhr.addEventListener("load", function () {
       var url = xhr.__xvtGraphqlUrl || "";
       if (!graphqlUrl(url)) return;

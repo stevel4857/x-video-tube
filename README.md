@@ -2,12 +2,13 @@
 
 ![MorphX Watch video grid](screenshots/x-video-tube-grid.jpg)
 
-Current version: **1.8.19**
+Current version: **1.8.20**
 
-New in 1.8.19:
+New in 1.8.20:
 
-- Desktop Watch loads the GraphQL observer at document start, so Home timeline videos reach the grid. A live card stays a normal thumbnail, and Watch shows a clear empty message if no videos arrive.
-- Watch Stage shows play/pause, mute/unmute, volume, a scrub bar, and fullscreen. The first click or key restores sound when the video started muted.
+- Bookmarks and Library load every BookmarkTimeline page, keep that list, and Refresh or opening Bookmarks again fetches when the saved list is empty.
+- Watch keeps loading more Home videos when you scroll to the bottom or press Load more videos, and shows Loading more while the next page arrives.
+- In fullscreen, the bottom player control says Exit fullscreen.
 
 New in 1.8.18:
 

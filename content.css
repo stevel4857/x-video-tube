@@ -33,6 +33,11 @@ html.xvt-overlay-on body {
   background: #0f0f0f;
   overflow-x: hidden;
 }
+html.xvt-overlay-on [data-testid="primaryColumn"] {
+  display: block !important;
+  visibility: visible !important;
+  min-height: 100vh !important;
+}
 #xvt-overlay.xvt-visible { display: flex; }
 
 /* Note: body scrolling is deliberately NOT locked, so "Load More Videos" can still
@@ -2070,7 +2075,19 @@ button.xvt-text-link { display: inline; }
   width: 100%;
   overflow: hidden;
 }
-.xvt-bookmarks-toggle { flex: 0 0 auto; gap: 6px; }
+.xvt-bookmarks-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  white-space: nowrap;
+  max-width: 16rem;
+}
+.xvt-bookmarks-toggle span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .xvt-bookmarks-hide {
   appearance: none;
   display: inline-flex;
@@ -2111,7 +2128,7 @@ button.xvt-text-link { display: inline; }
 .xvt-bookmarks.xvt-bookmarks-section-closed .xvt-bookmarks-load {
   display: none;
 }
-.xvt-bookmarks-arrow { color: inherit; }
+.xvt-bookmarks-arrow { color: inherit; flex: 0 0 auto; }
 .xvt-bookmarks.xvt-collapsed .xvt-bookmarks-folders,
 .xvt-bookmarks.xvt-collapsed .xvt-bookmarks-list,
 .xvt-bookmarks.xvt-collapsed .xvt-bookmark-nudge { display: none; }

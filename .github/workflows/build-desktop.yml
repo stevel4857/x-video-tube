@@ -107,7 +107,7 @@ jobs:
             echo
             echo "Bookmark and profile capture use one window, stop when nothing new arrives, and back off when X rate-limits the request."
             echo
-            echo "Known leftovers for 1.8.19: My Channel does not show reposts yet, because the Reposts tab is not captured. Library loads only the first page, about 20 bookmarks, and Refresh reuses that cache. The signed-in author name shows the @handle instead of the display name."
+            echo "Known leftovers for 1.8.20: My Channel does not show reposts yet, because the Reposts tab is not captured. The signed-in author name shows the @handle instead of the display name."
             echo
             echo "The menu shows Version ${version} at the bottom. Chrome, Edge, and Firefox read it from the extension. The desktop app and Android app show their own app version."
             echo
