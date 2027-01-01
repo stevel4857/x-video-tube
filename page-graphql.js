@@ -177,12 +177,13 @@
     return headers;
   }
 
-  function rememberHomeRequest(url, method, headers) {
+  function rememberHomeRequest(url, method, headers, body) {
     if (!/\/(HomeTimeline|HomeLatestTimelineQuery)(?:\?|$)/.test(String(url || ""))) return;
     window.__xvtHomeTimelineRequest = {
       url: String(url),
       method: method || "GET",
       headers: headers || {},
+      body: typeof body === "string" ? body : "",
       at: Date.now()
     };
   }
@@ -210,7 +211,7 @@
       var init = args[1] || {};
       var url = typeof input === "string" ? input : (input && input.url) || "";
       var requestBody = init && init.body;
-      rememberHomeRequest(url, (init && init.method) || (input && input.method) || "GET", headerMap(input, init));
+      rememberHomeRequest(url, (init && init.method) || (input && input.method) || "GET", headerMap(input, init), requestBody);
       return originalFetch.apply(this, args).then(function (response) {
         observeBody(url, requestBody, response);
         return response;
@@ -237,7 +238,7 @@
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
     xhr.__xvtGraphqlBody = body;
-    rememberHomeRequest(xhr.__xvtGraphqlUrl || "", xhr.__xvtGraphqlMethod || "GET", xhr.__xvtGraphqlHeaders || {});
+    rememberHomeRequest(xhr.__xvtGraphqlUrl || "", xhr.__xvtGraphqlMethod || "GET", xhr.__xvtGraphqlHeaders || {}, body);
     xhr.addEventListener("load", function () {
       var url = xhr.__xvtGraphqlUrl || "";
       if (!graphqlUrl(url)) return;

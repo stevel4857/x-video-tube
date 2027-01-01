@@ -21685,6 +21685,22 @@
     if (kind === "more" && gained === 0) mxdbg("loadMore concluded no more emptySteps " + empty + " steps " + steps);
   }
 
+  function documentMountReport() {
+    const kids = [];
+    try {
+      const nodes = document.body ? document.body.children : [];
+      for (let i = 0; i < nodes.length && i < 12; i++) {
+        kids.push((nodes[i].tagName || "") + (nodes[i].id ? "#" + nodes[i].id : ""));
+      }
+    } catch { /* ignore */ }
+    mxdbg("document mount", {
+      href: String(location.href || ""),
+      top: window === window.top,
+      reactRoot: !!document.getElementById("react-root"),
+      bodyChildren: kids
+    });
+  }
+
   function timelineSelectorReport() {
     const selectors = [
       '[data-testid="primaryColumn"]',
@@ -21737,12 +21753,19 @@
   }
 
   function keepTimelineRendered() {
-    const column = findTimelineNode();
+    documentMountReport();
+    let column = findTimelineNode();
+    if (!column && document.body) {
+      column = Array.prototype.find.call(document.body.children, (node) => {
+        const id = String(node.id || "");
+        return id && id.indexOf("xvt-") !== 0 && node.id !== "xvt-overlay";
+      }) || null;
+    }
     if (!column) {
       mxdbg("timeline node missing; cannot park it off-screen");
       return null;
     }
-    const host = column.closest('[data-testid="primaryColumn"]') || column;
+    const host = document.getElementById("react-root") || column.closest('[data-testid="primaryColumn"]') || column;
     host.style.setProperty("position", "fixed", "important");
     host.style.setProperty("left", "-10000px", "important");
     host.style.setProperty("top", "0", "important");
@@ -21794,13 +21817,26 @@
     return window.scrollY !== beforeY;
   }
 
-  function homeReplayUrl(rawUrl, cursor) {
-    const url = new URL(rawUrl, location.href);
+  function withHomeCursor(variables, cursor) {
+    const vars = Object.assign({}, variables || {});
+    vars.cursor = cursor;
+    if (vars.requestContext === "launch") delete vars.requestContext;
+    return vars;
+  }
+
+  function homeReplayRequest(captured, cursor) {
+    const method = String(captured.method || "GET").toUpperCase();
+    if (method === "POST" && captured.body) {
+      let payload = {};
+      try { payload = JSON.parse(captured.body); } catch { payload = {}; }
+      payload.variables = withHomeCursor(payload.variables, cursor);
+      return { method: "POST", url: captured.url, body: JSON.stringify(payload) };
+    }
+    const url = new URL(captured.url, location.href);
     let vars = {};
     try { vars = JSON.parse(url.searchParams.get("variables") || "{}"); } catch { vars = {}; }
-    vars.cursor = cursor;
-    url.searchParams.set("variables", JSON.stringify(vars));
-    return url.toString();
+    url.searchParams.set("variables", JSON.stringify(withHomeCursor(vars, cursor)));
+    return { method: "GET", url: url.toString(), body: "" };
   }
 
   async function replayCapturedHomeTimeline() {
@@ -21811,21 +21847,26 @@
       return 0;
     }
     const headers = Object.assign({}, captured.headers || {});
-    const replayUrl = homeReplayUrl(captured.url, cursor);
-    mxdbg("replay HomeTimeline cursor yes");
+    const replay = homeReplayRequest(captured, cursor);
+    let variablesText = "";
+    try {
+      if (replay.body) variablesText = JSON.stringify(JSON.parse(replay.body).variables || {});
+      else variablesText = new URL(replay.url).searchParams.get("variables") || "";
+    } catch { variablesText = ""; }
+    mxdbg("replay " + replay.method + " " + replay.url.split("?")[0] + " variables " + variablesText);
     let response = null;
     try {
-      response = await fetch(replayUrl, {
-        method: captured.method || "GET",
-        credentials: "include",
-        headers: headers
-      });
+      const init = { method: replay.method, credentials: "include", headers: headers };
+      if (replay.method === "POST" && replay.body) init.body = replay.body;
+      response = await fetch(replay.url, init);
     } catch (err) {
       mxdbg("replay failed " + (err && err.message ? err.message : err));
       return 0;
     }
+    const text = await response.text();
+    mxdbg("replay status " + response.status + " body " + String(text || "").slice(0, 500));
     let body = null;
-    try { body = await response.json(); } catch { body = null; }
+    try { body = JSON.parse(text); } catch { body = null; }
     const entries = body ? ((readBookmarkPage(body).entryIds || []).length) : 0;
     mxdbg("replay status " + response.status + " entries " + entries);
     if (!response.ok || !body) return 0;
