@@ -152,6 +152,41 @@
     } catch (e) { /* ignore */ }
   }
 
+  function headerMap(input, init) {
+    var headers = {};
+    function take(source) {
+      if (!source) return;
+      try {
+        if (typeof source.forEach === "function") {
+          source.forEach(function (value, key) { headers[key] = value; });
+          return;
+        }
+      } catch (e) { /* fall through */ }
+      if (Array.isArray(source)) {
+        for (var i = 0; i < source.length; i++) {
+          if (source[i] && source[i].length) headers[source[i][0]] = source[i][1];
+        }
+        return;
+      }
+      if (typeof source === "object") {
+        Object.keys(source).forEach(function (key) { headers[key] = source[key]; });
+      }
+    }
+    if (input && typeof input === "object") take(input.headers);
+    if (init) take(init.headers);
+    return headers;
+  }
+
+  function rememberHomeRequest(url, method, headers) {
+    if (!/\/(HomeTimeline|HomeLatestTimelineQuery)(?:\?|$)/.test(String(url || ""))) return;
+    window.__xvtHomeTimelineRequest = {
+      url: String(url),
+      method: method || "GET",
+      headers: headers || {},
+      at: Date.now()
+    };
+  }
+
   function observeBody(url, requestBody, response) {
     if (!graphqlUrl(url) || !response || typeof response.clone !== "function") return;
     var operation = operationFromUrl(url) || operationFromBody(requestBody) || "GraphQL";
@@ -175,6 +210,7 @@
       var init = args[1] || {};
       var url = typeof input === "string" ? input : (input && input.url) || "";
       var requestBody = init && init.body;
+      rememberHomeRequest(url, (init && init.method) || (input && input.method) || "GET", headerMap(input, init));
       return originalFetch.apply(this, args).then(function (response) {
         observeBody(url, requestBody, response);
         return response;
@@ -184,13 +220,24 @@
 
   var xhrOpen = XMLHttpRequest.prototype.open;
   var xhrSend = XMLHttpRequest.prototype.send;
+  var xhrSetHeader = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.open = function (method, url) {
     this.__xvtGraphqlUrl = url;
+    this.__xvtGraphqlMethod = method;
+    this.__xvtGraphqlHeaders = {};
     return xhrOpen.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.setRequestHeader = function (key, value) {
+    try {
+      if (!this.__xvtGraphqlHeaders) this.__xvtGraphqlHeaders = {};
+      this.__xvtGraphqlHeaders[key] = value;
+    } catch (e) { /* ignore */ }
+    return xhrSetHeader.apply(this, arguments);
   };
   XMLHttpRequest.prototype.send = function (body) {
     var xhr = this;
     xhr.__xvtGraphqlBody = body;
+    rememberHomeRequest(xhr.__xvtGraphqlUrl || "", xhr.__xvtGraphqlMethod || "GET", xhr.__xvtGraphqlHeaders || {});
     xhr.addEventListener("load", function () {
       var url = xhr.__xvtGraphqlUrl || "";
       if (!graphqlUrl(url)) return;

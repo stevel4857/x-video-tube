@@ -687,6 +687,11 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   assert.match(content, /function requestHomeTimelineFromX/);
   assert.match(content, /\[MXDBG\]/);
   assert.match(content, /loadMore no more reason/);
+  assert.match(content, /timeline selectors/);
+  assert.match(content, /replayCapturedHomeTimeline/);
+  const observer = fs.readFileSync(path.join(__dirname, "..", "..", "page-graphql.js"), "utf8");
+  assert.match(observer, /__xvtHomeTimelineRequest/);
+  assert.doesNotMatch(observer, /x-client-transaction-id.*=/);
   const main = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
   assert.match(main, /console-message/);
   assert.match(main, /\[MXDBG\]/);

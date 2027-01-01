@@ -21685,8 +21685,42 @@
     if (kind === "more" && gained === 0) mxdbg("loadMore concluded no more emptySteps " + empty + " steps " + steps);
   }
 
+  function timelineSelectorReport() {
+    const selectors = [
+      '[data-testid="primaryColumn"]',
+      'section[role="region"]',
+      'div[aria-label^="Timeline"]',
+      '[data-testid="cellInnerDiv"]',
+      "#react-root"
+    ];
+    const hits = selectors.map((selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return { selector: selector, found: false };
+      const rect = node.getBoundingClientRect();
+      const style = getComputedStyle(node);
+      return {
+        selector: selector,
+        found: true,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        display: style.display,
+        visibility: style.visibility
+      };
+    });
+    mxdbg("timeline selectors", hits);
+    return hits;
+  }
+
+  function findTimelineNode() {
+    return document.querySelector('[data-testid="primaryColumn"]')
+      || document.querySelector('div[aria-label^="Timeline"]')
+      || document.querySelector('[data-testid="cellInnerDiv"]')
+      || document.querySelector("#react-root");
+  }
+
   function timelineVisibility() {
-    const column = document.querySelector('[data-testid="primaryColumn"]');
+    timelineSelectorReport();
+    const column = findTimelineNode();
     if (!column) return { found: false, visible: false, width: 0, height: 0, display: "", visibility: "" };
     const style = getComputedStyle(column);
     const rect = column.getBoundingClientRect();
@@ -21703,21 +21737,31 @@
   }
 
   function keepTimelineRendered() {
-    const column = document.querySelector('[data-testid="primaryColumn"]');
-    if (!column) return;
-    const style = getComputedStyle(column);
-    if (style.display === "none" || style.visibility === "hidden" || column.getBoundingClientRect().height < 2) {
-      column.style.setProperty("display", "block", "important");
-      column.style.setProperty("visibility", "visible", "important");
-      column.style.setProperty("min-height", Math.max(window.innerHeight, 800) + "px", "important");
-      mxdbg("timeline was not rendered; restored size");
+    const column = findTimelineNode();
+    if (!column) {
+      mxdbg("timeline node missing; cannot park it off-screen");
+      return null;
     }
+    const host = column.closest('[data-testid="primaryColumn"]') || column;
+    host.style.setProperty("position", "fixed", "important");
+    host.style.setProperty("left", "-10000px", "important");
+    host.style.setProperty("top", "0", "important");
+    host.style.setProperty("width", "600px", "important");
+    host.style.setProperty("height", "100vh", "important");
+    host.style.setProperty("overflow", "auto", "important");
+    host.style.setProperty("display", "block", "important");
+    host.style.setProperty("visibility", "visible", "important");
+    mxdbg("timeline parked off-screen", {
+      width: Math.round(host.getBoundingClientRect().width),
+      height: Math.round(host.getBoundingClientRect().height)
+    });
+    return host;
   }
 
   function scrollHomeTimelineToEnd() {
-    keepTimelineRendered();
+    const parked = keepTimelineRendered();
     const beforeY = window.scrollY;
-    const column = document.querySelector('[data-testid="primaryColumn"]');
+    const column = parked || findTimelineNode();
     const se = document.scrollingElement || document.documentElement;
     const target = se || document.documentElement;
     mxdbg("loadMore scroll window", {
@@ -21738,11 +21782,55 @@
       const wheelTarget = column || window;
       wheelTarget.dispatchEvent(new WheelEvent("wheel", { deltaY: 2800, bubbles: true, cancelable: true }));
       window.dispatchEvent(new WheelEvent("wheel", { deltaY: 2800, bubbles: true, cancelable: true }));
+      if (column) {
+        column.scrollTop = column.scrollHeight;
+        column.dispatchEvent(new Event("scroll", { bubbles: true }));
+        column.dispatchEvent(new WheelEvent("wheel", { deltaY: 2800, bubbles: true, cancelable: true }));
+      }
     } catch (err) {
       mxdbg("loadMore scroll failed " + (err && err.message ? err.message : err));
     }
     mxdbg("loadMore scroll window after", { scrollYAfter: window.scrollY, moved: window.scrollY !== beforeY });
     return window.scrollY !== beforeY;
+  }
+
+  function homeReplayUrl(rawUrl, cursor) {
+    const url = new URL(rawUrl, location.href);
+    let vars = {};
+    try { vars = JSON.parse(url.searchParams.get("variables") || "{}"); } catch { vars = {}; }
+    vars.cursor = cursor;
+    url.searchParams.set("variables", JSON.stringify(vars));
+    return url.toString();
+  }
+
+  async function replayCapturedHomeTimeline() {
+    const cursor = homeTimelineCursor;
+    const captured = window.__xvtHomeTimelineRequest;
+    if (!cursor || !captured || !captured.url) {
+      mxdbg("replay skipped cursor " + (cursor ? "yes" : "no") + " request " + (captured && captured.url ? "yes" : "no"));
+      return 0;
+    }
+    const headers = Object.assign({}, captured.headers || {});
+    const replayUrl = homeReplayUrl(captured.url, cursor);
+    mxdbg("replay HomeTimeline cursor yes");
+    let response = null;
+    try {
+      response = await fetch(replayUrl, {
+        method: captured.method || "GET",
+        credentials: "include",
+        headers: headers
+      });
+    } catch (err) {
+      mxdbg("replay failed " + (err && err.message ? err.message : err));
+      return 0;
+    }
+    let body = null;
+    try { body = await response.json(); } catch { body = null; }
+    const entries = body ? ((readBookmarkPage(body).entryIds || []).length) : 0;
+    mxdbg("replay status " + response.status + " entries " + entries);
+    if (!response.ok || !body) return 0;
+    ingestGraphqlCapture("HomeTimeline", body, response.status);
+    return ingestWatchVideosFromCapture(body);
   }
 
   async function requestHomeTimelineFromX() {
@@ -21751,7 +21839,7 @@
       const beforeSeq = homeCaptureSeq;
       const beforeCount = items.size;
       mxdbg("loadMore attempt method scroll-x-timeline items " + beforeCount);
-      scrollHomeTimelineToEnd();
+      const moved = scrollHomeTimelineToEnd();
       const deadline = Date.now() + 5000;
       let reason = "timeout";
       while (Date.now() < deadline) {
@@ -21760,6 +21848,12 @@
         if (homeCaptureSeq > beforeSeq) { reason = "captured-next-page"; break; }
         if (items.size > beforeCount) { reason = "items-grew"; break; }
         await waitMs(200);
+      }
+      if (items.size <= beforeCount) {
+        mxdbg("loadMore scroll did not add items moved " + (moved ? "yes" : "no") + "; replaying captured HomeTimeline");
+        const replayed = await replayCapturedHomeTimeline();
+        if (replayed > 0 || items.size > beforeCount) reason = "replayed-captured-request";
+        else reason = reason === "timeout" ? "replay-empty" : reason;
       }
       scan();
       if (!xFolderView && viewMode !== "read" && viewMode !== "mosaic") renderGrid();
