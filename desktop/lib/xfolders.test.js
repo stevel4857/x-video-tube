@@ -692,6 +692,9 @@ test("bookmark menus stay on screen and become a bottom sheet on a phone", () =>
   const observer = fs.readFileSync(path.join(__dirname, "..", "..", "page-graphql.js"), "utf8");
   assert.match(observer, /__xvtHomeTimelineRequest/);
   assert.match(observer, /__xvtBookmarkTimelineRequest/);
+  assert.match(observer, /xvt-replay-request/);
+  assert.match(content, /pageWorldReplay/);
+  assert.match(content, /reset skipped during home restore/);
   assert.match(content, /replayCapturedBookmarkTimeline/);
   assert.match(content, /seenTweetIds/);
   assert.match(content, /restored home list/);
